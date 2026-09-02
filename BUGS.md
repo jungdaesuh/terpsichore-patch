@@ -1,6 +1,6 @@
 # TERPSICHORE 1.2 bug list
 
-_Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tree Crucible audit, 2026-08-29; source/physics correction, 2026-08-30._
+_Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tree Crucible audit, 2026-08-29; source/physics correction, 2026-08-30; catalog review with scratch-build probes, 2026-09-02._
 
 ---
 
@@ -11,17 +11,18 @@ _Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tre
 | Tree | `/path/to/terpsichore` |
 | Audited source SHA | `04dcf9af3ceea7ef36198508f2beb5fafd9cef20` |
 | Tag | `1.2` (`origin/master`) |
-| Catalog introduced at | `3d44274a38e8eec7bf3b4eb2c103de901a5100bb` (adds only `BUGS.md`; audited source/tests remain byte-identical to tag 1.2) |
+| Catalog introduced at | `3d44274a38e8eec7bf3b4eb2c103de901a5100bb` (adds only `BUGS.md`); corrected at `ba0ae55689cb686aec905ccbb805cb999646c1e5`; revised 2026-09-02. Audited source/tests remain byte-identical to tag 1.2 |
 | Upstream | [gitlab.epfl.ch/spc/public/terpsichore](https://gitlab.epfl.ch/spc/public/terpsichore) |
 | Review date | 2026-08-29 |
 | Correction date | 2026-08-30 |
+| Revision date | 2026-09-02 (catalog review of the correction; scratch-build probes) |
 | Review type | Whole-tree file-set audit (not a PR delta) |
 | Verdict | **FAIL_ITERATE** |
 | Discovery | 69 candidates from 5 lenses, then independent audit |
-| Scoring | 28 confirmed, 4 uncertain, 16 dismissed |
-| Execution evidence | Original audit ran the native build, official QAS3 harness, converter/link probes, and focused failure probes. The 2026-08-30 correction rechecked source/static claims and official model documentation; it did not rerun the full solver |
+| Scoring | 29 confirmed, 4 uncertain, 16 dismissed |
+| Execution evidence | 2026-08-29 audit: native build, official QAS3 harness (exit 1), converter parse and link probes; no solver mutation or failure-deck probes. 2026-08-30 correction: source/static rechecks and official model documentation only; no solver run. 2026-09-02 revision: clean `git archive` build of `04dcf9af` in a scratch tree (exit 0); QAS3 baseline run (exit 0, λ string identical to the reference, window diff exit 1 on timings only); `NSTA=0`, `QVAC=0.5`, and `AWALL=0.5` probe decks; harness window comparison against an edited copy of the reference. Commands are in the Phase-3 block |
 
-> **What failed the review:** the core energy-principle solver is a real 3-D ideal-MHD code. The advertised VMEC conversion path and the QAS3 test contract do not match the shipped files. Quoted eigenvalues remain fail-open when inverse iteration does not converge, are not gated by a normalized generalized eigen-residual, and can be emitted after validation failures that still return process success.
+> **What failed the review:** the core energy-principle solver is a real 3-D ideal-MHD code. The advertised VMEC conversion path and the QAS3 test contract do not match the shipped files. Quoted eigenvalues remain fail-open when inverse iteration does not converge and are accepted by a component-magnitude test with no normalized generalized eigen-residual (F-15; the sign-insensitivity consequence is open as F-34). Input validation and internal vacuum failures terminate with process status 0 (F-32), so shell automation cannot distinguish a rejected deck from a completed run.
 
 Anderson, Cooper, Gruber, Merazzi, and Schwenn (1990) describe TERPSICHORE as a three-dimensional ideal MHD **stability** program, not an equilibrium solver[^1].
 
@@ -53,16 +54,16 @@ flowchart TD
     classDef bad fill:#fecaca,stroke:#b91c1c,color:#7f1d1d
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef mid fill:#fef9c3,stroke:#ca8a04,color:#713f12
-    class v92,fail1,fail2,fail3,fail4 bad
+    class v92,fail1,fail2,fail4 bad
     class f18,tpr ok
-    class v2,test,wout mid
+    class v2,test,wout,fail3 mid
 ```
 
 ---
 
 ## How to read this list
 
-Stable IDs `F-01` … `F-36` are the Crucible IDs. They do not move if line numbers later shift. `F-34` remains uncertain; `F-14`, `F-18`, and `F-27` are retained as dismissed or merged dispositions rather than renumbered.
+Stable IDs never move if line numbers later shift. `F-01` … `F-30` are the 2026-08-29 Crucible IDs. `F-31` … `F-36` were added by the independent 2026-08-30 correction audit; its lens labels (`NUM-001`, `ERR-001`, `RD-002`, `NUM-002`, `TV-003`, `RB-004`) are kept as **Prior audit ID** bullets only for traceability. `F-37` was re-filed on 2026-09-02 from text that the correction had deleted with F-18. Uncertain: `F-20`, `F-21`, `F-25`, `F-34`. Dismissed or merged, retained rather than renumbered: `F-14`, `F-18`, `F-27`, `F-30`.
 
 | Status | Meaning |
 | --- | --- |
@@ -78,7 +79,7 @@ Stable IDs `F-01` … `F-36` are the Crucible IDs. They do not move if line numb
 | **major** | Reachable latent corruption, fail-open integrity boundary, or operator-facing contract lie on a realistic deck |
 | **minor** | Docs/build footgun, unused UAF result, or untested extra path |
 
-**QAS3 column:** whether the bundled `QAS3_fx_cur_bench_n1` deck / wout **hits** the bug, **hides** it (sizes/flags avoid the path), or is **n/a**.
+**QAS3 column:** whether the bundled `QAS3_fx_cur_bench_n1` deck / wout **hits** the bug, **hides** it (sizes/flags avoid the path), leaves it **latent** (the path runs or is reachable, but the failing condition needs a prior failure, an invalid input, a resource limit, or a numeric condition this review did not establish for the deck), or is **n/a**.
 
 Phase-3 commands lived under `/tmp/terpsichore-crucible-verify/` and did not modify this git tree.
 
@@ -90,10 +91,10 @@ Phase-3 commands lived under `/tmp/terpsichore-crucible-verify/` and did not mod
 | --- | --- | --- | --- |
 | [F-01](#f-01-vmecv92terps-cannot-parse-the-shipped-qas3-wout) | critical | hits | `vmecv92terps` aborts on shipped wout (`it1` vs real `1.000`) |
 | [F-03](#f-03-mnptf-typo-and-skipped-rz-copy-when-mpntmpntf) | critical | latent (F-01 aborts first) | `MNPTF` typo; `XRC/XZC` not copied when `mpnt==mpntf` |
-| [F-15](#f-15-nitmax-exhaustion-still-prints-rayleigh-λ) | critical | hides (6/1500 iters) | Truncated inverse iteration still published as an eigenpair |
 | [F-19](#f-19-oracle-is-hard-coded-line-windows-and-omits-load-bearing-fields) | critical | hits | Fixed line windows omit convergence, inertia count, wall, and most mode output |
-| [F-26](#f-26-nowall-1-lmnb1-may-be-uninitialized) | critical | hides (`NOWALL=+1`) | Helical-axis wall index unset if no matching mode |
-| [F-31](#f-31-hdsqni-guard-tests-hdsq) | critical | latent | NI Mercier denominator is clamped using the wrong variable |
+| [F-15](#f-15-nitmax-exhaustion-still-prints-rayleigh-λ) | major | hides (6/1500 iters) | Truncated inverse iteration still published as an eigenpair |
+| [F-26](#f-26-nowall-1-lmnb1-may-be-uninitialized) | major | hides (`NOWALL=+1`) | Helical-axis wall index unset if no matching mode |
+| [F-31](#f-31-hdsqni-guard-tests-hdsq) | major | latent | NI Mercier denominator is clamped using the wrong variable |
 | [F-05](#f-05-qas3-oracle-includes-cpu-timings) | major | hits | Modern test path diffs Timing; README says only CPU time may differ |
 | [F-02](#f-02-converter-makefile-uses-macos-accelerate-on-linux) | major | n/a | `Makefile_vmecv92terps` Darwin `LDFLAGS`; Linux link fails |
 | [F-07](#f-07-unseeded-random_number-start-vector) | major | hits | No deck-controlled or receipt-replayable RNG seed |
@@ -106,9 +107,10 @@ Phase-3 commands lived under `/tmp/terpsichore-crucible-verify/` and did not mod
 | [F-23](#f-23-lssllssd-checks-run-after-the-out-of-range-stores) | major | hides | `STOP` after `msx`/`TSS` already indexed |
 | [F-24](#f-24-xminv-scratch-interface-is-nonconforming-sgefa-info-ignored) | major | hits | Every lambda solve; `INFO` unused |
 | [F-32](#f-32-bare-stop-reports-validation-failures-as-success) | major | latent | Validation and internal failures can return shell exit 0 |
-| [F-33](#f-33-nsta0-reaches-mod-before-validation) | major | latent | External `NSTA=0` causes integer division by zero |
+| [F-33](#f-33-nsta0-reaches-mod-before-validation) | major | hides (`NSTA=3`) | External `NSTA=0` causes integer division by zero |
 | [F-35](#f-35-test-script-masks-intermediate-command-failures) | major | latent | Only the final `diff` reliably controls script status |
-| [F-04](#f-04-two-fort18-writers-neither-reproduces-the-shipped-file) | minor | hits | Writer/header mismatch breaks provenance; QAS3 `NTOR0` is unused |
+| [F-37](#f-37-mtaskb-keeps-computing-after-plavacvacmet-set-lrun_error) | major | hides (valid wall) | Vacuum failure is not propagated; `VACMET`/`BOPHYS` still run before the exit-0 `STOP` |
+| [F-04](#f-04-two-fort18-writers-disagree-on-header-fields-shipped-file-provenance-is-unverified) | minor | hits | `vmec2terps` header differs from the shipped file; `vmecv92terps` cannot run (F-01) |
 | [F-06](#f-06-make-newcase-removes-the-wrong-object-name) | minor | n/a | `rm blas3r90.o`; real object is `blas3rf90.o` |
 | [F-08](#f-08-phip1-use-after-free-on-the-qas3-wall-path) | minor | hits | Dead `phsign` reads deallocated `PHIP1` |
 | [F-11](#f-11-printed-aiotax-is-1qonax-not-reconstructed-iota) | minor | hits | Deck echo; operators can treat 1.538 as equilibrium iota |
@@ -189,6 +191,7 @@ Also: `DNC` and `PBPC` are `ALLOCATE`d twice (`:100-101`) with `STAT=ierr6` igno
 
 - **Severity:** major
 - **Locations:** `srcs/Makefile_vmecv92terps:38`, `:50-51`
+- **QAS3:** n/a
 - **Trigger:** `cd srcs && make -f Makefile_vmecv92terps` on Linux
 - **Impact:** No `vmecv92terps.x` from the shipped build graph. README is silent on building converters.
 
@@ -210,27 +213,29 @@ Bypassing LDFLAGS, `gfortran -fdefault-real-8 -o vmecv92terps.x vmecv92terps.f` 
 
 ---
 
-#### F-04 two fort.18 writers; neither reproduces the shipped file
+#### F-04 two fort.18 writers disagree on header fields; shipped-file provenance is unverified
 
 - **Severity:** minor (provenance/reproducibility)
 - **Locations:** `srcs/vmec2terps.f:67-87`, `srcs/vmecv92terps.f:74-107`, `srcs/tprgl0_block_ap.f:419-421`, `QAS3_fx_benchmark/fort.18:1`
 - **QAS3:** hits
 - **Trigger:** Convert the shipped wout with either program; compare line 1 to shipped `fort.18`
-- **Impact:** The frozen equilibrium is not a reproducible output of the in-tree writers as they stand. A general `MPNT`/`MPNTF` mismatch can change the number of records consumed, but the QAS3-only `NTOR0` difference is read and unused.
+- **Impact:** The two writers emit different headers for the same wout, so the header alone cannot identify which program produced a `fort.18`. `vmec2terps` is falsified as the source of the shipped file. `vmecv92terps` would reproduce the shipped header exactly, but it cannot run on the shipped wout (F-01), so its provenance claim is unverified rather than falsified. A general `MPNT`/`MPNTF` mismatch can change the number of records consumed; the QAS3-only `NTOR0` difference is read and unused.
 
 `EQINVM` always interprets field 5 as `MPNT` (loop count) in format 40: `VOLI, GAM, ENM1, alpha, MPNT, NRHO, MPOL, NTOR, NTOR0, MN0, NIT, IFSQ, KPRES`.
 
-| Writer | Field 5 | NTOR0 (field 9) |
-| --- | --- | --- |
-| `vmec2terps` (format label 840) | `mpnt` | hardcoded `1` |
-| `vmecv92terps` (format label 840) | `mpntf` | raw `mpnt` |
-| shipped `fort.18` | `94` | `94` |
+| Writer | Field 5 | NTOR0 (field 9) | MN0 (field 10) |
+| --- | --- | --- | --- |
+| `vmec2terps` (format label 840) | `mpnt` | hardcoded `1` | hardcoded `1` |
+| `vmecv92terps` (format label 840) | `mpntf` | raw `mpnt` | hardcoded `1` |
+| shipped `fort.18` | `94` | `94` | `1` |
 
-Phase-3 `vmec2terps` on the QAS3 wout: exit 0, 12286 lines, header `NTOR0=1`. `header_match_shipped` = false.
+Executed (Phase-3, 2026-08-29): `vmec2terps` on the QAS3 wout gives exit 0, 12286 lines, header `NTOR0=1`; the header does not match the shipped file.
 
-`NTOR0` is read in `EQINVM` and then unused, so this particular field may not change λ — it still falsifies “this `fort.18` came from that wout via that converter.”
+Static (not executed, blocked by F-01): `vmecv92terps` writes `WB, GAMMA, ofp, helsym, mpntf, NS, MPOL, NTOR, MPNT, 1, IT1, IT2, kpres` with the same format label. From the shipped wout (`mpnt=mpntf=94`, `ns=65`, `mpol=9`, `ntor=5`, `it1=100`, `it2=0`) that renders `4.429621700633E-02 0.00000E+00 3.33333E-01 0.00000E+00  94  65   9   5  94   1 100   00`, which is the shipped `fort.18:1` byte for byte.
 
-- **Fix:** Establish one SSOT writer. Round-trip the shipped wout and compare every integer/header field consumed by `EQINVM`; separately verify record count and geometry rather than treating the unused QAS3 `NTOR0` difference as a solver-output defect.
+`NTOR0` is read in `EQINVM` and then unused, so this field does not change λ. The `vmec2terps` mismatch still falsifies “this `fort.18` came from that wout via `vmec2terps`.”
+
+- **Fix:** Establish one SSOT writer. Once F-01 is fixed, round-trip the shipped wout through it and compare every integer/header field consumed by `EQINVM`, then record count and geometry, before treating the shipped `fort.18` as reproducible.
 
 ---
 
@@ -238,6 +243,7 @@ Phase-3 `vmec2terps` on the QAS3 wout: exit 0, 12286 lines, header `NTOR0=1`. `h
 
 - **Severity:** major
 - **Locations:** `tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh:22-23`; `srcs/tpr_modules_ap.f:45` (`iunit_eq=18`; no `OPEN` of unit 18 under `srcs/`)
+- **QAS3:** hits
 - **Trigger:** Break `vmecv92terps.f` or swap `QAS3_fx_benchmark/wout_QAS3_fx_cur75_bench.txt`; rerun the README test
 - **Impact:** README does not mention VMEC. The bundled case still ships that wout, but the live test copies frozen `fort.18` and never reads the wout. F-01, F-03, and F-04 cannot fail the only in-tree test.
 
@@ -295,9 +301,10 @@ The `libgfortran.so.3` branch diffs the **entire** stdout. Timing-only diffs sti
 #### F-19 oracle is hard-coded line windows and omits load-bearing fields
 
 - **Severity:** critical
-- **Locations:** `tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh:33-36`; `srcs/tprgl0_block_ap.f:1970-2016`; `srcs/pamera_block_24.f:2588-2616`
+- **Locations:** `tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh:33-36`; `srcs/tprgl0_block_ap.f:1773-1775` (format 879), `:1970-2016`; `srcs/pamera_block_24.f:2588-2616`
+- **QAS3:** hits
 - **Trigger:** Change `IVAC`, `NI`, `XPLO`, PARVEC occupancy, convergence state, inertia count, or any omitted scientific field while the selected windows remain unchanged
-- **Impact:** The official harness can false-FAIL unchanged physics because positions move, or false-PASS a scientifically invalid run because convergence, inertia count, Mercier diagnostics, wall geometry, and most eigenfunction amplitudes are not observed.
+- **Impact:** The official harness can false-FAIL unchanged physics because positions move, or false-PASS a scientifically invalid run because convergence, inertia count, Mercier diagnostics, wall geometry, and most eigenfunction amplitudes are not observed. λ and the growth rate are compared as printed `1pe16.8` strings under `diff -b`; there is no numeric tolerance, and no `NEGEIG` gate.
 
 Reference map:
 
@@ -321,15 +328,18 @@ Uncompared load-bearing fields include:
 - Wall midplane coordinates (200–202)
 - PARVEC amplitudes except the last printed row; occupancy is reduced to a 1e-6 bitmask
 
-A discriminating mutation changed a non-converged-component count in the omitted 337–358 block from zero to one. The harness still returned success while a full-output comparison failed. This proves a current false-pass oracle, not only fragility under hypothetical line drift.
+Executed (2026-09-02): a copy of the reference with line 356 (`NUMBER OF NON CONVERGED X COMPONENTS`) changed from `0` to `1` gives a window comparison (`sed -n '365,367p;941,981p'`, `diff -b`) that exits 0, while a whole-file `diff -b` exits 1. The convergence block is invisible to the compared windows. On the shipped harness this blindness is masked by F-05: the window contains the timing lines, so every live run exits 1 whatever the physics did. Once timings are excluded, as README describes the intent, a non-converged run with an unchanged λ string passes. No solver mutation was run; the claim is about the comparison, which is fully determined by the script.
 
-- **Fix:** Parse labels, not line numbers. Gate a normalized generalized eigen-residual, iteration/convergence status, the intended inertia-count condition, λ/growth with field-specific tolerances, and dominant `(m,n)` identity. Exclude timings. Shell status handling is F-35.
+The maintainers' comment “output different at 1e-12 or so in consecutive runs” (`run_QAS3_fx_cur_bench_n1.sh:32`) is not implemented as a tolerance anywhere: the window check still string-compares λ.
+
+- **Fix:** Parse labels, not line numbers. Gate iteration/convergence status (`NIT<NITMAX`, zero non-converged counts), `NEGEIG==0` when the claim is the lowest eigenvalue below `AL0`, λ/growth with documented field-specific tolerances, dominant `(m,n)` identity, and a normalized generalized eigen-residual once one is computed (F-15, F-34). Exclude timings. Shell status handling is F-35.
 
 ---
 
 #### F-35 test script masks intermediate command failures
 
 - **Severity:** major
+- **Prior audit ID:** `TV-003`
 - **Locations:** `tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh:17-38`
 - **QAS3:** latent when an intermediate command fails and stale output survives
 - **Trigger:** Failed `cd`, `make clean`, `make`, `cp`, solver, `ldd`, or `sed` followed by a final `diff` that can still consume stale or partial files
@@ -344,6 +354,7 @@ This is distinct from F-19: F-19 is an unsound scientific oracle even when every
 #### F-36 test runner leaves untracked titi artifacts
 
 - **Severity:** minor
+- **Prior audit ID:** `RB-004`
 - **Locations:** `tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh:33-36`; `.gitignore`
 - **QAS3:** hits on the modern-runtime branch
 - **Trigger:** Run the advertised test when `libgfortran.so.3` is absent
@@ -358,22 +369,25 @@ This is distinct from F-19: F-19 is an unsound scientific oracle even when every
 ```mermaid
 flowchart TD
     accTitle: Quoted lambda fail-open paths
-    accDescr: PAMERA can print a Rayleigh quotient after NITMAX exhaustion, using a component-magnitude change test with no normalized generalized eigen-residual gate. Validation failures elsewhere can also return process success.
+    accDescr: PAMERA accepts an iterate when a component-magnitude change test reports zero counts, and prints a Rayleigh quotient after NITMAX exhaustion without any gate. Neither path computes a normalized generalized eigen-residual.
 
     start["INITX0 random_number F-07"]
     shift["SHIFT about AL0 targets a nearby discrete mode"]
     iter["inverse iteration"]
+    test["magnitude-only component test F-15 (sign question open, F-34)"]
     cap["IK = NITMAX F-15"]
-    resid["no normalized residual gate F-34"]
     out["OUTEIG prints ALAM"]
 
-    start --> shift --> iter
-    iter --> cap
-    cap --> resid --> out
-    cap -.->|"fall through"| out
+    start --> shift --> iter --> test
+    test -->|"counts zero"| out
+    test -->|"counts nonzero"| iter
+    iter -.->|"cap reached"| cap
+    cap -.->|"fall through, no gate"| out
 
     classDef bad fill:#fecaca,stroke:#b91c1c,color:#7f1d1d
-    class cap,resid,out bad
+    classDef mid fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    class start,cap,out bad
+    class test mid
 ```
 
 ---
@@ -384,9 +398,15 @@ flowchart TD
 - **Locations:** `srcs/pamera_block_24.f:538-546`, `:847-861`; no `random_seed` anywhere in `srcs/*.f`
 - **QAS3:** hits (`NITMAX=1500`)
 - **Trigger:** Every PAMERA eigenrun with `NITMAX>1`
-- **Impact:** Start vector is processor/runtime RNG state and is not deck-controlled or receipt-replayable. Reproducibility is therefore unspecified across implementations and runs. Actual variation in λ or mode identity requires repeated-run evidence; it is not established by static source inspection.
+- **Impact:** Start vector is processor/runtime RNG state and is not deck-controlled or receipt-replayable. Reproducibility is therefore unspecified across implementations and runs. Last-digit variation of the printed λ is established by the evidence below; a change of mode identity or of which `(m,n)` exceed `XPLO` is not established.
 
-`INITX0` writes `X` and `Y` via `random_number`; this is initialized memory, not garbage (F-RT-08). The defect is the missing reproducibility contract, not proof that every pair of executions differs.
+`INITX0` writes `X` and `Y` via `random_number`; this is initialized memory, not garbage (F-RT-08). The defect is the missing reproducibility contract.
+
+Repeated-run evidence in the tree and from executed runs:
+
+- `run_QAS3_fx_cur_bench_n1.sh:32` (maintainers' comment): “output different at 1e-12 or so in consecutive runs, so check only main results”; line 28 says output is fixed to all digits only under the old `libgfortran.so.3` runtime (pre-GCC-7 fixed default `RANDOM_SEED`).
+- Two shipped goldens of the same deck differ in the last printed λ digit: `QAS3_fx_benchmark/f6_QAS3_fx_cur75_bench_n1_m2n1:365` is `-4.87061837E-05`; `tests/QAS3_fx_cur_bench_n1/QAS3_fx_cur_bench_n1.out_reference:365` is `-4.87061836E-05` (first differing hunk `365c365`; the Mercier table at 374–453 also differs in the 4th digit).
+- The 2026-08-29 audit run recorded a last-digit λ difference against the reference; the 2026-09-02 scratch-build run printed the reference string exactly. Both are consistent with an unseeded start.
 
 - **Fix:** Seed from the deck or `RANDOM_SEED` with a documented integer and receipt the seed. Treat any `NITMAX`-capped run as nonconverged independently of the seed.
 
@@ -394,13 +414,13 @@ flowchart TD
 
 #### F-15 NITMAX exhaustion still prints Rayleigh λ
 
-- **Severity:** critical
+- **Severity:** major (fail-open integrity boundary; the QAS3 deck converges, so the rubric's advertised-path condition for critical is not met)
 - **Locations:** `srcs/pamera_block_24.f:577-667`, `:2298-2318`, `:2596-2611`
 - **QAS3:** hides (reference converged in 6 of 1500)
 - **Trigger:** `NXCOMP+NYCOMP /= 0` after `IK=NITMAX` (tight `EPSPAM`, bad `AL0`, degenerate subspace)
 - **Impact:** The stopping test is not a generalized-eigenproblem residual. After normalizing `X,Y`, the code counts components for which `abs(abs(old)-abs(new)) > EPSPAM`. If either count remains nonzero after `NITMAX`, execution still reaches `EIGEN` and `OUTEIG`, printing `ALAM`, `ALNORM`, and `NIT=NITMAX` for a nonconverged iterate.
 
-- **Fix:** Treat `NIT=NITMAX` with `NXCOMP+NYCOMP /= 0` as a nonzero failure before eigenvalue/artifact publication. Never call these component-change counts residuals. A separately computed normalized generalized residual is required by F-34.
+- **Fix:** Treat `NIT=NITMAX` with `NXCOMP+NYCOMP /= 0` as a nonzero failure before eigenvalue/artifact publication. Never call these component-change counts residuals. Compute and gate a normalized generalized residual separately; whether the magnitude-only test can accept a sign-inconsistent iterate is the open question filed as F-34.
 
 ---
 
@@ -447,7 +467,7 @@ For `INSOL=0`, `AIOTA(J)=FPP/FTP` from `PHIP1/AIOTAH`. Solov’ev-only use of `A
 - **Trigger:** STABIN line `NEV>=2`
 - **Impact:** After eigenpair 1, `deallocate(r,z,phv,...,s,fpp,ftp,...,mb,nb,glm,vp)`. Eigenpair 2 calls `PAMERA` (stability matrices, still live), then `ENERGY`/`PARVEC`, which still read the freed equilibrium arrays (`s`, `ftp`, `fpp`, `r`, `z`, …). Use-after-free.
 
-`RESTOR` restores stability matrices, not that geometry. `AL0` is then updated and the loop continues.
+`RESTOR` restores stability matrices, not that geometry. `AL0` is then updated as `AL0 = 0.95*max(AL0,ALAM)` (`srcs/mtasks_ap.f:248`), which moves a negative shift toward zero on every pass, and the loop continues. The `AL0 = 1.0001*W(IEF)` spectrum shift is commented out (`:176`), so the `NEV>1` loop can neither deflate the pair it already found nor reach a more-negative mode; it re-targets the same neighbourhood with freed geometry.
 
 PAMERA `TMP*` arrays are never deallocated (leak per call; not the same class of bug).
 
@@ -459,6 +479,7 @@ PAMERA `TMP*` arrays are never deallocated (leak per call; not the same class of
 
 - **Severity:** major
 - **Locations:** `srcs/tprgl0_block_ap.f:50-55, 62-69, 96-103, 125-126, 177-201`; `srcs/vmecv92terps.f:95-103`
+- **QAS3:** latent (every allocation succeeds at the bundled sizes)
 - **Trigger:** `ALLOCATE` failure (tight RAM, huge `NJ*NK*LMNS*NVI`)
 - **Impact:** With `STAT=`, Fortran leaves the object unallocated and continues. Next use is undefined. Without `STAT`, gfortran would abort. `STAT` turns a fatal into fail-open.
 
@@ -504,7 +525,7 @@ Old `LMNS` equality `STOP` is commented out (`:1560-1563`).
 - **Locations:** `srcs/tprgl1_block_ap.f:607`; `srcs/blas3rf90.f:107-129`, `:414`; `srcs/Makefile:38` `-Wno-argument-mismatch`
 - **QAS3:** hits (once per radial surface in `LAMNEW`)
 - **Trigger:** Every lambda solve (`MODE=0`)
-- **Impact:** `AL` is `REAL`, while `XMINV`/`SGEFA` declare the scratch pivot array `INTEGER`; the implicit interface therefore permits nonconforming argument association that the build suppresses with `-Wno-argument-mismatch`. The source does not establish a particular endian-dependent failure, so none is claimed. Independently and conclusively, `SGEFA` can set `INFO/=0` for a zero pivot, but `XMINV` ignores it and calls `SGESL`, which can divide by `A(K,K)`. `EPSMNV` is declared but unused.
+- **Impact:** `AL` is `REAL`, while `XMINV`/`SGEFA` declare the scratch pivot array `INTEGER`; the implicit interface therefore permits nonconforming argument association that the build suppresses with `-Wno-argument-mismatch`. The source does not establish a particular endian-dependent failure, so none is claimed. Independently and conclusively, `SGEFA` can set `INFO/=0` for a zero pivot, but `XMINV` ignores it and calls `SGESL`, which can divide by `A(K,K)`. `EPSMNV` is declared (`srcs/tprgl1_block_ap.f:500`), its only assignment is commented out (`:604`), and it is passed uninitialized as `XMINV`'s `EPS` (`:607`), which `XMINV` never reads.
 
 ```fortran
       call XMINV(AL(1,1),LMNL,LMNL,AL(1,LMNL+2),DET,EPSMNV,1,MODE)
@@ -518,7 +539,7 @@ In-tree BLAS is always linked (`LIBRARY` system BLAS commented out). That is sel
 
 #### F-31 hdsqni guard tests hdsq
 
-- **Severity:** critical
+- **Severity:** major (reachable latent corruption; not established on the advertised deck, so not critical under the rubric)
 - **Prior audit ID:** `NUM-001`
 - **Locations:** `srcs/tprgl2_block_ap.f:1062-1073`
 - **QAS3:** latent — the Mercier path runs, but this review did not establish that the QAS3 denominators straddle `tiny`
@@ -528,7 +549,9 @@ In-tree BLAS is always linked (`LIBRARY` system BLAS commented out). That is sel
 ```fortran
          hdsq  =merge(hdsq  ,tiny,abs(hdsq)>=tiny)
          hdsqni=merge(hdsqni,tiny,abs(hdsq)>=tiny)
-         hdsqni = 1. / hdsqni
+C--sh+000719<<<<<<<<<<
+        hdsq   = 1. / hdsq
+        hdsqni = 1. / hdsqni
 ```
 
 - **Fix:** Predicate the second merge on `abs(hdsqni)`. Regression-test both asymmetric threshold cases against an independent scalar calculation and require finite outputs.
@@ -542,7 +565,7 @@ In-tree BLAS is always linked (`LIBRARY` system BLAS commented out). That is sel
 - **Locations:** `srcs/tprgl0_block_ap.f:436-440, 519, 913-924, 1431-1451, 1554-1567`; `srcs/materp_ap.f:183-184`; `srcs/vmec2terps.f:71-79`
 - **QAS3:** latent on invalid input or propagated `lrun_error`
 - **Trigger:** Invalid dimensions, `PVAC/QVAC`, model selector, periodicity, table bounds, converter caps, or an internal vacuum error reaches a bare `STOP`
-- **Impact:** Bare Fortran `STOP` returned process status 0 in the IVAC/QVAC rejection probe. Shell automation can therefore classify a rejected or internally failed run as successful. The final bare `STOP` at normal program completion is not the defect; failure paths sharing the same success status are.
+- **Impact:** Bare Fortran `STOP` returns process status 0. Executed (2026-09-02, scratch build of `04dcf9af`): the QAS3 deck with `QVAC=0.5` is rejected at `srcs/tprgl0_block_ap.f:519` after 43 lines of output, prints no diagnostic, and exits 0; the `AWALL=0.5` deck of F-37 reaches the `materp_ap.f:184` `STOP` through `lrun_error` and also exits 0. Shell automation therefore classifies a rejected or internally failed run as successful. The final bare `STOP` at normal program completion (`srcs/materp_ap.f:277`, `srcs/vmec2terps.f:156`) is not the defect; failure paths sharing the same success status are.
 
 - **Fix:** Give every validation/internal failure a nonzero termination status (`ERROR STOP` or an explicit nonzero process-status mechanism supported by the chosen Fortran baseline). Preserve zero only for normal completion and test the shell-visible status for representative failures.
 
@@ -555,7 +578,7 @@ In-tree BLAS is always linked (`LIBRARY` system BLAS commented out). That is sel
 - **Locations:** `srcs/tprgl0_block_ap.f:1385, 1447-1451`
 - **QAS3:** hides (`NSTA=3`)
 - **Trigger:** External stability input sets `NSTA=0`
-- **Impact:** `mod(nper,nsta)` executes before any positive-value check, causing integer division by zero. The focused probe exited 136 (`SIGFPE`) instead of reporting an invalid deck.
+- **Impact:** `mod(nper,nsta)` executes before any positive-value check, causing integer division by zero. Executed (2026-09-02, scratch build of `04dcf9af`): the QAS3 deck with `NSTA = 0` on line 57 runs through `mtaskb` (293 lines of output) and then dies with exit 136 (`SIGFPE`) instead of reporting an invalid deck.
 
 - **Fix:** Validate `NSTA>0` immediately after reading it, before `MOD`, and terminate nonzero with the rejected value. Then validate the divisibility condition.
 
@@ -615,9 +638,25 @@ No error message, and the bare failure `STOP` shares the process-success problem
 
 ---
 
+#### F-37 mtaskb keeps computing after PLAVAC/VACMET set lrun_error
+
+- **Severity:** major
+- **Locations:** `srcs/tprgl0_block_ap.f:1191-1344` (`mtaskb`: `PLAVAC` at `:1282`, `CONWAL` at `:1294`, `VACMET` at `:1307`, `BOPHYS` at `:1319`, no `lrun_error` test); `srcs/tprgl3_block_ap.f:269-273, 281-285, 304-308` (`PLAVAC` `NOWALL=-2` rejections return before `rwall/zwall` are filled at `:298-299`), `:577-580` (`VACMET` intersection sets `lrun_error` at its end); `srcs/materp_ap.f:184`
+- **QAS3:** hides (valid `AWALL=6.5` wall; no vacuum rejection)
+- **Trigger:** `IVAC>0` with a wall that `PLAVAC` or `VACMET` rejects (`AWALL<1`, `DXWLMN<0`, wall crossing the axis, or intersecting pseudo-surfaces)
+- **Impact:** `lrun_error` is only tested once, in `materp` after `mtaskb` returns. Inside `mtaskb` the failure is not propagated: after a `PLAVAC` `NOWALL=-2` early return, `VACMET` reads `rwall/zwall` that were never filled; after either routine flags an error, `BOPHYS` still rebuilds the Boozer physics. The operator gets downstream diagnostics computed from an invalid vacuum instead of the root cause, and the eventual bare `STOP` exits 0 (F-32).
+
+Executed (2026-09-02, scratch build of `04dcf9af`, `NOWALL=+1`, `AWALL=0.5`): `VACMET` prints `VACUUM PSEUDO-SURFACES INTERSECT:  BJACMX =  1.8196E+00ON SURFACE =  3` (format 334 has no separator) and sets `lrun_error`; `BOPHYS, RECONSTRUCTED EQUILIBRIUM` follows with the full table, plasma volume, and Alfvén frequency; the process exits 0 after 277 lines. The `PLAVAC` `NOWALL=-2` early returns were not executed.
+
+This was described inside the pre-correction F-18 section, which the 2026-08-30 correction dismissed as a whole; it is a separate defect from F-18's `STATUS='NEW'` behavior and from F-32's exit status.
+
+- **Fix:** Test `lrun_error` (or a returned status) immediately after `PLAVAC`, `CONWAL`, and `VACMET` and return from `mtaskb` before the next stage. Terminate nonzero in `materp` (F-32).
+
+---
+
 #### F-26 NOWALL=-1 lmnb1 may be uninitialized
 
-- **Severity:** critical
+- **Severity:** major (latent crash off the advertised path; not critical under the rubric)
 - **Locations:** `srcs/tprgl3_block_ap.f:199-206`
 - **QAS3:** hides (`NOWALL=+1`)
 - **Trigger:** `IVAC>0`, `NOWALL=-1` (wall scaled from PVI), Boozer table lacking `m=0`, `|n|=nper` in the first `ln0` slots
@@ -633,7 +672,9 @@ No error message, and the bare failure `STOP` shares the process-success problem
          rwall(jk)  =  rwall(jk)  - 0.5*torwal*(1.0+tcos(jk,lmnb1))
 ```
 
-- **Fix:** Initialize `lmnb1` invalid, search the intended full mode table, and terminate nonzero before indexing if the required anchor is absent.
+The loop bound is correct as written: `MB/NB` are filled m-major (`srcs/tprgl0_block_ap.f:561-571`, `do M=0,MM / do N=NMIN,NMAX`), so the `m=0` modes occupy slots `1..ln0`, and `ln0` counts exactly those (`srcs/tprgl3_block_ap.f:112`). Widening the search to the full table would pick the last `(m>0, |n|=nper)` entry and feed `tcos(jk,lmnb1)` with the wrong poloidal harmonic. The only failure is a table with no `(m=0, |n|=nper)` entry.
+
+- **Fix:** Initialize `lmnb1=0` before the loop and terminate nonzero after it if no `(m=0, |n|=nper)` anchor was found. Do not widen the search to `m/=0` modes.
 
 ---
 
@@ -643,8 +684,9 @@ No error message, and the bare failure `STOP` shares the process-success problem
 
 - **Severity:** minor
 - **Locations:** `srcs/Makefile:123-125` vs `:67-77`, `:102-103`, `:117-118`
+- **QAS3:** n/a
 - **Trigger:** `cd srcs && make newcase`
-- **Impact:** `rm: cannot remove 'blas3r90.o': No such file or directory` then Make error. Default `make tpr_ap.x` works via suffix rules on the real names.
+- **Impact:** `rm: cannot remove 'blas3r90.o': No such file or directory`, then `make: *** [Makefile:124: newcase] Error 1` and `make` exits 2 (GNU make 4.4.1; the `1` in the message is `rm`'s status). Default `make tpr_ap.x` works via suffix rules on the real names.
 
 Stale explicit rules also name `tprgl3.module_ap.f` / `blas3r90.f`. Those rules are not executed by default `make`; they poison `newcase`.
 
@@ -656,6 +698,7 @@ Stale explicit rules also name `tprgl3.module_ap.f` / `blas3r90.f`. Those rules 
 
 - **Severity:** minor
 - **Locations:** `NOTICE.md:3,7`
+- **QAS3:** n/a
 - **Impact:** `NOTICE.md` calls TERPSICHORE “an open source **fixed-boundary equilibrium** code.” It is a 3-D ideal-MHD **stability** solver[^1]. `NOTICE` points at `README_tags.md`; the committed file is `README_tags` (no `.md`).
 
 - **Fix:** “3-D ideal-MHD stability code.” Point at `README_tags`.
@@ -670,14 +713,14 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
 
 - **Score:** 88
 - **Prior audit ID:** `NUM-002`
-- **Locations:** `srcs/pamera_block_24.f:653-667, 2298-2319`; `CONTROL` residual path at `:2367-2437` is called only when `NITMAX==1` (`:673-681`)
+- **Locations:** `srcs/pamera_block_24.f:653-667, 2298-2318`; `CONTROL` residual path at `:2367-2437` is called only when `NITMAX==1` (`:673-681`)
 - **Claim:** The eigenvalue path accepts convergence solely when `NXCOMP==NYCOMP==0`. Those counts compare `abs(abs(old)-abs(new))`, so independent component sign flips can satisfy the test. The eigenvalue path does not compute or gate a normalized generalized residual such as
   \[
   \frac{\lVert Ax-\lambda Bx\rVert}
        {\lVert A\rVert\lVert x\rVert+|\lambda|\lVert B\rVert\lVert x\rVert}.
   \]
 - **QAS3:** reaches the component-change test; the archived output reports zero counts, but no independent residual
-- **Why uncertain:** A small generalized-pencil counterexample proves the criterion unsound in general. This review did not establish a reachable independent-sign-flip counterexample for PAMERA's structured matrix representation, so the missing residual remains an unresolved potential major numerical defect rather than a confirmed wrong QAS3 eigenpair.
+- **Why uncertain:** The criterion is sign-insensitive by construction: for `XOLD=(1,1)` and `X=(1,-1)` every `ABS(ABS(XOLD)-ABS(X))` is zero, so both counts are zero although the two vectors are orthogonal. That shows the test cannot distinguish an iterate from a component-wise sign-flipped one; it does not show that inverse iteration in PAMERA ever produces such a pair. This review did not construct a reachable counterexample for PAMERA's structured matrix representation, so the missing residual remains an unresolved potential major numerical defect rather than a confirmed wrong QAS3 eigenpair. The absence of any residual gate is itself confirmed under F-15.
 - **Probe:** Reconstruct the production generalized pencil, compute the normalized residual independently for every accepted iteration result, and search repeated seeds/near-degenerate mode families for zero component counts with a non-small residual. If reachable, replace acceptance with a sign-consistent vector metric plus the residual gate.
 
 ---
@@ -740,9 +783,9 @@ QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`
 | Unused `f6_*` goldens / `QAS3_fx_benchmark/run_terp.sh` | Duplicate harness; README points at `tests/` |
 | “README claims conformal n=1 kink” | README does not claim a conformal wall |
 | No OpenMP / ignored `NPROCS` | Official documentation says `NPROCS` is not used and should remain 1.[^2] The inert input is a documented capability limit, not a demonstrated solver-correctness defect |
-| F-14 unconditional `NEGEIG==0` failure | Shifted inverse iteration is documented to seek the discrete eigenvalue closest to `AL0`; it need not return the ordered minimum.[^2] For a lowest-eigenvalue claim, `NEGEIG`, shift coverage, mode identity, and resolution scans become acceptance evidence, not a universal code-error condition |
-| F-18 `STATUS='NEW'` wall files | Intentional no-overwrite behavior; the official runner removes both files before solving. A dirty-cwd rerun fails closed rather than silently overwriting evidence |
-| F-27 omitted physics fields | Merged into F-19. Limited observation and the fixed-line false-pass mechanism are one test-oracle defect, not two independent findings |
+| F-14 `NEGEIG/=0` as a code-error condition | The old entry already made the `STOP` conditional on a lowest-eigenvalue claim; that is a claim-acceptance rule, not a defect of the code. Shifted inverse iteration is documented to seek the discrete eigenvalue closest to `AL0`; it need not return the ordered minimum.[^2] The verified facts from that entry are retained elsewhere: `NEGEIG`/`KPNEG` are written to units 6 and 16 only and never consumed (`srcs/pamera_block_24.f:575, 2548-2549, 2605-2606`); the `NEV>1` shift and the commented-out spectrum deflation are under F-10 and Method limits; the `NEGEIG==0` test gate is under F-19 |
+| F-18 `STATUS='NEW'` wall files | Intentional no-overwrite behavior; the official runner removes both files before solving. A dirty-cwd rerun fails closed rather than silently overwriting evidence. The compute-after-failure paragraph that lived in this entry is re-filed as F-37 |
+| F-27 omitted physics fields | Merged into F-19, which now carries F-27's content: the omitted-field list, the string-only λ comparison with no numeric tolerance, and the `NEGEIG==0` gate. Limited observation and the fixed-line false-pass mechanism are one test-oracle defect, not two independent findings |
 
 ---
 
@@ -751,7 +794,7 @@ QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`
 TERPSICHORE can still be the wrong instrument even when every `F-*` is fixed.
 
 - **Not an equilibrium code.** VMEC/DESC/etc. must already have a 3-D \(wout\). 3-D coils (e.g. RMP coils) enter only as that equilibrium, not as a TERPSICHORE namelist.
-- **One targeted discrete eigenpair near `AL0`, not the ordered MHD spectrum.** Official documentation says `NITMAX` converges the eigenvalue closest to `AL0`; EISPACK `RS()` is dead (F-28). A lowest-eigenvalue claim additionally requires a justified shift interval, inertia evidence (`NEGEIG`), mode identity, and resolution/shift scans.[^2]
+- **One targeted discrete eigenpair near `AL0`, not the ordered MHD spectrum.** Official documentation says `NITMAX` converges the eigenvalue closest to `AL0`; EISPACK `RS()` is dead (F-28). `NEV>1` does not walk the spectrum: each pass sets `AL0 = 0.95*max(AL0,ALAM)` (`srcs/mtasks_ap.f:248`), which moves a negative shift toward zero, and the `1.0001*W(IEF)` deflating shift is commented out (`:176`), so a more-negative mode below the first hit is never targeted (and F-10 corrupts the second pass anyway). `NEGEIG` (the Sylvester inertia count below `AL0`) is printed and never consumed. A lowest-eigenvalue claim therefore additionally requires a justified shift interval, `NEGEIG==0` evidence, mode identity, and resolution/shift scans.[^2]
 - **For `IVAC>0`, the vacuum region is a pressureless pseudoplasma terminated at a prescribed conducting wall.** It is not a Green-function exterior or coil-vacuum calculation. With `IVAC=0`, the implemented supported case is fixed boundary (F-13).
 - **Mode family is the `LFRZ` table.** Isolation of tokamak \(n=1\) from other families is the operator’s job. Inverse iteration targets a discrete eigenpair near `AL0`; it does not by itself identify the globally most unstable mode.
 - **`MODELK=0` on QAS3 selects the noninteracting anisotropic fast-particle stability model with reduced kinetic energy; it is not the Kruskal–Oberman model.**[^2] TERPSICHORE remains a global linear ideal-MHD stability framework,[^1] but the selector alone does not establish a pure ideal-MHD limit without identifying the associated anisotropy/fast-particle inputs. The bundled deck therefore does not establish an isolated ideal-MHD \(n=1\) external kink on a conformal wall: it uses `IVAC=16`, `NOWALL=+1` (prescribed Drozdov conducting wall), `NSTA=3`, a broad selected mode table, and `AL0=-6e-5`.
@@ -761,12 +804,12 @@ TERPSICHORE can still be the wrong instrument even when every `F-*` is fixed.
 
 ## Suggested fix order
 
-1. **F-32, F-15, F-31, F-34, F-07** — nonzero failure status, no publication after nonconvergence, corrected NI arithmetic, a true normalized residual, and replayable initialization.
+1. **F-32, F-37, F-15, F-31, F-07** — nonzero failure status, failure propagation inside `mtaskb`, no publication after nonconvergence plus a separately computed normalized residual, corrected NI arithmetic, and replayable initialization.
 2. **F-19, F-35, F-05, F-36** — a fail-fast, label-based scientific oracle with field-specific tolerances and clean temporary artifacts.
 3. **F-01, F-03, F-02, F-04, F-16** — one Linux-buildable converter; provenance-bound round-trip of the shipped wout into the solver input; exercise it in the test.
 4. **F-26, F-33, F-22, F-23, F-12, F-13** — wall/mode indexing, input validation, table bounds, and supported vacuum semantics.
 5. **F-10, F-09, F-24, F-08** — lifetime, allocation ownership, typed factorization scratch, and singular-factorization handling.
-6. **F-06, F-11, F-17, F-28, F-29** — remaining build/documentation and latent-path defects; resolve uncertain F-20/F-21/F-25 with their listed probes.
+6. **F-06, F-11, F-17, F-28, F-29** — remaining build/documentation and latent-path defects. Uncertain items: run the listed probes for F-21 and F-34; F-25 needs an independent parallel-current oracle; F-20 needs the upstream pipeline configuration.
 
 **Current defensible ceiling:** this checkout and its bundled QAS3 fixture support only a software-regression statement about selected formatted outputs from one frozen finite discretization. They do not certify a lowest eigenvalue, physical growth rate, isolated \(n=1\) mode, external kink, conformal wall, hybrid/RWM behavior, disruption avoidance, or experimental performance. A per-deck scientific claim additionally needs provenance-bound equilibrium/input/build identity, successful conversion and solver execution, deterministic initialization, documented model and wall scope, shift/inertia coverage, a normalized generalized eigen-residual, mode-family identity, and radial/angular/wall/model sensitivity or convergence evidence.
 
@@ -805,15 +848,17 @@ rg -n random_seed srcs || echo 'NO_RANDOM_SEED'
 # F-31 — the second guard incorrectly reuses abs(hdsq)
 sed -n '1062,1073p' srcs/tprgl2_block_ap.f
 
-# F-32 — enumerate shell-success bare STOP failure sites
-rg -n '^[[:space:]]*stop([[:space:]]|$)|[[:space:]]stop[[:space:]]*$' \
+# F-32 — enumerate live bare STOP statements (case-insensitive; excludes
+# column-1 comment lines). materp_ap.f:277 and vmec2terps.f:156 are normal
+# completion; every other hit is a failure path that exits 0.
+rg -n -i '^[[:space:]]+(if[[:space:]]*\(.*\)[[:space:]]*)?stop[[:space:]]*$' \
   srcs/tprgl0_block_ap.f srcs/materp_ap.f srcs/vmec2terps.f
 
 # F-33 — NSTA is read, then used as a divisor before a positive guard
 sed -n '1382,1452p' srcs/tprgl0_block_ap.f
 
 # F-34 — component-magnitude convergence criterion and fall-through
-sed -n '653,667p;2298,2319p' srcs/pamera_block_24.f
+sed -n '653,667p;2298,2318p' srcs/pamera_block_24.f
 
 # F-35/F-36 — unchecked stages and persistent comparison artifacts
 nl -ba tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh | sed -n '17,38p'
@@ -821,15 +866,57 @@ nl -ba tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh | sed -n '17,38p'
 # F-06
 (cd srcs && make -n newcase)
 # recipes include: rm tpr_modules_ap.o tprgl0_block_ap.o blas3r90.o
-# live `make newcase` exits 1 on missing blas3r90.o; skip the live rm here
-# so this repro does not delete untracked .o files
+# live `make newcase` prints "Error 1" and exits 2 on missing blas3r90.o;
+# skip the live rm here so this repro does not delete untracked .o files
+```
+
+Executed probes (2026-09-02). These build and run in a scratch materialization of tag 1.2 so the git tree is untouched; each solver run takes about 10 s.
+
+```bash
+REPO=/path/to/terpsichore
+T=$(mktemp -d)
+git -C "$REPO" archive 04dcf9af | tar -x -C "$T"
+(cd "$T/srcs" && make)                       # expect: exit 0
+cd "$T/tests/QAS3_fx_cur_bench_n1"
+D=../../QAS3_fx_benchmark/QAS3_fx_cur_bench_n1.data
+cp ../../QAS3_fx_benchmark/fort.18 .
+
+# baseline — exit 0; window diff exits 1 on the six timing lines only (F-05)
+rm -f tpr16_dat_pvi tpr16_dat_wall
+../../srcs/tpr_ap.x < "$D" > base.out; echo "BASE_EXIT=$?"
+sed -n '365,367p;941,981p' base.out > w_out
+sed -n '365,367p;941,981p' QAS3_fx_cur_bench_n1.out_reference > w_ref
+diff -b w_out w_ref; echo "WINDOW_EXIT=$?"
+
+# F-19 — the compared windows are blind to the convergence block
+sed '356s/=    0/=    1/' QAS3_fx_cur_bench_n1.out_reference > mutated_ref.out
+sed -n '365,367p;941,981p' mutated_ref.out > w_mut
+diff -b w_mut w_ref > /dev/null; echo "WINDOW_EXIT=$?"        # expect 0
+diff -b mutated_ref.out QAS3_fx_cur_bench_n1.out_reference > /dev/null
+echo "FULL_EXIT=$?"                                             # expect 1
+
+# F-33 — NSTA=0 dies with SIGFPE (exit 136)
+sed '57s/NSTA =      3/NSTA =      0/' "$D" > nsta0.data
+rm -f tpr16_dat_pvi tpr16_dat_wall
+../../srcs/tpr_ap.x < nsta0.data > nsta0.out 2> nsta0.err; echo "NSTA0_EXIT=$?"
+
+# F-32 — QVAC=0.5 is rejected by a bare STOP with no message and exit 0
+sed '47s/1.6001e+00     +1/0.5000e+00     +1/' "$D" > qvac.data
+rm -f tpr16_dat_pvi tpr16_dat_wall
+../../srcs/tpr_ap.x < qvac.data > qvac.out; echo "QVAC_EXIT=$?"; wc -l qvac.out
+
+# F-37 / F-32 — AWALL=0.5: VACMET flags an intersection, BOPHYS still runs, exit 0
+sed '50s/6.5000e+00  1.5000e+00/0.5000e+00  1.5000e+00/' "$D" > awall.data
+rm -f tpr16_dat_pvi tpr16_dat_wall
+../../srcs/tpr_ap.x < awall.data > awall.out; echo "AWALL_EXIT=$?"
+grep -n 'PSEUDO-SURFACES INTERSECT\|BOPHYS, RECONSTRUCTED' awall.out
 ```
 
 ---
 
 ## Discovery map
 
-Five mutually exclusive Crucible lenses plus one independent auditor. Parent IDs before merge: `F-REQ-*`, `F-BEH-*`, `F-TST-*`, `F-RT-*`, `F-NUM-*` (69). Stable IDs in this file are the post-audit set.
+Five mutually exclusive Crucible lenses plus one independent auditor (2026-08-29). Parent IDs before merge: `F-REQ-*`, `F-BEH-*`, `F-TST-*`, `F-RT-*`, `F-NUM-*` (69). The 2026-08-30 correction was a separate independent audit with its own lens labels (`NUM-*`, `ERR-*`, `RD-*`, `TV-*`, `RB-*`); the six it added are marked “Prior”. Stable IDs in this file are the post-audit set.
 
 <details>
 <summary>Parent-ID → F-xx</summary>
@@ -849,13 +936,13 @@ Five mutually exclusive Crucible lenses plus one independent auditor. Parent IDs
 | F-BEH-09 AIOTAX | F-11 |
 | F-BEH-09 QVAC | F-12 |
 | F-NUM-05 | F-13 |
-| F-NUM-02 | F-14 |
+| F-NUM-02 | F-14 (dismissed) |
 | F-NUM-04 | F-15 |
 | F-TST-06, F-REQ-05 | F-16 |
 | F-REQ-11 + NOTICE identity | F-17 |
-| F-RT-12, F-BEH-13 | F-18 |
+| F-RT-12, F-BEH-13 | F-18 (dismissed; its compute-after-failure paragraph re-filed as F-37) |
 | F-TST-03 | F-19 |
-| F-REQ-03, F-TST-07 | F-20 |
+| F-REQ-03, F-TST-07 | F-20 (uncertain) |
 | F-BEH-05, F-RT-02 | F-21 (uncertain) |
 | F-BEH-07, F-RT-04 | F-22 |
 | F-BEH-12, F-RT-05 | F-23 |
@@ -872,6 +959,7 @@ Five mutually exclusive Crucible lenses plus one independent auditor. Parent IDs
 | Prior `NUM-002` | F-34 (uncertain) |
 | Prior `TV-003` | F-35 |
 | Prior `RB-004` | F-36 |
+| Pre-correction F-18 paragraph (F-RT-12 family), re-filed 2026-09-02 | F-37 |
 
 </details>
 
@@ -886,4 +974,4 @@ Five mutually exclusive Crucible lenses plus one independent auditor. Parent IDs
 - SPC public repository: https://gitlab.epfl.ch/spc/public/terpsichore
 - EPFL code description: https://www.epfl.ch/research/domains/swiss-plasma-center/research/theory/codes/research_theory_codes_terpsichore/
 - Contact listed in `README.md`: Jonathan Graves, SPC-EPFL
-- This file is a local 2026-08-29 review artifact, corrected 2026-08-30, of tag `1.2` at `04dcf9af`. It is not a substitute for an upstream GitLab issue.
+- This file is a local 2026-08-29 review artifact, corrected 2026-08-30 and revised 2026-09-02, of tag `1.2` at `04dcf9af`. It is not a substitute for an upstream GitLab issue.
