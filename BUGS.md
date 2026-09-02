@@ -81,7 +81,7 @@ Stable IDs never move if line numbers later shift. `F-01` … `F-30` are the 202
 
 **QAS3 column:** whether the bundled `QAS3_fx_cur_bench_n1` deck / wout **hits** the bug, **hides** it (sizes/flags avoid the path), leaves it **latent** (the path runs or is reachable, but the failing condition needs a prior failure, an invalid input, a resource limit, or a numeric condition this review did not establish for the deck), or is **n/a**.
 
-Phase-3 commands lived under `/tmp/terpsichore-crucible-verify/` and did not modify this git tree.
+Retained unsigned review records report that the 2026-08-29 Phase-3 commands ran under `/tmp/terpsichore-crucible-verify/` and the 2026-09-02 probes ran in a separate per-session scratch tree materialized from `04dcf9af` with `git archive`. Both scratch locations and their outputs remain in ephemeral `/tmp` storage, but they were not durably archived or contemporaneously hash-sealed; their current presence does not prove immutability since execution. The records report that neither run modified this git tree.
 
 ---
 
@@ -218,8 +218,8 @@ Bypassing LDFLAGS, `gfortran -fdefault-real-8 -o vmecv92terps.x vmecv92terps.f` 
 - **Severity:** minor (provenance/reproducibility)
 - **Locations:** `srcs/vmec2terps.f:67-87`, `srcs/vmecv92terps.f:74-107`, `srcs/tprgl0_block_ap.f:419-421`, `QAS3_fx_benchmark/fort.18:1`
 - **QAS3:** hits
-- **Trigger:** Convert the shipped wout with either program; compare line 1 to shipped `fort.18`
-- **Impact:** The two writers emit different headers for the same wout, so the header alone cannot identify which program produced a `fort.18`. `vmec2terps` is falsified as the source of the shipped file. `vmecv92terps` would reproduce the shipped header exactly, but it cannot run on the shipped wout (F-01), so its provenance claim is unverified rather than falsified. A general `MPNT`/`MPNTF` mismatch can change the number of records consumed; the QAS3-only `NTOR0` difference is read and unused.
+- **Trigger:** Compare each writer's format-840 field mapping for the shipped wout against line 1 of the shipped `fort.18`; only `vmec2terps` is executable until F-01 is fixed
+- **Impact:** The two format-840 `WRITE` statements specify different headers for the same wout. The shipped header falsifies `vmec2terps` and is statically compatible with `vmecv92terps`. Because `vmecv92terps` cannot run on the shipped wout (F-01), that compatibility neither proves it wrote the file nor establishes complete provenance. A general `MPNT`/`MPNTF` mismatch can change the number of records consumed; the QAS3-only `NTOR0` difference is read and unused.
 
 `EQINVM` always interprets field 5 as `MPNT` (loop count) in format 40: `VOLI, GAM, ENM1, alpha, MPNT, NRHO, MPOL, NTOR, NTOR0, MN0, NIT, IFSQ, KPRES`.
 
@@ -231,7 +231,7 @@ Bypassing LDFLAGS, `gfortran -fdefault-real-8 -o vmecv92terps.x vmecv92terps.f` 
 
 Executed (Phase-3, 2026-08-29): `vmec2terps` on the QAS3 wout gives exit 0, 12286 lines, header `NTOR0=1`; the header does not match the shipped file.
 
-Static (not executed, blocked by F-01): `vmecv92terps` writes `WB, GAMMA, ofp, helsym, mpntf, NS, MPOL, NTOR, MPNT, 1, IT1, IT2, kpres` with the same format label. From the shipped wout (`mpnt=mpntf=94`, `ns=65`, `mpol=9`, `ntor=5`, `it1=100`, `it2=0`) that renders `4.429621700633E-02 0.00000E+00 3.33333E-01 0.00000E+00  94  65   9   5  94   1 100   00`, which is the shipped `fort.18:1` byte for byte.
+Static (not executed, blocked by F-01): `vmecv92terps` writes `WB, GAMMA, ofp, helsym, mpntf, NS, MPOL, NTOR, MPNT, 1, IT1, IT2, kpres` with the same format label. From the shipped wout (`mpnt=mpntf=94`, `ns=65`, `mpol=9`, `ntor=5`, `it1=100`, `it2=0`), the resulting formatted record has the same field values and layout as the shipped record. Shown without its five leading ASCII spaces, it is `4.429621700633E-02 0.00000E+00 3.33333E-01 0.00000E+00  94  65   9   5  94   1 100   00`. This establishes header compatibility only; it is not an executed round trip.
 
 `NTOR0` is read in `EQINVM` and then unused, so this field does not change λ. The `vmec2terps` mismatch still falsifies “this `fort.18` came from that wout via `vmec2terps`.”
 
@@ -332,7 +332,7 @@ Executed (2026-09-02): a copy of the reference with line 356 (`NUMBER OF NON CON
 
 The maintainers' comment “output different at 1e-12 or so in consecutive runs” (`run_QAS3_fx_cur_bench_n1.sh:32`) is not implemented as a tolerance anywhere: the window check still string-compares λ.
 
-- **Fix:** Parse labels, not line numbers. Gate iteration/convergence status (`NIT<NITMAX`, zero non-converged counts), `NEGEIG==0` when the claim is the lowest eigenvalue below `AL0`, λ/growth with documented field-specific tolerances, dominant `(m,n)` identity, and a normalized generalized eigen-residual once one is computed (F-15, F-34). Exclude timings. Shell status handling is F-35.
+- **Fix:** Parse labels, not line numbers. Gate iteration/convergence status (`NIT<NITMAX`, zero non-converged counts), an inertia/shift relation consistent with the claimed ordering (`NEGEIG==0` only when `AL0` is a justified lower-bound shift below the candidate), λ/growth with documented field-specific tolerances, dominant `(m,n)` identity, and a normalized generalized eigen-residual once one is computed (F-15, F-34). Exclude timings. Shell status handling is F-35.
 
 ---
 
@@ -719,7 +719,7 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
   \frac{\lVert Ax-\lambda Bx\rVert}
        {\lVert A\rVert\lVert x\rVert+|\lambda|\lVert B\rVert\lVert x\rVert}.
   \]
-- **QAS3:** reaches the component-change test; the archived output reports zero counts, but no independent residual
+- **QAS3:** latent (reaches the component-change test; the archived output reports zero counts, but no independent residual)
 - **Why uncertain:** The criterion is sign-insensitive by construction: for `XOLD=(1,1)` and `X=(1,-1)` every `ABS(ABS(XOLD)-ABS(X))` is zero, so both counts are zero although the two vectors are orthogonal. That shows the test cannot distinguish an iterate from a component-wise sign-flipped one; it does not show that inverse iteration in PAMERA ever produces such a pair. This review did not construct a reachable counterexample for PAMERA's structured matrix representation, so the missing residual remains an unresolved potential major numerical defect rather than a confirmed wrong QAS3 eigenpair. The absence of any residual gate is itself confirmed under F-15.
 - **Probe:** Reconstruct the production generalized pencil, compute the normalized residual independently for every accepted iteration result, and search repeated seeds/near-degenerate mode families for zero component counts with a non-small residual. If reachable, replace acceptance with a sign-consistent vector metric plus the residual gate.
 
@@ -749,7 +749,7 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
            FPARJP(LMNB0,I) = curfac * FPARK(LMNB0,I)       !NOT QUITE RIGHT FOR GEOMETRIC CONSTRUCTION
 ```
 
-QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`.
+- **QAS3:** latent (the assignment runs with `LCURRF=1`; no independent parallel-current oracle). With `LCURRF==9`, the code later overwrites `PARJP`.
 - **Why uncertain:** Author comment flags a physics defect. This review had no independent parallel-current oracle, so it is not confirmed as a wrong number.
 
 ---
@@ -759,6 +759,7 @@ QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`
 - **Score:** 70
 - **Locations:** `CONTRIBUTING.md:34`; no CI configuration in the reviewed tag
 - **Claim:** “It will be tested on gitlab.epfl.ch as well (see pipelines).” The published tree has no `.gitlab-ci.yml`, `.github/`, Jenkinsfile, or Travis file, so a clone cannot inspect or reproduce that gate.
+- **QAS3:** n/a (repository CI metadata, not deck behavior)
 - **Why uncertain:** GitLab can provide remotely configured or parent-project pipelines that are not stored in this artifact. Source-only review proves only that the pipeline contract is absent from the published tree, not that upstream never runs one.
 - **Fix if confirmed upstream:** Link the authoritative remote pipeline configuration and pin the tested source identity; otherwise ship the CI definition or remove the sentence.
 
@@ -783,9 +784,9 @@ QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`
 | Unused `f6_*` goldens / `QAS3_fx_benchmark/run_terp.sh` | Duplicate harness; README points at `tests/` |
 | “README claims conformal n=1 kink” | README does not claim a conformal wall |
 | No OpenMP / ignored `NPROCS` | Official documentation says `NPROCS` is not used and should remain 1.[^2] The inert input is a documented capability limit, not a demonstrated solver-correctness defect |
-| F-14 `NEGEIG/=0` as a code-error condition | The old entry already made the `STOP` conditional on a lowest-eigenvalue claim; that is a claim-acceptance rule, not a defect of the code. Shifted inverse iteration is documented to seek the discrete eigenvalue closest to `AL0`; it need not return the ordered minimum.[^2] The verified facts from that entry are retained elsewhere: `NEGEIG`/`KPNEG` are written to units 6 and 16 only and never consumed (`srcs/pamera_block_24.f:575, 2548-2549, 2605-2606`); the `NEV>1` shift and the commented-out spectrum deflation are under F-10 and Method limits; the `NEGEIG==0` test gate is under F-19 |
+| F-14 `NEGEIG/=0` as a code-error condition | The old entry already made the `STOP` conditional on a lowest-eigenvalue claim; that is a claim-acceptance rule, not a defect of the code. Shifted inverse iteration is documented to seek the discrete eigenvalue closest to `AL0`; it need not return the ordered minimum.[^2] The verified facts from that entry are retained elsewhere: `NEGEIG` and its accumulated pivot counts (`NXPNEG`, `NYPNEG`) are written to units 6 and 16 only and never consumed (`srcs/pamera_block_24.f:575, 2548-2549, 2605-2606`); the `NEV>1` shift and the commented-out spectrum deflation are under F-10 and Method limits; the direction-qualified inertia/shift gate is under F-19 |
 | F-18 `STATUS='NEW'` wall files | Intentional no-overwrite behavior; the official runner removes both files before solving. A dirty-cwd rerun fails closed rather than silently overwriting evidence. The compute-after-failure paragraph that lived in this entry is re-filed as F-37 |
-| F-27 omitted physics fields | Merged into F-19, which now carries F-27's content: the omitted-field list, the string-only λ comparison with no numeric tolerance, and the `NEGEIG==0` gate. Limited observation and the fixed-line false-pass mechanism are one test-oracle defect, not two independent findings |
+| F-27 omitted physics fields | Merged into F-19, which now carries F-27's content: the omitted-field list, the string-only λ comparison with no numeric tolerance, and the direction-qualified inertia/shift gate. Limited observation and the fixed-line false-pass mechanism are one test-oracle defect, not two independent findings |
 
 ---
 
@@ -794,7 +795,7 @@ QAS3 uses `LCURRF=1`, so this path is live. `LCURRF==9` later overwrites `PARJP`
 TERPSICHORE can still be the wrong instrument even when every `F-*` is fixed.
 
 - **Not an equilibrium code.** VMEC/DESC/etc. must already have a 3-D \(wout\). 3-D coils (e.g. RMP coils) enter only as that equilibrium, not as a TERPSICHORE namelist.
-- **One targeted discrete eigenpair near `AL0`, not the ordered MHD spectrum.** Official documentation says `NITMAX` converges the eigenvalue closest to `AL0`; EISPACK `RS()` is dead (F-28). `NEV>1` does not walk the spectrum: each pass sets `AL0 = 0.95*max(AL0,ALAM)` (`srcs/mtasks_ap.f:248`), which moves a negative shift toward zero, and the `1.0001*W(IEF)` deflating shift is commented out (`:176`), so a more-negative mode below the first hit is never targeted (and F-10 corrupts the second pass anyway). `NEGEIG` (the Sylvester inertia count below `AL0`) is printed and never consumed. A lowest-eigenvalue claim therefore additionally requires a justified shift interval, `NEGEIG==0` evidence, mode identity, and resolution/shift scans.[^2]
+- **One targeted discrete eigenpair near `AL0`, not the ordered MHD spectrum.** Official documentation says `NITMAX` converges the eigenvalue closest to `AL0`; EISPACK `RS()` is dead (F-28). `NEV>1` does not walk the spectrum: each pass sets `AL0 = 0.95*max(AL0,ALAM)` (`srcs/mtasks_ap.f:248`), which moves a negative shift toward zero, and the `1.0001*W(IEF)` deflating shift is commented out (`:176`), so a more-negative mode below the first hit is never targeted (and F-10 corrupts the second pass anyway). `NEGEIG` is the Sylvester inertia count of eigenvalues below `AL0`; it is printed and never consumed. A lowest-eigenvalue claim therefore additionally requires a justified lower-bound shift below the candidate with `NEGEIG==0`, or an equivalent inertia-bracketing/shift scan, plus mode identity and resolution scans.[^2]
 - **For `IVAC>0`, the vacuum region is a pressureless pseudoplasma terminated at a prescribed conducting wall.** It is not a Green-function exterior or coil-vacuum calculation. With `IVAC=0`, the implemented supported case is fixed boundary (F-13).
 - **Mode family is the `LFRZ` table.** Isolation of tokamak \(n=1\) from other families is the operator’s job. Inverse iteration targets a discrete eigenpair near `AL0`; it does not by itself identify the globally most unstable mode.
 - **`MODELK=0` on QAS3 selects the noninteracting anisotropic fast-particle stability model with reduced kinetic energy; it is not the Kruskal–Oberman model.**[^2] TERPSICHORE remains a global linear ideal-MHD stability framework,[^1] but the selector alone does not establish a pure ideal-MHD limit without identifying the associated anisotropy/fast-particle inputs. The bundled deck therefore does not establish an isolated ideal-MHD \(n=1\) external kink on a conformal wall: it uses `IVAC=16`, `NOWALL=+1` (prescribed Drozdov conducting wall), `NSTA=3`, a broad selected mode table, and `AL0=-6e-5`.
