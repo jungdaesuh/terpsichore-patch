@@ -60,8 +60,8 @@ ${EXEC} : ${OBJS}
 # High optimization
 
 newcase:
-	@rm vmecv92terps.o
-	make
+	@rm -f vmecv92terps.o
+	$(MAKE) -f Makefile_vmecv92terps
 
 clean :
 	@rm -f ${EXEC} ${OBJS} *.L

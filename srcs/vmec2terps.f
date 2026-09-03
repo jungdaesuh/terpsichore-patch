@@ -28,7 +28,7 @@ C
 C.. Local Scalars ..
 !      character(30) :: vmver
       character(60) :: mgrid_file
-      integer :: nfp, ns, mpol, ntor, mpnt, kpres
+      integer :: nfp, ns, mpol, ntor, mpnt, mpntf, kpres
      &          ,it1, it2, it3, it4, it5
      &          ,ixm(MNMAX),ixn(MNMAX)
      &          ,J  , MN , i, iasym,   js,  MN0
@@ -66,10 +66,17 @@ CPKM------------------------------------------------------------------
         read (8,*)
 !       VMEC 8.52 stores all seven values on this record as REALs.
         read (8,*) wb, wp, gamma, pt1, pt2, pt3, pt4
-        read (8,*) nfp, ns, mpol, ntor, mpnt, it1, it2, it3, iasym,
+        read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf, it2, it3, iasym,
      1              it4, it5
         if (iasym .ne. 0) then
           write (6,*) 'VMEC2TERPS does not support LASYM=T', iasym
+          stop 1
+        endif
+!       This legacy reader has one mode-count loop for both VMEC blocks.
+!       Refuse unequal coarse/fine spectra before consuming either block.
+        if (mpntf .ne. mpnt) then
+          write (6,*) 'VMEC2TERPS does not support unequal MPNT/MPNTF',
+     &                 mpnt, mpntf
           stop 1
         endif
         read (8,*) it1, it2, it3, it4, it5, it1

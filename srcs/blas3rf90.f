@@ -126,7 +126,8 @@ C     PERFORM L-U DECOMPOSITION
 C
 C     CALL SGECO (AB(1,1), ND, N, IPVT, RCOND, WORK)
       call SGEFA(AB(1,1),ND,N,IPVT,INFO)
-      if (INFO .ne. 0) stop 1
+      if (INFO .ne. 0) error stop
+     &   'XMINV: SGEFA reports a singular matrix (zero pivot)'
 C
 C     SOLVE LINEAR EQUATIONS IF ANY
 C

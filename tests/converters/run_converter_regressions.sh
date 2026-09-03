@@ -64,11 +64,11 @@ sha256sum "$reference_fort18"
 
 make -C "$build_dir" -f Makefile_vmecv92terps clean \
     > "$scratch_dir/vmecv92terps-clean.log" 2>&1
-make -C "$build_dir" -f Makefile_vmecv92terps \
+make -C "$build_dir" -f Makefile_vmecv92terps newcase \
     > "$scratch_dir/vmecv92terps-build.log" 2>&1
 vmecv92terps="$build_dir/vmecv92terps.x"
 [[ -x "$vmecv92terps" ]] || fail "vmecv92terps build did not produce an executable"
-printf 'build: vmecv92terps PASS\n'
+printf 'build: vmecv92terps newcase PASS\n'
 
 gfortran -fdefault-real-8 -O3 -o "$build_dir/vmec2terps.x" \
     "$build_dir/vmec2terps.f" \
@@ -78,6 +78,7 @@ vmec2terps="$build_dir/vmec2terps.x"
 printf 'build: vmec2terps PASS\n'
 
 lasym_input="$scratch_dir/wout_lasym.txt"
+unequal_mode_input="$scratch_dir/wout_unequal_mode_counts.txt"
 original_iasym=$(awk 'NR == 3 { print $9; exit }' "$wout_input")
 [[ "$original_iasym" == 0 ]] || \
     fail "bundled wout header field 9 is not iasym=0 (got $original_iasym)"
@@ -90,6 +91,33 @@ mutated_iasym=$(awk 'NR == 3 { print $9; exit }' "$lasym_input")
     fail "LASYM fixture changed the input line count"
 printf 'fixture: bundled wout iasym=%s -> LASYM probe iasym=%s\n' \
     "$original_iasym" "$mutated_iasym"
+
+original_mpnt=$(awk 'NR == 3 { print $5; exit }' "$wout_input")
+original_mpntf=$(awk 'NR == 3 { print $6; exit }' "$wout_input")
+[[ "$original_mpnt" == "$original_mpntf" ]] || \
+    fail "bundled wout mode counts differ ($original_mpnt != $original_mpntf)"
+awk 'NR == 3 { $6 = $5 + 1 } { print }' "$wout_input" > "$unequal_mode_input"
+mutated_mpnt=$(awk 'NR == 3 { print $5; exit }' "$unequal_mode_input")
+mutated_mpntf=$(awk 'NR == 3 { print $6; exit }' "$unequal_mode_input")
+[[ "$mutated_mpnt" != "$mutated_mpntf" ]] || \
+    fail "unequal-mode fixture did not create MPNT != MPNTF"
+[[ "$(wc -l < "$unequal_mode_input")" == "$(wc -l < "$wout_input")" ]] || \
+    fail "unequal-mode fixture changed the input line count"
+printf 'fixture: bundled MPNT/MPNTF=%s/%s -> bounded-rejection probe %s/%s\n' \
+    "$original_mpnt" "$original_mpntf" "$mutated_mpnt" "$mutated_mpntf"
+
+nonpositive_ns_input="$scratch_dir/wout_nonpositive_ns.txt"
+original_ns=$(awk 'NR == 3 { print $2; exit }' "$wout_input")
+[[ "$original_ns" -ge 1 ]] || \
+    fail "bundled wout header field 2 is not a positive NS (got $original_ns)"
+awk 'NR == 3 { $2 = 0 } { print }' "$wout_input" > "$nonpositive_ns_input"
+mutated_ns=$(awk 'NR == 3 { print $2; exit }' "$nonpositive_ns_input")
+[[ "$mutated_ns" == 0 ]] || \
+    fail "non-positive-NS fixture did not set header field 2 to 0"
+[[ "$(wc -l < "$nonpositive_ns_input")" == "$(wc -l < "$wout_input")" ]] || \
+    fail "non-positive-NS fixture changed the input line count"
+printf 'fixture: bundled wout NS=%s -> non-positive-NS probe NS=%s\n' \
+    "$original_ns" "$mutated_ns"
 
 run_success() {
     local name=$1
@@ -145,9 +173,63 @@ run_lasym_rejection() {
         "$name" "$status"
 }
 
+run_unequal_mode_count_rejection() {
+    local run_dir="$scratch_dir/vmec2terps-unequal-mode-counts"
+    local status
+
+    mkdir -- "$run_dir"
+    cp -- "$unequal_mode_input" "$run_dir/fort.8"
+    set +e
+    (
+        cd -- "$run_dir"
+        "$vmec2terps" > stdout.txt 2> stderr.txt
+    )
+    status=$?
+    set -e
+    [[ "$status" != 0 ]] || \
+        fail "vmec2terps MPNT != MPNTF input unexpectedly succeeded"
+    [[ ! -e "$run_dir/fort.18" ]] || \
+        fail "vmec2terps MPNT != MPNTF input created fort.18 despite rejection"
+    if ! grep -Fq 'does not support unequal MPNT/MPNTF' "$run_dir/stdout.txt" \
+        && ! grep -Fq 'does not support unequal MPNT/MPNTF' "$run_dir/stderr.txt"; then
+        cat "$run_dir/stdout.txt" "$run_dir/stderr.txt" >&2
+        fail "vmec2terps MPNT != MPNTF rejection omitted its diagnostic"
+    fi
+    printf 'convert: vmec2terps MPNT != MPNTF rejection PASS (status %s, no fort.18)\n' \
+        "$status"
+}
+
+run_nonpositive_ns_rejection() {
+    local run_dir="$scratch_dir/vmecv92terps-nonpositive-ns"
+    local status
+
+    mkdir -- "$run_dir"
+    cp -- "$nonpositive_ns_input" "$run_dir/fort.8"
+    set +e
+    (
+        cd -- "$run_dir"
+        "$vmecv92terps" > stdout.txt 2> stderr.txt
+    )
+    status=$?
+    set -e
+    [[ "$status" != 0 ]] || \
+        fail "vmecv92terps NS < 1 input unexpectedly succeeded"
+    [[ ! -e "$run_dir/fort.18" ]] || \
+        fail "vmecv92terps NS < 1 input created fort.18 despite rejection"
+    if ! grep -Fq 'requires NS >= 1' "$run_dir/stdout.txt" \
+        && ! grep -Fq 'requires NS >= 1' "$run_dir/stderr.txt"; then
+        cat "$run_dir/stdout.txt" "$run_dir/stderr.txt" >&2
+        fail "vmecv92terps NS < 1 rejection omitted its diagnostic"
+    fi
+    printf 'convert: vmecv92terps NS < 1 rejection PASS (status %s, no fort.18)\n' \
+        "$status"
+}
+
 run_success vmecv92terps "$vmecv92terps"
 run_success vmec2terps "$vmec2terps"
 run_lasym_rejection vmecv92terps "$vmecv92terps"
 run_lasym_rejection vmec2terps "$vmec2terps"
+run_unequal_mode_count_rejection
+run_nonpositive_ns_rejection
 
 printf 'converter regressions: PASS\n'

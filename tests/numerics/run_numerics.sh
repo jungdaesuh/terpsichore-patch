@@ -35,10 +35,10 @@ if [[ "$singular_output" == *AFTER_XMINV* ]]; then
 fi
 printf '%s\n' 'XMINV singular factorization stops before solve/inversion: PASS'
 
-gfortran -fdefault-real-8 -O0 -std=legacy -ffixed-line-length-none -ffunction-sections \
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
   -c "$repo_root/srcs/tpr_modules_ap.f" \
   -J"$scratch_dir" -o "$scratch_dir/tpr_modules_ap.o"
-gfortran -fdefault-real-8 -O0 -std=legacy -ffixed-line-length-none -ffunction-sections \
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
   -I"$scratch_dir" -c "$repo_root/srcs/tprgl2_block_ap.f" \
   -o "$scratch_dir/tprgl2_block_ap.o"
 gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
@@ -50,7 +50,7 @@ gfortran -fdefault-real-8 -O0 -std=legacy -Wl,--gc-sections \
   -o "$scratch_dir/test_mercie_hdsqni"
 "$scratch_dir/test_mercie_hdsqni"
 
-gfortran -fdefault-real-8 -O0 -std=legacy -ffixed-line-length-none -ffunction-sections \
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
   -I"$scratch_dir" -c "$repo_root/srcs/pamera_block_24.f" \
   -o "$scratch_dir/pamera_block_24.o"
 gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \

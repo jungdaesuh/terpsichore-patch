@@ -41,11 +41,14 @@ C
       implicit none
 C.. Local Scalars ..
       integer ierr2,ierr3,ierr4,ierr5,ierr6,ierr7,ierr10,ierr11,
-     &        ierr21,ierr22,ierr24
+     &        ierr21,ierr22,ierr24,ierr_trig
 C
 C... FORMERLY Variables in Common Block /TRIGGS/ ...
       allocate ( TCOS(NJK,LMNB),TSIN(NJK,LMNB),tsss(njk,lmnl),
-     &     POL(NJK),TOR(NJK),TSC(max(lssl,lssd),njk))
+     &     POL(NJK),TOR(NJK),TSC(max(lssl,lssd),njk)
+     &     ,stat=ierr_trig)
+      if (ierr_trig .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B TRIGGS',ierr_trig)
 C... In/Out Status of Common:
 C     For RV to RVQ: Maybe Read, Maybe Written
 C     For RVQT: Not Read, Maybe Written
@@ -259,7 +262,8 @@ C
 C
       implicit none
 C.. Local Scalars ..
-      integer ierr24,ierr25
+      integer ierr24,ierr25,ierr_vgrn1,ierr_vgrn2,ierr_recd,
+     &        ierr_eigv
 
       save
 C
@@ -287,13 +291,22 @@ C
      &     'TPRALLOC_S PAMERA MATRICES',ierr25)
 !
 C--   ARRAYS FOR GREEN'S FUNCTIOM VACUUM  (not fully implemented)
-      allocate (nsw(MD), nbw(lmnb))
-      allocate (wvac(MD,MD),frg(lmnb),fzg(lmnb),fvg(lmnb))
+      allocate (nsw(MD), nbw(lmnb),stat=ierr_vgrn1)
+      if (ierr_vgrn1 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S VGREEN INDEX',ierr_vgrn1)
+      allocate (wvac(MD,MD),frg(lmnb),fzg(lmnb),fvg(lmnb)
+     &     ,stat=ierr_vgrn2)
+      if (ierr_vgrn2 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S VGREEN',ierr_vgrn2)
 C...  FORMERLY Variables in Common Block /RECD2W/ ...
-      allocate ( WLK(MD,MD,NvI),WPSI(NvI))
+      allocate ( WLK(MD,MD,NvI),WPSI(NvI),stat=ierr_recd)
+      if (ierr_recd .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S RECD2W',ierr_recd)
 C... FORMERLY Variables in Common Block /EIGVEC/ ...
       allocate (XI(MD,0:NvI),ETA(MD,NvI),XIO(MD,0:NvI),
-     &     ETAO(MD,NvI),RMU(MD,NvI),RMUO(MD,NvI))
+     &     ETAO(MD,NvI),RMU(MD,NvI),RMUO(MD,NvI),stat=ierr_eigv)
+      if (ierr_eigv .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S EIGVEC',ierr_eigv)
 C
       end subroutine TPRALLOC_S
 C     DIRD NOLIST
@@ -319,7 +332,8 @@ C.. Local Scalars ..
       integer i,IFSQ,insol,J,K,KPRES,L,lc,LCL,LCX,lr,M0,MN,MN0,MPNT,
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
-     &        ierr_lfrz
+     &        ierr_lfrz,ierr_fmap,ierr_prof,ierr_mode,ierr_rprof,
+     &        ierr_four,ierr_wallm,ierr_wallf
       character zdat1*24,zdat3*24
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
@@ -349,9 +363,14 @@ C ... Executable Statements ...
      &              ,  SMNF(0:IP_36,-IP_30:IP_30,IP_997)
      &              ,  TMNF(0:IP_36,-IP_30:IP_30,IP_997)
      &              , PBMNF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              , PPMNF(0:IP_36,-IP_30:IP_30,IP_997))
+     &              , PPMNF(0:IP_36,-IP_30:IP_30,IP_997)
+     &              ,stat=ierr_fmap)
+       if (ierr_fmap .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM VMEC FOURIER MAPS',ierr_fmap)
       allocate ( AIOTAH(IP_997),AMASS(IP_997),PRES(IP_997),PHIP1(IP_997)
-     &           ,   VOL(IP_997),VPMOM(IP_997))
+     &           ,   VOL(IP_997),VPMOM(IP_997),stat=ierr_prof)
+      if (ierr_prof .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM VMEC PROFILES',ierr_prof)
       MPNT = 0
       MSOLOV = 0
       NRHO = 0
@@ -428,6 +447,24 @@ C      READ (5,1000) zdat(3)
       read (iunit_in,1017)NJ, NK, IVAC, LSSL, LSSD, MMAXDF, NMAXDF
  1017 format (5x,5i6,2i7,/////)
 C     Validate index ranges before allocating or indexing a mode table.
+      if (nj .lt. 1 .or. nj .gt. IP_999 .or.
+     &    nk .lt. 1 .or. nk .gt. IP_999) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: NJ=',nj,
+     &       ' NK=',nk,' must each be in [1,',IP_999,']'
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT ERROR: NJ=',nj,
+     &         ' NK=',nk,' must each be in [1,',IP_999,']'
+        end if
+        error stop 'TERPSICHORE invalid angular grid dimensions'
+      end if
+      if (ivac .lt. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: IVAC=',ivac,
+     &       ' must be nonnegative'
+        if (lscreen_trp) write (6,*)
+     &       'TERPSICHORE INPUT ERROR: IVAC=',ivac,
+     &       ' must be nonnegative'
+        error stop 'TERPSICHORE invalid vacuum grid size'
+      end if
       if (mm .lt. 0 .or. mm .gt. LFRZ_EQ_MMAX) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: MM=',mm,
      &       ' must be in [0,',LFRZ_EQ_MMAX,']'
@@ -531,12 +568,12 @@ C ....   ALPHA .NE. 0  CORRESPONDS ONLY TO HELICAL SYMMETRY.
       dth = 1. / nj
       dph = 1. / nk
       dtdp = dth * dph
-      if (NRHO>IP_997 .or. NJ>IP_999 .or. NK>IP_999) then
+      if (NRHO>IP_997) then
          write (iunit_16,*) 'TERPSICHORE INPUT: grid exceeds bounds',
-     &      ' NRHO=',nrho,' NJ=',NJ,' NK=',NK
+     &      ' NRHO=',nrho
          if (lscreen_trp) then
            write (6,*) 'TERPSICHORE INPUT: grid exceeds bounds',
-     &       ' NRHO=',nrho,' NJ=',NJ,' NK=',NK
+     &       ' NRHO=',nrho
          end if
          error stop 'TERPSICHORE grid dimensions exceed bounds'
       end if
@@ -701,7 +738,10 @@ C... FORMERLY Variables in Common Block /TRIGGS/ ...
      &     MB(LMNB),NB(LMNB),
      &     lfx(-MMAXDF:MMAXDF,-NMAXDF:NMAXDF),
      &     lsx(-MMAXDF:MMAXDF,-NMAXDF:NMAXDF,0:1),
-     &      msx(max(lssl,lssd)),  nsx(max(lssl,lssd)))
+     &      msx(max(lssl,lssd)),  nsx(max(lssl,lssd))
+     &     ,stat=ierr_mode)
+      if (ierr_mode .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM MODE TABLES',ierr_mode)
 C
 C...  Reinitialise LMNB
       LMNB = 0
@@ -735,12 +775,18 @@ C... FORMERLY Variables in Common Block /RADFCT/ ...
      &     f0(ni),f1(ni),f2(ni),f3(ni),fpppp(ni),ftppp(ni),WMAGV(NI),
      &     WMAG(NI),CIV(NI),CJV(NI),CIVP(NI),CJVP(NI),CI(NI),CJ(NI),
      &     CIP(NI),CJP(NI),CIPI(NI),CJPI(NI),ppp(ni),glm(ni,4),VP(NvI),
-     &     VPP(NI),EQUIV(NI),EQUI(NI),PARPVI(NI),PARPAV(NI),s(0:nvi))
+     &     VPP(NI),EQUIV(NI),EQUI(NI),PARPVI(NI),PARPAV(NI),s(0:nvi)
+     &     ,stat=ierr_rprof)
+      if (ierr_rprof .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM RADIAL PROFILES',ierr_rprof)
 C
 C... FORMERLY Variables in Common Block /VMCFOU/ ...
       allocate (FRV(LMNV,0:NI),FZV(LMNV,0:NI) ,FVL(LMNB,NI),
      &     FVLI(LMNB,0:NI) ,FVJAC(LMNB,0:NI)  ,FSIGMV(LMNV,0:NI),
-     &     FTAUV(LMNV,0:NI),FPARPV(LMNV,0:NI) ,FPERPV(LMNV,0:NI))
+     &     FTAUV(LMNV,0:NI),FPARPV(LMNV,0:NI) ,FPERPV(LMNV,0:NI)
+     &     ,stat=ierr_four)
+      if (ierr_four .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM VMEC FORCE FOURIER',ierr_four)
 !
       M0 = 0
       N0 = 0
@@ -1108,8 +1154,12 @@ C
 !      end if
 C
 C... Variables in Common Block /walfou/ ...
-      allocate ( mwall(13),nwall(13))
-      allocate (frwall(13),fzwall(13))
+      allocate ( mwall(13),nwall(13),stat=ierr_wallm)
+      if (ierr_wallm .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM WALL MODE NUMBERS',ierr_wallm)
+      allocate (frwall(13),fzwall(13),stat=ierr_wallf)
+      if (ierr_wallf .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM WALL AMPLITUDES',ierr_wallf)
 !      common /walfou/ frwall,fzwall,mwall,nwall
 C--THE CONDUCTING WALL MODES AND FOURIER AMPLITUDES FOR LHD MODEL.
       rmxwal = 0.
@@ -1468,7 +1518,6 @@ C
 C      do 35 l = 1,13
           call CONWAL(njk,pol,tor,mwall,nwall,frwall,fzwall,rwall,zwall,
      &                rtwall,ztwall,rpwall,zpwall)
-          if (lrun_error) return
           deallocate (mwall, nwall, frwall, fzwall)
        end if
 C
@@ -1537,6 +1586,7 @@ C.. Implicits ..
 C
 C.. Local Scalars ..
       integer JK,LC,lr,LS,mxdif,nxdif,nxdifr
+      integer ierr_msns,ierr_ql,ierr_tss
 C
 C.. Intrinsic Functions ..
       intrinsic ATAN, SIN, cos, mod, HUGE
@@ -1629,18 +1679,23 @@ C
       IF (lscreen_trp) write (6,1006) NEV, NITMAX, AL0, EPSPAM, IGREEN,
      & MPINIT
       write (iunit_16,1006) NEV, NITMAX, AL0, EPSPAM, IGREEN, MPINIT
-      if (NEV .lt. 1) then
+      if (NEV .ne. 1) then
         write (iunit_16,*) 'TERPSICHORE INPUT: NEV=',NEV,
-     &       ' must be at least 1'
+     &       ' unsupported; the solver has no deflation, so every',
+     &       ' extra pass republishes the same eigenpair'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NEV=',NEV,
-     &       ' must be at least 1'
+     &       ' unsupported; the solver has no deflation, so every',
+     &       ' extra pass republishes the same eigenpair'
         error stop 'TERPSICHORE invalid NEV'
       end if
-      if (NITMAX .lt. 1) then
+      if (NITMAX .lt. 2) then
         write (iunit_16,*) 'TERPSICHORE INPUT: NITMAX=',NITMAX,
-     &       ' must be at least 1'
+     &       ' must be at least 2; NITMAX=1 selects CONTROL',
+     &       ' which publishes no eigenpair'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NITMAX=',
-     &       NITMAX,' must be at least 1'
+     &       NITMAX,
+     &       ' must be at least 2; NITMAX=1 selects CONTROL',
+     &       ' which publishes no eigenpair'
         error stop 'TERPSICHORE invalid NITMAX'
       end if
       if (.not. (EPSPAM .gt. 0.0 .and.
@@ -1702,7 +1757,9 @@ C        WRITE(16,*)M,N,LMNS,LFRZ(M,N)
           end if
         end do
       end do
-       allocate (MS(LMNS),NS(LMNS))
+       allocate (MS(LMNS),NS(LMNS),stat=ierr_msns)
+       if (ierr_msns .ne. 0) call tpr_allocation_failure(
+     &     'STABIN STABILITY MODE TABLE',ierr_msns)
       LMNS = 0
 C
       do N = NSMIN,NSMAX
@@ -1719,7 +1776,9 @@ C        WRITE(16,*)M,N,LMNS,LFRZ(M,N)
         end do
       end do
 C
-      allocate (QL(LMNS))
+      allocate (QL(LMNS),stat=ierr_ql)
+      if (ierr_ql .ne. 0) call tpr_allocation_failure(
+     &     'STABIN QL',ierr_ql)
       do LC = 1,LMNS
         QL(LC) = 0.
         if (MS(LC) .eq. 1) then
@@ -1799,7 +1858,9 @@ C
           end if
         end do
       end do
-       allocate (TSS(lssd,njk))
+       allocate (TSS(lssd,njk),stat=ierr_tss)
+       if (ierr_tss .ne. 0) call tpr_allocation_failure(
+     &     'STABIN TSS',ierr_tss)
 C
       do LS = 1,LsS
 C
@@ -2410,108 +2471,5 @@ C
       end do
 C
       end subroutine filter
-CDIRD NOLIST
-C-----------------------------------------------------------------------
-C  /13.12.00/ UHS        LAST MODIFIED /15.07.04/    UHS RESTORM DATA D
-C-----------------------------------------------------------------------
-C
-      subroutine RESTOR(A,B,C,D,E,F,G,H,AI,BI,CC,DI,EI,FI,GI,HI,MD,ND,
-     &                  ND1,MDY)
-C
-C     RESTORE MATRICES FOR RECOMPUTATION OF EIGENVALUE
-C
-C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY
-      real A(MD,MD,ND)  ,B(MD,MD,ND1) ,C(MD,MD,ND)  ,D(MDY,MDY,ND) ,
-     &     E(MD,MDY,ND) ,F(MDY,MD,ND) ,G(MDY,MD,ND) ,H(MD,MDY,ND)  ,
-     &     AI(MD,MD,ND) ,BI(MD,MD,ND1),CC(MD,MD,ND) ,DI(MDY,MDY,ND),
-     &     EI(MD,MDY,ND),FI(MDY,MD,ND),GI(MDY,MD,ND),HI(MD,MDY,ND)
-C
-C.. Local Scalars ..
-      integer I,J,K
-C
-C ... Executable Statements ...
-C
- 1000 format (
-     &/2x,'************* RESTOR  *************************'//2x,
-     &' MATRICES FROM TERPSICHORE ARE USED FOR PAMERA '//2x,
-     &' A -> -A ETC BECAUSE OF SIGN(BJAC)             '//2x,
-     &'*************  RESTOR  ************************'/)
-C
-C
-      IF (lscreen_trp) write (6,1000)
-      write (iunit_16,1000)
-C      write (6,*) M, N, ND, ND1
-C      write (16,*) M, N, ND, ND1
-C     WRITE (16,1002)
-C1002 FORMAT(/'   RESTOR: B,A,C,D,E,F,G,H'/)
-C     I = 0
-C     WRITE(16,1003)   B(1,1,1),B(1,2,1),B(2,1,1),B(2,2,1),I
-C     WRITE (16,1004)
-C1003 FORMAT(1X,1P4E14.6,I4)
-C
-C     DO 400 I = 1,ND
-C     WRITE (16,1004)
-C
-C     WRITE (16,1003) B(1,1,I+1),B(1,2,I+1),B(2,1,I+1),B(2,2,I+1),I
-C     WRITE (16,1003)  A(1,1,I), A(1,2,I), A(2,1,I), A(2,2,I),I
-C     WRITE (16,1003)  C(1,1,I), C(1,2,I), C(2,1,I), C(2,2,I),I
-C     WRITE (16,1003)  D(1,1,I), D(1,2,I), D(2,1,I), D(2,2,I),I
-C     WRITE (16,1003)  E(1,1,I), E(1,2,I), E(2,1,I), E(2,2,I),I
-C     WRITE (16,1003)  F(1,1,I), F(1,2,I), F(2,1,I), F(2,2,I),I
-C     WRITE (16,1003)  G(1,1,I), G(1,2,I), G(2,1,I), G(2,2,I),I
-C     WRITE (16,1003)  H(1,1,I), H(1,2,I), H(2,1,I), H(2,2,I),I
-C     WRITE (16,1003) BL(1,1,I),BL(1,2,I),BL(2,1,I),BL(2,2,I),I
-C     WRITE (16,1003) BU(1,1,I),BU(1,2,I),BU(2,1,I),BU(2,2,I),I
-C 400 WRITE (16,1004)
-C1004 FORMAT(/)
-C
-C     SAVE A,B,... -> AI,BI,... FOR CALCULATION OF RAYLEIGH QU.
-C     SWITCH SIGNS DUE TO NEGATIVE JACOBIAN
-C
-      do I = 1,ND1
-        do J = 1,MD
-          do K = 1,MD
-            B(J,K,I) = BI(J,K,I)
-          end do
-        end do
-      end do
-C
-      do I = 1,ND
-        do J = 1,MD
-          do K = 1,MD
-            A(J,K,I) = AI(J,K,I)
-            C(J,K,I) = CC(J,K,I)
-          end do
-        end do
-      end do
-      do I = 1,ND
-        do J = 1,MDY
-          do K = 1,MDY
-            D(J,K,I) = DI(J,K,I)
-          end do
-        end do
-      end do
-      do I = 1,ND
-        do J = 1,MD
-          do K = 1,MDY
-            E(J,K,I) = EI(J,K,I)
-            H(J,K,I) = HI(J,K,I)
-          end do
-        end do
-      end do
-      do I = 1,ND
-        do J = 1,MDY
-          do K = 1,MD
-            F(J,K,I) = FI(J,K,I)
-            G(J,K,I) = GI(J,K,I)
-          end do
-        end do
-      end do
-      end subroutine restor
 !
 !      END BLOCK TPRGL0

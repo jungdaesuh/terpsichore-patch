@@ -95,6 +95,15 @@ assert_fixture_line 93 '1   1500  -6.000E-05  1.0000E-04      0'
 make_case equilibrium_mm_37 -e '4s/^[[:space:]]*14/         37/'
 require_failure equilibrium_mm_37 'invalid equilibrium mode bound'
 
+make_case nj_zero -e '7s/^[[:space:]]*91/          0/'
+require_failure nj_zero 'invalid angular grid dimensions'
+
+make_case nk_zero -e '7s/    73    16/     0    16/'
+require_failure nk_zero 'invalid angular grid dimensions'
+
+make_case ivac_negative -e '7s/    16  4920/    -1  4920/'
+require_failure ivac_negative 'invalid vacuum grid size'
+
 make_case qonax_zero -e '47s/0.6500e-00/0.0000e+00/'
 require_failure qonax_zero 'invalid QONAX'
 
@@ -109,6 +118,14 @@ require_failure nev_zero 'invalid NEV'
 
 make_case nitmax_zero -e '93s/   1500/      0/'
 require_failure nitmax_zero 'invalid NITMAX'
+
+make_case nitmax_one -e '93s/1   1500/1      1/'
+require_failure nitmax_one 'NITMAX=1 selects CONTROL'
+if grep -Eq 'EIGENVALUE FROM WP / WK|GROWTH RATE' \
+    "$case_root/nitmax_one/stdout"; then
+  printf 'nitmax_one published an eigenpair despite the CONTROL path\n' >&2
+  exit 1
+fi
 
 make_case epspam_zero -e '93s/1.0000E-04/0.0000E+00/'
 require_failure epspam_zero 'invalid EPSPAM'
@@ -139,20 +156,20 @@ make_case missing_wall_anchor \
   -e '24s/^[[:space:]]*1/      0/'
 require_failure missing_wall_anchor 'MISSING M=0 WALL HARMONIC'
 
+# The fixed-boundary eigenvalue sits close to marginal stability, so its
+# relative eigen-residual is about 340*EPSPAM (3.4e-2 at 1e-4, 3.3e-4 at
+# 1e-6); the publication gate r_rel <= sqrt(EPSPAM) therefore needs 1e-6.
 make_case fixed_boundary_qvac \
   -e '7s/    16  4920/     0  4920/' \
-  -e '47s/1.6001e+00     +1$/0.5000e+00     +1/'
+  -e '47s/1.6001e+00     +1$/0.5000e+00     +1/' \
+  -e '93s/1.0000E-04/1.0000E-06/'
 require_success fixed_boundary_qvac 'NORMALIZED GENERALIZED EIGEN-RESIDUAL'
 
 make_case two_eigenpairs -e '93s/^[[:space:]]*1   1500/      2   1500/'
-require_success two_eigenpairs 'NORMALIZED GENERALIZED EIGEN-RESIDUAL'
-residual_count=$(grep -Fc 'NORMALIZED GENERALIZED EIGEN-RESIDUAL' \
-  "$case_root/two_eigenpairs/stdout")
-rayleigh_count=$(grep -Fc 'RAYLEIGH QUOTIENT' \
-  "$case_root/two_eigenpairs/stdout")
-if (( residual_count != 2 || rayleigh_count != 2 )); then
-  printf 'two_eigenpairs published residuals=%s Rayleigh=%s, expected 2 each\n' \
-    "$residual_count" "$rayleigh_count" >&2
+require_failure two_eigenpairs 'invalid NEV'
+if grep -Eq 'RAYLEIGH QUOTIENT|PARVEC:|NORMALIZED GENERALIZED EIGEN-RESIDUAL' \
+    "$case_root/two_eigenpairs/stdout"; then
+  printf 'two_eigenpairs published eigenpair output despite rejection\n' >&2
   exit 1
 fi
 

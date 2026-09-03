@@ -48,11 +48,9 @@ C.. Local Scalars ..
       real ALAM,ALNORM,RNORM,XNORM,WP,WK
 !
 C.. External Calls ..
-      external FILTER, PAMERA, ENERGY, PARVEC, RESTOR
+      external FILTER, PAMERA, ENERGY, PARVEC
      &        , TPRALLOC_S
 C
-C.. Intrinsic Functions ..
-      intrinsic max
 C..   SET DIMENSIONS FOR PAMERA
       MD  = LMNS
       MDY = LMNS
@@ -216,28 +214,6 @@ C-----------------------------------------------------------------------
 Cplot      IF (IEF.GE.LEFPLS)
 Cplot     $CALL DISPLO
 C
-C     RESTOR: RESTORE STABILITY MATRIX FOR NEW EIGENVALUE COMPUTATION
-C
-C-----------------------------------------------------------------------
-      if (NEV .GT. 1) THEN
-      CALL RESTOR
-     $           (  A, B, C, D, E, F, G, H
-     $            ,AI,BI,Cc,DI,EI,FI,GI,HI
-     $            ,MD,ND,ND1,MDY                          )
-C
-C-----------------------------------------------------------------------
-C
-C     MODIFY INITIAL EIGENVALUE
-C
-C-----------------------------------------------------------------------
-C
-      AL0 = 0.95 * max(AL0,ALAM)
-C
-      REWIND (17)
-      REWIND (22)
-      REWIND (23)
-C
-      ENDIF
 C-----------------------------------------------------------------------
 C
       end do

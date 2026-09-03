@@ -482,6 +482,10 @@ C.. Local Scalars ..
 !      real AMAT,SCR1,SCR2,TMP1 /0.0/,TMP2 /0.0/,TMPY1 /0.0/,TMPY2 /0.0/,
       real AMAT,SCR1,SCR2,
      &     W
+C     RELRESID is EIGRESID's gating relative residual and RELGATE the
+C     SQRT(EPSPAM) value it is gated against; RNORM keeps the Frobenius
+C     backward error as a receipt.  All three are printed.
+      real RELGATE,RELRESID
 C
 C.. Local Arrays ..
 !      real TMP1_array(1),TMP2_array(1),TMPY1_array(1),TMPY2_array(1)
@@ -693,13 +697,18 @@ C
 C     EIGRESID uses FILTER's unshifted AI..HI copies and the untouched
 C     generalized-B blocks BA..BH; reduced A/B work arrays are not used.
       call EIGRESID(AI,BI,CI,DI,EI,FI,GI,HI,BA,BB,BC,BD,BE,BF,BG,BH,
-     &              ALAM,X,Y,R,RY,TMP1,TMPY1,RNORM,RESIDUAL_OK,MD,ND,
-     &              ND1,MDY)
+     &              ALAM,X,Y,R,RY,RNORM,RELRESID,RELGATE,RESIDUAL_OK,
+     &              MD,ND,ND1,MDY)
       if (.not. RESIDUAL_OK) then
-        write (6,*) ' PAMERA: NORMALIZED EIGEN-RESIDUAL FAILED'
-        write (6,*) ' RESIDUAL, TOLERANCE =',RNORM,EPSPAM
-        write (iunit_16,*) ' PAMERA: NORMALIZED EIGEN-RESIDUAL FAILED'
-        write (iunit_16,*) ' RESIDUAL, TOLERANCE =',RNORM,EPSPAM
+        write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+        write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',RELRESID,
+     &              RELGATE
+        write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+        write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+        write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                     RELRESID,RELGATE
+        write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
+     &                     RNORM
         lrun_error = .true.
         error stop 1
       end if
@@ -730,7 +739,8 @@ C
      &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
      &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
      &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE,RELRESID,
+     &            RELGATE)
       end subroutine pamera
 CUHS DECK SHIFT
       subroutine SHIFT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
@@ -848,6 +858,7 @@ CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
 C
       use AUXINT
       use COMPAM
+      use tpr_param, only: tpr_allocation_failure
 C
 C
 C.. Implicits ..
@@ -875,6 +886,7 @@ C.. Local Scalars ..
       integer J,K
       integer, parameter :: INIT_SEED = 104729
       integer SEED_SIZE
+      integer SEED_STATUS
       integer, allocatable :: SEED(:)
 C
 C.. Intrinsic Functions ..
@@ -890,7 +902,9 @@ C     implementation-defined, so replay is guaranteed for a fixed
 C     compiler/runtime pair.  The seed and vector size are receipted.
 C
       call random_seed(size=SEED_SIZE)
-      allocate (SEED(SEED_SIZE))
+      allocate (SEED(SEED_SIZE),stat=SEED_STATUS)
+      if (SEED_STATUS .ne. 0) call tpr_allocation_failure(
+     &    'INITX0 PAMERA RANDOM SEED',SEED_STATUS)
       SEED(:) = INIT_SEED
       call random_seed(put=SEED)
       deallocate (SEED)
@@ -2498,7 +2512,7 @@ CUHS DECK OUTPUT
      &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
      &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
      &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
+     &                  MD,ND,ND1,MDY,NA,NCASE,RELRESID,RELGATE)
 CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
 C
       use AUXINT
@@ -2524,6 +2538,10 @@ C.. Formal Arguments ..
      &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
      &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
      &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+C     RELRESID is EIGRESID's gating relative residual and RELGATE the
+C     SQRT(EPSPAM) value it was gated against, printed next to the
+C     RNORM backward-error receipt.
+      real RELGATE,RELRESID
 C
 C.. External Calls ..
       external OUTEIG, OUTELS
@@ -2552,7 +2570,8 @@ C
      &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
      &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
      &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE,
+     &              RELRESID,RELGATE)
       end if
       end subroutine output
 CUHS DECK OUTELS
@@ -2611,7 +2630,7 @@ CUHS DECK OUTEIG
      &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
      &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
      &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
+     &                  MD,ND,ND1,MDY,NA,NCASE,RELRESID,RELGATE)
 CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
 C
       use AUXINT
@@ -2638,6 +2657,9 @@ C.. Formal Arguments ..
      &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
      &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
      &     AMAT,W,SCR1,SCR2
+C     RELRESID is EIGRESID's gating relative residual and RELGATE the
+C     SQRT(EPSPAM) value it was gated against.
+      real RELGATE,RELRESID
 C
 C ... Executable Statements ...
 C
@@ -2670,134 +2692,15 @@ C
      &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
       write (6,FMT = 140) EPSPAM,RNORM
       write (16,140) EPSPAM,RNORM
+ 145  format (
+     &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe13.5,
+     &' PUBLICATION GATE SQRT(EPSPAM) = ',1pe13.5)
+      write (6,FMT = 145) RELRESID,RELGATE
+      write (16,145) RELRESID,RELGATE
  150  format ('1')
       write (6,FMT = 150)
       write (16,150)
       end subroutine outeig
-CUHS DECK CHECK
-      subroutine CHECK(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY)
-C
-C.. Local Scalars ..
-      integer I,IERR,J,K,K1,K2,K3,NT
-      real ASUM,DUMMY
-C
-C.. Local Arrays ..
-      real AMAT(NA,NA),SCR1(NA),SCR2(NA),W(NA)
-C
-C.. External Calls ..
-!-EISPACK      external RS
-C
-C ... Executable Statements ...
-      IERR = 0
-      DUMMY = 0.0
-C
-C
-C     FILL MATRIX FOR EISPACK
-C
-      NT = (M+MY)*N + M
-      do I = 1,NT
-        do J = 1,NT
-          AMAT(I,J) = 0.0
-        end do
-      end do
-C
-      do K = 1,N+1
-        K1 = (K-1) * (M+MY)
-        do J = 1,M
-          do I = 1,M
-            AMAT(K1+I,K1+J) = B(I,J,K)
-          end do
-        end do
-      end do
-C
-      do K = 1,N
-        K1 = (K-1) * (M+MY)
-        K2 = K1 + M + MY
-        do J = 1,M
-          do I = 1,M
-            AMAT(K1+I,K2+J) = C(I,J,K)
-            AMAT(K2+J,K1+I) = A(J,I,K)
-          end do
-        end do
-      end do
-C
-      do K = 1,N
-        K1 = (K-1) * (M+MY)
-        K2 = K1 + M
-        K3 = K1 + M + MY
-        do J = 1,MY
-          do I = 1,M
-            AMAT(K1+I,K2+J) = E(I,J,K)
-            AMAT(K2+J,K1+I) = F(J,I,K)
-            AMAT(K2+J,K3+I) = G(J,I,K)
-            AMAT(K3+I,K2+J) = H(I,J,K)
-          end do
-        end do
-      end do
-C
-      do K = 1,N
-        K1 = (K-1)*(M+MY) + M
-        do J = 1,MY
-          do I = 1,MY
-            AMAT(K1+I,K1+J) = D(I,J,K)
-          end do
-        end do
-      end do
-C
-C
-C     IS AMAT SYMMETRIC?
-C
-      ASUM = 0.0
-      do I = 1,NT
-        do J = 1,NT
-          ASUM = ASUM + (AMAT(I,J)-AMAT(J,I))**2
-        end do
-      end do
-C
-C     CALL EISPACK ROUTINE
-C
-!-EISPACK      call RS(NA,NT,AMAT,W,0,DUMMY,SCR1,SCR2,IERR)
- 8999 format (/1x,'ASUM =',1pe15.6,/)
-C
-      write (6,FMT = 8999) ASUM
-      write (16,8999) ASUM
- 9000 format (1x,'IERR =',i10,/)
-      write (6,FMT = 9000) IERR
-      write (16,9000) IERR
- 9001 format (/,1x,'EIGENVALUES =',/,(1x,1p5e14.6))
-      write (6,FMT = 9001) W
-      write (16,9001) W
-      end subroutine check
 CUHS DECK EIGEN                            LAST MODIFIED /12.12.88/
       subroutine EIGEN(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
      &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
@@ -2965,15 +2868,22 @@ C
         ALNORM = AL0 - ZAL
       end if
       end subroutine eigen
-C     EIGRESID returns the normalized residual of the original
-C     generalized pencil and reports whether it is within the PAMERA
-C     tolerance.
+C     EIGRESID returns two receipts for the original generalized
+C     pencil and reports whether the eigenpair may be published.
+C     RESIDUAL is the Frobenius backward error
+C     |A*V-ALAM*B*V|/((|A|_F+|ALAM|*|B|_F)*|V|).  It is insensitive to
+C     the eigenvalue whenever |A|_F dominates, so it is a receipt only.
+C     RELRESID is the eigenvalue-sensitive relative residual
+C     |A*V-ALAM*B*V|/(|ALAM|*|B*V|); RESIDUAL_OK gates it against
+C     RELGATE = SQRT(EPSPAM), the Rayleigh-quotient gate returned for
+C     the receipt line.  A zero, NaN or infinite |ALAM|*|B*V| is
+C     invalid and fails closed.
 C     AI..HI are the FILTER copies saved before SHIFT; BA..BH are the
 C     unshifted generalized-B blocks and are not reduced in PAMERA.
 C
       subroutine EIGRESID(AI,BI,CI,DI,EI,FI,GI,HI,BA,BB,BC,BD,BE,
-     &                    BF,BG,BH,ALAM,X,Y,R,RY,TMP1,TMPY1,RESIDUAL,
-     &                    RESIDUAL_OK,MD,ND,ND1,MDY)
+     &                    BF,BG,BH,ALAM,X,Y,R,RY,RESIDUAL,RELRESID,
+     &                    RELGATE,RESIDUAL_OK,MD,ND,ND1,MDY)
       use COMPAM
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
@@ -2987,28 +2897,30 @@ C.. Formal Arguments ..
      &     BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
      &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),
      &     BH(MD,MDY,ND),ALAM,X(MD,ND1),Y(MDY,ND),R(MD,ND1),
-     &     RY(MDY,ND),TMP1(MD),TMPY1(MDY),RESIDUAL
+     &     RY(MDY,ND),RESIDUAL,RELRESID,RELGATE
 C
 C.. Local Scalars ..
-      integer I,J
       logical PRODUCTLE,TERM_A,TERM_B,VALUES_FINITE
-      real ABSALAM,ACOEF,ASCALE,ASSQ,BCOEF,BSCALE,BSSQ,DENOMS,
-     &     LOGHUGE,LOGRES,LOGTINY,PRODUCTQUOTIENT,
-     &     QUOTIENTPRODUCT,RSCALE,RSSQ,XSCALE,XSSQ
+      real ABSALAM,ACOEF,ASCALE,ASSQ,BCOEF,BSCALE,BSSQ,BVSCALE,
+     &     BVSSQ,DENOMS,LOGHUGE,LOGPSCALE,LOGREL,LOGRES,LOGTINY,
+     &     PRODUCTQUOTIENT,QUOTIENTPRODUCT,RSCALE,RSSQ,XSCALE,XSSQ
 C
 C.. External Calls ..
-      external NORMALIZEDMXV,PRODUCTLE,PRODUCTQUOTIENT,
-     &         QUOTIENTPRODUCT,SCALEDSSQ
+      external PENCILMXV,PRODUCTLE,PRODUCTQUOTIENT,QUOTIENTPRODUCT,
+     &         SCALEDSSQ,ZEROBLOCKS
 C
 C.. Intrinsic Functions ..
-      intrinsic ABS,EXP,HUGE,LOG,MAX,SIGN,SQRT,TINY
+      intrinsic ABS,EXP,HUGE,LOG,SIGN,SQRT,TINY
 C
 C ... Executable Statements ...
 C
       RESIDUAL = HUGE(1.0)
+      RELRESID = HUGE(1.0)
+      RELGATE = HUGE(1.0)
       RESIDUAL_OK = .false.
-      if (.not. ieee_is_finite(ALAM)) return
       if (.not. ieee_is_finite(EPSPAM) .or. EPSPAM .le. 0.0) return
+      RELGATE = SQRT(EPSPAM)
+      if (.not. ieee_is_finite(ALAM)) return
 
 C     Pre-scan the vector and both pencils.  SCALEDSSQ represents each
 C     norm as SCALE*SQRT(SSQ), avoiding premature squares.
@@ -3049,22 +2961,117 @@ C     ASCALE with ABS(ALAM)*BSCALE by binary exponent and fraction, so
 C     the product itself never overflows or underflows.  At least one
 C     resulting pencil coefficient is exactly one; the other is a
 C     bounded ratio evaluated without an out-of-range intermediate.
+C     LOGPSCALE is LOG(PSCALE) for PSCALE = MAX(ASCALE,|ALAM|*BSCALE),
+C     accumulated as a sum of logarithms for the same reason.
       ACOEF = 0.0
       BCOEF = 0.0
       if (TERM_A .and. TERM_B) then
         if (PRODUCTLE(ASCALE,ABSALAM,BSCALE)) then
           ACOEF = QUOTIENTPRODUCT(ASCALE,ABSALAM,BSCALE)
           BCOEF = -SIGN(1.0,ALAM)
+          LOGPSCALE = LOG(ABSALAM) + LOG(BSCALE)
         else
           ACOEF = 1.0
           BCOEF = -SIGN(1.0,ALAM)*
      &            PRODUCTQUOTIENT(ABSALAM,BSCALE,ASCALE)
+          LOGPSCALE = LOG(ASCALE)
         end if
       else if (TERM_A) then
         ACOEF = 1.0
+        LOGPSCALE = LOG(ASCALE)
       else
         BCOEF = -SIGN(1.0,ALAM)
+        LOGPSCALE = LOG(ABSALAM) + LOG(BSCALE)
       end if
+
+C     Accumulate B*V on its own, in the shared B/vector scale, so the
+C     relative residual has an independent eigenvector-aware
+C     denominator |ALAM|*|B*V| instead of the pencil Frobenius norms.
+      BVSCALE = 0.0
+      BVSSQ = 1.0
+      if (TERM_B) then
+        call ZEROBLOCKS(R,RY,MD,ND,ND1,MDY)
+        call PENCILMXV(BA,BB,BC,BD,BE,BF,BG,BH,X,Y,R,RY,BSCALE,
+     &                 XSCALE,1.0,MD,ND,ND1,MDY)
+        call SCALEDSSQ(MD*ND1,R,BVSCALE,BVSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MDY*ND,RY,BVSCALE,BVSSQ,VALUES_FINITE)
+        if (.not. VALUES_FINITE) return
+      end if
+
+C     R and RY hold (A*V-ALAM*B*V)/(PSCALE*XSCALE), where PSCALE is
+C     max(ASCALE,ABS(ALAM)*BSCALE).  Each matrix
+C     and vector entry is divided by its own finite max magnitude
+C     before multiplication, so finite extreme-scale factors are not
+C     lost or overflowed in an unscaled intermediate product.
+      call ZEROBLOCKS(R,RY,MD,ND,ND1,MDY)
+      if (TERM_A) then
+        call PENCILMXV(AI,BI,CI,DI,EI,FI,GI,HI,X,Y,R,RY,ASCALE,
+     &                 XSCALE,ACOEF,MD,ND,ND1,MDY)
+      end if
+      if (TERM_B) then
+        call PENCILMXV(BA,BB,BC,BD,BE,BF,BG,BH,X,Y,R,RY,BSCALE,
+     &                 XSCALE,BCOEF,MD,ND,ND1,MDY)
+      end if
+
+      RSCALE = 0.0
+      RSSQ = 1.0
+      call SCALEDSSQ(MD*ND1,R,RSCALE,RSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*ND,RY,RSCALE,RSSQ,VALUES_FINITE)
+      if (.not. VALUES_FINITE) return
+
+      LOGHUGE = LOG(HUGE(1.0))
+      LOGTINY = LOG(TINY(1.0))
+
+C     The common pencil/vector factors cancel from numerator and
+C     denominator.  What remains is the Frobenius backward error.
+      DENOMS = (ACOEF*SQRT(ASSQ)+ABS(BCOEF)*SQRT(BSSQ)) *
+     &         SQRT(XSSQ)
+      if (RSCALE .eq. 0.0) then
+        RESIDUAL = 0.0
+      else
+        LOGRES = LOG(RSCALE) + 0.5*LOG(RSSQ) - LOG(DENOMS)
+        if (LOGRES .ge. LOGHUGE) then
+          RESIDUAL = HUGE(1.0)
+        else if (LOGRES .le. LOGTINY) then
+          RESIDUAL = 0.0
+        else
+          RESIDUAL = EXP(LOGRES)
+        end if
+      end if
+
+C     Publication gate.  RELRESID restores the ALAM sensitivity the
+C     backward error loses: |A*V-ALAM*B*V| is RSCALE*SQRT(RSSQ) times
+C     PSCALE*XSCALE and |B*V| is BVSCALE*SQRT(BVSSQ) times
+C     BSCALE*XSCALE, so XSCALE cancels and the rest is a log sum.
+C     The gate is SQRT(EPSPAM), not EPSPAM.  For this symmetric
+C     definite pencil ALAM is a Rayleigh quotient, whose error is
+C     quadratic in the eigenvector error that RELRESID measures, so an
+C     eigenvalue accurate to EPSPAM corresponds to RELRESID at or
+C     below SQRT(EPSPAM).  Compared in logs, that is 0.5*LOG(EPSPAM).
+      if (.not. TERM_B .or. BVSCALE .eq. 0.0) return
+      if (RSCALE .eq. 0.0) then
+        RELRESID = 0.0
+        RESIDUAL_OK = .true.
+        return
+      end if
+      LOGREL = LOG(RSCALE) + 0.5*LOG(RSSQ) + LOGPSCALE -
+     &         LOG(ABSALAM) - LOG(BSCALE) - LOG(BVSCALE) -
+     &         0.5*LOG(BVSSQ)
+      RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      if (LOGREL .ge. LOGHUGE) then
+        RELRESID = HUGE(1.0)
+      else if (LOGREL .le. LOGTINY) then
+        RELRESID = 0.0
+      else
+        RELRESID = EXP(LOGREL)
+      end if
+      end subroutine eigresid
+C     ZEROBLOCKS clears the block residual accumulators R and RY.
+
+      subroutine ZEROBLOCKS(R,RY,MD,ND,ND1,MDY)
+      implicit none
+      integer I,J,MD,ND,ND1,MDY
+      real R(MD,ND1),RY(MDY,ND)
 
       do J = 1,ND1
         do I = 1,MD
@@ -3076,84 +3083,43 @@ C     bounded ratio evaluated without an out-of-range intermediate.
           RY(I,J) = 0.0
         end do
       end do
+      end subroutine zeroblocks
+C     PENCILMXV adds FACTOR*(P/PSCALE)*(V/XSCALE) to the block vector
+C     (R,RY) for the block pencil P = (PA,...,PH).  The filtered A
+C     pencil (AI..HI) and the generalized B pencil (BA..BH) share this
+C     block wiring, so EIGRESID drives both through this routine.
 
-C     R and RY hold (A*V-ALAM*B*V)/(PSCALE*XSCALE), where PSCALE is
-C     max(ASCALE,ABS(ALAM)*BSCALE).  Each matrix
-C     and vector entry is divided by its own finite max magnitude
-C     before multiplication, so finite extreme-scale factors are not
-C     lost or overflowed in an unscaled intermediate product.
-      if (TERM_A) then
-        call NORMALIZEDMXV(BI(1,1,1),MD,X(1,1),MD,R(1,1),
-     &                     ASCALE,XSCALE,ACOEF)
-        do I = 1,ND
-          call NORMALIZEDMXV(AI(1,1,I),MD,X(1,I),MD,R(1,I+1),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(BI(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(CI(1,1,I),MD,X(1,I+1),MD,R(1,I),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(EI(1,1,I),MD,Y(1,I),MDY,R(1,I),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(HI(1,1,I),MD,Y(1,I),MDY,R(1,I+1),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(FI(1,1,I),MDY,X(1,I),MD,RY(1,I),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(GI(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
-     &                       ASCALE,XSCALE,ACOEF)
-          call NORMALIZEDMXV(DI(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
-     &                       ASCALE,XSCALE,ACOEF)
-        end do
-      end if
-      if (TERM_B) then
-        call NORMALIZEDMXV(BB(1,1,1),MD,X(1,1),MD,R(1,1),
-     &                     BSCALE,XSCALE,BCOEF)
-        do I = 1,ND
-          call NORMALIZEDMXV(BA(1,1,I),MD,X(1,I),MD,R(1,I+1),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BB(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BC(1,1,I),MD,X(1,I+1),MD,R(1,I),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BE(1,1,I),MD,Y(1,I),MDY,R(1,I),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BH(1,1,I),MD,Y(1,I),MDY,R(1,I+1),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BF(1,1,I),MDY,X(1,I),MD,RY(1,I),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BG(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
-     &                       BSCALE,XSCALE,BCOEF)
-          call NORMALIZEDMXV(BD(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
-     &                       BSCALE,XSCALE,BCOEF)
-        end do
-      end if
+      subroutine PENCILMXV(PA,PB,PC,PD,PE,PF,PG,PH,X,Y,R,RY,PSCALE,
+     &                     XSCALE,FACTOR,MD,ND,ND1,MDY)
+      implicit none
+      integer I,MD,ND,ND1,MDY
+      real PA(MD,MD,ND),PB(MD,MD,ND1),PC(MD,MD,ND),PD(MDY,MDY,ND),
+     &     PE(MD,MDY,ND),PF(MDY,MD,ND),PG(MDY,MD,ND),PH(MD,MDY,ND),
+     &     X(MD,ND1),Y(MDY,ND),R(MD,ND1),RY(MDY,ND),PSCALE,XSCALE,
+     &     FACTOR
+      external NORMALIZEDMXV
 
-      RSCALE = 0.0
-      RSSQ = 1.0
-      call SCALEDSSQ(MD*ND1,R,RSCALE,RSSQ,VALUES_FINITE)
-      call SCALEDSSQ(MDY*ND,RY,RSCALE,RSSQ,VALUES_FINITE)
-      if (.not. VALUES_FINITE) return
-
-C     The common pencil/vector factors cancel from numerator and
-C     denominator.  What remains is the requested normalized residual.
-      DENOMS = (ACOEF*SQRT(ASSQ)+ABS(BCOEF)*SQRT(BSSQ)) *
-     &         SQRT(XSSQ)
-      if (RSCALE .eq. 0.0) then
-        RESIDUAL = 0.0
-        RESIDUAL_OK = .true.
-      else
-        LOGRES = LOG(RSCALE) + 0.5*LOG(RSSQ) - LOG(DENOMS)
-        RESIDUAL_OK = LOGRES .le. LOG(EPSPAM)
-        LOGHUGE = LOG(HUGE(1.0))
-        LOGTINY = LOG(TINY(1.0))
-        if (LOGRES .ge. LOGHUGE) then
-          RESIDUAL = HUGE(1.0)
-        else if (LOGRES .le. LOGTINY) then
-          RESIDUAL = 0.0
-        else
-          RESIDUAL = EXP(LOGRES)
-        end if
-      end if
-      end subroutine eigresid
+      call NORMALIZEDMXV(PB(1,1,1),MD,X(1,1),MD,R(1,1),
+     &                   PSCALE,XSCALE,FACTOR)
+      do I = 1,ND
+        call NORMALIZEDMXV(PA(1,1,I),MD,X(1,I),MD,R(1,I+1),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PB(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PC(1,1,I),MD,X(1,I+1),MD,R(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PE(1,1,I),MD,Y(1,I),MDY,R(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PH(1,1,I),MD,Y(1,I),MDY,R(1,I+1),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PF(1,1,I),MDY,X(1,I),MD,RY(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PG(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PD(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+      end do
+      end subroutine pencilmxv
 C     SCALEDSSQ updates SCALE and SSQ so SCALE*SQRT(SSQ) is the
 C     Euclidean norm of VALUES without squaring them.  A NaN or
 C     infinity leaves VALID false for EIGRESID's fail-closed result.
@@ -3188,15 +3154,24 @@ C     infinity leaves VALID false for EIGRESID's fail-closed result.
 C     NORMALIZEDMXV adds FACTOR*(A/ASCALE)*(X/XSCALE) to Y.
 C     Its caller guarantees nonzero scales and factors of magnitude at
 C     most one, so every multiplication is in the shared residual scale.
+C     The column factor FACTOR*(X(J)/XSCALE) is hoisted out of the row
+C     loop, which leaves one division per element instead of two and
+C     makes the row index the contiguous one.  The reciprocals
+C     1/XSCALE and FACTOR/ASCALE are deliberately NOT precomputed: a
+C     subnormal scale makes them overflow, while every quotient formed
+C     here is bounded by one, which is the no-overflow contract
+C     EIGRESID relies on.  Per-element accumulation order into Y is
+C     unchanged.
 
       subroutine NORMALIZEDMXV(A,LDA,X,LDB,Y,ASCALE,XSCALE,FACTOR)
       implicit none
       integer I,J,LDA,LDB
-      real A(LDA,LDB),X(LDB),Y(LDA),ASCALE,XSCALE,FACTOR
+      real A(LDA,LDB),X(LDB),Y(LDA),ASCALE,XSCALE,FACTOR,XJ
 
-      do I = 1,LDA
-        do J = 1,LDB
-          Y(I) = Y(I) + FACTOR*(A(I,J)/ASCALE)*(X(J)/XSCALE)
+      do J = 1,LDB
+        XJ = FACTOR*(X(J)/XSCALE)
+        do I = 1,LDA
+          Y(I) = Y(I) + (A(I,J)/ASCALE)*XJ
         end do
       end do
       end subroutine normalizedmxv

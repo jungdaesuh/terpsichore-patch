@@ -4,9 +4,15 @@
 The solver uses a documented fixed seed for its inverse-iteration vector.
 Iteration counts and low-amplitude PARVEC rows can still vary across numerical
 toolchains, so they are not exact-string regression fields.  This oracle
-requires the seed receipt, a bounded converged run, and a normalized residual;
-it checks discrete mode data exactly and compares selected physics fields with
-tolerances tied to their printed precision.
+requires the seed receipt, a bounded converged run, and both residual receipts
+-- the Frobenius backward error and the gating relative residual
+|AX-LBX|/(|L||BX|) -- to be present, finite and nonnegative.  The backward
+error is checked against the printed EPSPAM tolerance; the relative residual is
+checked against the printed PUBLICATION GATE SQRT(EPSPAM), which is the
+criterion PAMERA actually publishes on (the eigenvalue is a Rayleigh quotient,
+so its error is quadratic in the eigenvector error the relative residual
+measures).  It checks discrete mode data exactly and compares selected physics
+fields with tolerances tied to their printed precision.
 
 Float comparisons use ``abs(actual - expected) <= max(abs_tol,
 rel_tol * max(abs(actual), abs(expected)))``.  The tolerances below are part of
@@ -44,6 +50,13 @@ OCCUPANCY_HEADER = (
 )
 WALL_HEADER = (
     "INTERIOR WALL|INTERIOR PVI|EXTERIOR PVI|EXTERIOR WALL|WALL / PVI"
+)
+# PAMERA's gating receipt, printed by OUTEIG right after the backward error.
+# The line carries both the relative residual and the gate it was compared
+# against, so the oracle never has to recompute the gate from EPSPAM.
+RELATIVE_RESIDUAL_PATTERN = re.compile(
+    r"RELATIVE EIGEN-RESIDUAL \|AX-LBX\|/\(\|L\|\|BX\|\) =\s+(" + NUMBER + r")"
+    r" PUBLICATION GATE SQRT\(EPSPAM\) =\s+(" + NUMBER + r")"
 )
 
 # The rows are keyed by the solver's printed (LC, MS(LC), NS(LC)) identity.
@@ -570,10 +583,52 @@ def check_solver_receipt(source: Path) -> None:
     )
     if tolerance <= 0:
         raise ValueError(f"{source}: residual tolerance must be positive")
+    if residual < 0:
+        raise ValueError(
+            f"{source}: normalized residual must be nonnegative: "
+            f"residual={residual}"
+        )
     if residual > tolerance:
         raise ValueError(
             f"{source}: normalized residual exceeds tolerance: "
             f"residual={residual}, tolerance={tolerance}"
+        )
+
+    # The backward error above is a receipt only: on this deck the pencil
+    # Frobenius norm dominates its denominator, so it barely moves when the
+    # eigenvalue is wrong.  Publication is gated on the relative residual
+    # against the sqrt(EPSPAM) value printed beside it.
+    relative_matches = [
+        match
+        for line in text.splitlines()
+        if (match := RELATIVE_RESIDUAL_PATTERN.fullmatch(normalized(line)))
+        is not None
+    ]
+    if len(relative_matches) != 1:
+        raise ValueError(
+            f"{source}: expected one relative eigen-residual receipt, "
+            f"found {len(relative_matches)}"
+        )
+    relative_residual = parse_number(
+        relative_matches[0].group(1), f"{source}: relative eigen-residual"
+    )
+    publication_gate = parse_number(
+        relative_matches[0].group(2), f"{source}: publication gate"
+    )
+    if relative_residual < 0:
+        raise ValueError(
+            f"{source}: relative eigen-residual must be nonnegative: "
+            f"residual={relative_residual}"
+        )
+    if publication_gate <= 0:
+        raise ValueError(
+            f"{source}: publication gate must be positive: "
+            f"gate={publication_gate}"
+        )
+    if relative_residual > publication_gate:
+        raise ValueError(
+            f"{source}: relative eigen-residual exceeds the publication gate: "
+            f"residual={relative_residual}, gate={publication_gate}"
         )
 
 

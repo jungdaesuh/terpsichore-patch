@@ -10,7 +10,7 @@ after direct verification. F-25's exact catalog allegation is dismissed after
 tracing its geometric consumer as dead; the non-9 magnetic-construction current
 path remains outside the physics validation evidence. F-34's production
 reachability remains uncertain, but its demonstrated publication hazard is
-closed by a normalized generalized eigen-residual gate. The historical tag-1.2
+closed by an eigenvalue-sensitive relative eigen-residual gate. The historical tag-1.2
 findings below are retained as the before-state and should not be read as claims
 about the corrected tree.
 
@@ -30,39 +30,41 @@ within that explicit claim ceiling.
 
 | IDs | Corrected behavior | Verification |
 | --- | --- | --- |
-| F-01, F-03, F-04 | Both converters parse the bundled VMEC 8.52 wout and emit the same `fort.18`; fine-grid geometry is initialized and copied by mode identity. | Bundled-wout conversion through both programs produced byte-identical 12,286-line output with SHA-256 `fb7e5cd2c812615f9cb481f1fb39e187f349f39e31f6e858b056725466caa906`; unequal `MPNT`/`MPNTF` probes passed. |
+| F-01, F-03, F-04 | Both converters parse the bundled equal-count VMEC 8.52 wout and emit the same `fort.18`. `vmecv92terps` initializes the fine-grid arrays over `MPNTF` and copies coarse geometry by mode identity; that copy now executes unconditionally rather than only when `MPNT /= MPNTF`. Legacy `vmec2terps` rejects unequal `MPNT`/`MPNTF` before geometry reads. `vmecv92terps` also rejects non-positive `NS`, `MPNT`, `MPNTF`, `MPOL` and negative `NTOR` header dimensions before its first allocation. | Bundled-wout conversion through both programs produced byte-identical 12,286-line output with SHA-256 `fb7e5cd2c812615f9cb481f1fb39e187f349f39e31f6e858b056725466caa906`, which verifies the equal-count copy path byte-for-byte as an identity. An unequal-count probe verifies `vmec2terps` exits nonzero without `fort.18`; an `NS=0` probe verifies `vmecv92terps` exits nonzero without `fort.18`. The unequal-count `vmecv92terps` copy path is not exercised by any fixture (no unequal-count wout is bundled), so only its equal-count behavior is evidenced. |
 | F-02 | Converter linking is platform-neutral on Linux and adds Accelerate only on Darwin. | Linux converter build and link passed; the Darwin branch was inspected but cannot be executed on this host. |
-| F-05, F-19, F-35 | The QAS3 runner fails at the first failed stage; signals retain nonzero conventional status; its label-based oracle excludes timing, requires convergence and a residual receipt, and checks discrete and numerical physics fields explicitly. | End-to-end QAS3 passed; timing mutation passed; nonconvergence and eigenvalue mutations failed; receipt-free tag-1.2 output failed; controlled TERM probes returned 143 and removed scratch state. |
+| F-05, F-19, F-35 | The QAS3 runner fails at the first failed stage; signals retain nonzero conventional status; its label-based oracle excludes timing, requires convergence and both residual lines, and checks discrete and numerical physics fields explicitly. | End-to-end QAS3 passed. The runner's five automated self-mutations of its own captured output behaved as required: the timing mutation still passed, while the nonconvergence mutation, the eigenvalue perturbation, removal of the residual receipt, and a negative residual each failed. Controlled TERM probes returned 143 and removed scratch state. |
 | F-16 | QAS3 builds and runs `vmecv92terps` on the bundled wout and compares the generated `fort.18` with the shipped equilibrium before solving. | End-to-end QAS3 exercised converter, exact `fort.18` comparison, solver, and oracle. |
 | F-36 | The runner uses a `mktemp` workspace with trap cleanup and creates no test artifacts in the checkout. | Repeated runner execution left repository status unchanged; legacy `titi_*` names are classified as generated files. |
 | F-07 | PAMERA seeds the full runtime-sized `RANDOM_SEED` vector from fixed seed 104729 and prints a replay receipt. | Same-toolchain replay and QAS3 receipt checks passed. Fortran does not standardize the RNG algorithm, so cross-runtime iteration identity is not claimed. |
-| F-15 | Input validation requires `NITMAX >= 1` and finite, positive `EPSPAM`; exhausted inverse iteration terminates nonzero before eigenvalue or PARVEC publication. A converged vector must also pass a normalized generalized eigen-residual. | Permanent regressions reject invalid `NITMAX`/`EPSPAM` and forced two-iteration nonconvergence with no eigenvalue/PARVEC output. Production-linked scale tests cover underflow, overflow, subnormal tolerances, and non-finite data; QAS3 and `NEV=2` accept residuals below tolerance. |
+| F-15 | Input validation requires `NITMAX >= 2` (`NITMAX = 1` selects the CONTROL path and publishes no eigenpair, so it is rejected) and finite, positive `EPSPAM`; exhausted inverse iteration terminates nonzero before eigenvalue or PARVEC publication. A converged vector must also pass the eigenvalue-sensitive relative residual `r_rel = norm(Ax - lambda*Bx) / (abs(lambda) * norm(Bx))`, gated as `r_rel <= sqrt(EPSPAM)` (the eigenvalue error of the symmetric definite pencil is quadratic in the vector error, so an eigenvalue accurate to `EPSPAM` corresponds to a residual of order `sqrt(EPSPAM)`; a sweep on the fixed-boundary probe deck showed `r_rel` tracking `EPSPAM` with a deck-dependent factor of about 340, so a gate of `r_rel <= EPSPAM` is unsatisfiable there). The older Frobenius-normalized backward error is still printed but only as a receipt. Decks near marginal stability may need a tighter `EPSPAM` to publish. | Permanent regressions reject `NITMAX < 2` and invalid `EPSPAM`, and reject forced two-iteration nonconvergence with no eigenvalue/PARVEC output. The bundled QAS3 deck passes the gate at `r_rel = 8.0e-5` against `sqrt(EPSPAM) = 1e-2`; a mutant that doubles the published eigenvalue gives `r_rel = 0.50` and is rejected (its backward error, 2.1e-9, would have passed the old gate). The fixed-boundary probe publishes at `EPSPAM = 1e-6` (`r_rel = 3.3e-4` against `1e-3`). Production-linked scale tests cover underflow, overflow, subnormal tolerances, and non-finite data. |
 | F-08 | The dead post-deallocation `PHIP1` read is removed. | Bounds-checked QAS3 passed. |
-| F-09 | Every allocation that supplies `STAT=` is checked immediately and reports the allocation owner and status before nonzero termination; allocator locals are explicitly typed. | Restricted-address-space solver and converter probes exited 1 at the causal allocation diagnostic. |
-| F-10 | Shared solver state is retained until all requested eigenpairs finish. | `NEV=2` completed with status 0 and published two eigenpairs and two accepted residuals. |
+| F-09 | Every allocation in `srcs/tprgl0_block_ap.f`, the PAMERA `RANDOM_SEED` seed vector, and both converters now carries `STAT=` and is checked immediately, reporting the allocation owner and status before nonzero termination; allocator locals are explicitly typed. PAMERA's `TMP*` locals are not explicitly deallocated and rely on automatic deallocation at procedure exit. | Restricted-address-space solver and converter probes exited 1 at the causal allocation diagnostic. |
+| F-10 | The equilibrium `deallocate` is moved after the eigenloop, so the use-after-free is gone. Independently, `NEV /= 1` is now rejected at input: the `NEV>1` loop cannot deflate, because the `AL0 = 1.0001*W(IEF)` spectrum shift is commented out and `AL0 = 0.95*max(AL0,ALAM)` re-targets the same neighbourhood, so a second pass would republish the same pair. | The permanent failure-path suite rejects `NEV=2` before solver allocation, with no eigenpair output. |
 | F-11 | `QONAX=0` is rejected before division; output labels the derived value as `1/QONAX`. | Zero-QONAX probe exited 1 with the input diagnostic. |
 | F-12 | Vacuum-exponent validation is scoped entirely under `IVAC != 0`. | `IVAC=0,QVAC=0.5` completed with status 0. |
-| F-13 | Unsupported `IGREEN != 0` is rejected instead of silently selecting a different vacuum model. | `IGREEN=1` probe exited 1. |
+| F-13 | Unsupported `IGREEN != 0` is rejected instead of silently selecting a different vacuum model. The check is unconditional, although `IGREEN` is inert when `IVAC /= 0`; rejecting the unsupported selector regardless of `IVAC` is a deliberate fail-closed choice. | `IGREEN=1` probe exited 1. |
 | F-20 | Contribution guidance uses the live `Bug Report` and `Feature Request` labels and does not promise a nonexistent CI pipeline. | GitLab project metadata and the empty pipeline list were queried on 2026-09-03; `origin/master` contains no GitLab CI configuration. |
 | F-21 | Empty, axis-less, and undersized Boozer mode tables are rejected before allocation/indexing; `LMNB >= LMNV+1` is enforced. | Sparse-table probes exited 1 before invalid indexing; the checks precede `ML/NL` allocation and fill. |
-| F-22 | Equilibrium input plus `EXTINT` and `BOPHYS` use `LFRZ_EQ_MMAX=36`; stability input and `VFORCE` use `LFRZ_STAB_MMAX=55`. Shared storage is allocated at `0:55`, while the two equilibrium consumers receive explicit `0:36` sections. | The permanent failure-path suite rejects equilibrium `MM=37` causally; equilibrium `MM <= 36` and stability `MMS <= 55` checks, a bounds-checked build, and QAS3 pass. Low `MMAXDF` no longer sizes `LFRZ`. |
+| F-22 | Equilibrium input plus `EXTINT` and `BOPHYS` use `LFRZ_EQ_MMAX=36`; stability input and `VFORCE` use `LFRZ_STAB_MMAX=55`. Shared storage is allocated at `0:55`, while the two equilibrium consumers receive explicit `0:36` sections. `VFORCE`'s `lfrz` dummy is corrected to `(0:LFRZ_STAB_MMAX,-nmaxdf:nmaxdf)`, so it now matches the actual argument in both extents. | The permanent failure-path suite rejects equilibrium `MM=37` causally; equilibrium `MM <= 36` and stability `MMS <= 55` checks, a bounds-checked build, and QAS3 pass. Low `MMAXDF` no longer sizes `LFRZ`. Because `LFRZ` is now sized independently of `MMAXDF`, the unit-16 `LFRZ` table and the `mboo` diagnostics differ from the tag-1.2 captures; the physics fields compared by the QAS3 oracle are unaffected. |
 | F-23 | Fourier difference/sum bounds and LSSL/LSSD capacity are checked before the first table store. | Low-capacity and out-of-range probes exited 1 before mutation. |
-| F-24 | `XMINV` changes from the eight-argument interface `AB,N,ND,SCR,DET,EPS,M,MODE` to seven arguments `AB,N,ND,IPVT,DET,M,MODE`, using a typed integer pivot vector and stopping before solve/inversion when `SGEFA` reports singularity. The in-tree `tprgl1_block_ap.f` caller is migrated. | Nonsingular inverse/solve test, singular fail-fast test, and full build without suppression passed. Out-of-tree callers require the migration described below. |
+| F-24 | `XMINV` changes from the eight-argument interface `AB,N,ND,SCR,DET,EPS,M,MODE` to seven arguments `AB,N,ND,IPVT,DET,M,MODE`, using a typed integer pivot vector and stopping before solve/inversion when `SGEFA` reports singularity. The in-tree `tprgl1_block_ap.f` caller is migrated and declares an explicit interface block for `XMINV` (`srcs/tprgl1_block_ap.f:504-509`), so the association is now checked at compile time. | Conformance rests on that explicit interface block plus the typed `integer :: IPVT` pivot vector it declares, not on a warning flag: the compiler now diagnoses any mismatched call. `XMINV` stops with a message when `SGEFA` reports a singular pivot; a nonsingular inverse/solve test and a singular fail-fast test both passed. Removing `-Wno-argument-mismatch` from `srcs/Makefile` is cleanup only — tag 1.2 also builds without it — and is not evidence of the fix. |
 | F-25 | The exact geometric `FPARJP` allegation is dismissed: with `LCURRF=9`, no downstream geometric consumer uses `FPARJP`; `PARJP` is rebuilt from `PARKUR/SIGMAB`. The non-9 magnetic-construction `FPARJP`/`PARJP` path remains outside the physics validation ceiling. | Static consumer trace establishes the dead geometric use. No independent parallel-current oracle with the same normalization was available, so non-9 numerical correctness is not claimed. |
-| F-34 | Production reachability remains uncertain. The corrected publication path gates eigenvalue/PARVEC output on a normalized generalized eigen-residual, closing the demonstrated publication hazard only. | Residual review confirmed the gate is on the publication path, and production-linked small-pencil tests validate its scale-safe arithmetic. This does not certify the full physical operator, mode identity, lowest eigenvalue, or discretization/convergence. |
+| F-34 | Production reachability remains uncertain. The corrected publication path gates eigenvalue/PARVEC output on the eigenvalue-sensitive relative residual `r_rel = norm(Ax - lambda*Bx) / (abs(lambda) * norm(Bx)) <= sqrt(EPSPAM)`, which fails for a wrong `lambda` even when the vector is unchanged; the older Frobenius-normalized backward error is still printed, but only as a receipt. This closes the demonstrated publication hazard only. `NITMAX = 1` is additionally rejected at input, so the CONTROL path can no longer be entered in place of an eigensolve. | Residual review confirmed the gate is on the publication path. The bundled QAS3 deck passes the gate; a mutant that doubles the published eigenvalue is rejected by it. Production-linked small-pencil tests validate its scale-safe arithmetic. This does not certify the full physical operator, mode identity, lowest eigenvalue, or discretization/convergence. |
 | F-31 | The NI denominator clamp tests `hdsqni` itself. | Both asymmetric `hdsq`/`hdsqni` threshold cases passed against independent scalar expectations. |
-| F-32, F-33 | Input, allocation, convergence, and propagated internal failures terminate nonzero; `NSTA` is validated before `MOD`. Normal completion remains status 0. | The permanent failure-path suite covers QONAX, NSTA, IGREEN, NEV, NITMAX, EPSPAM, table capacity, wall propagation, nonconvergence, fixed-boundary success, and `NEV=2`; restricted-address-space probes cover causal allocation failure. |
-| F-37 | `mtaskb` returns immediately after a failing applicable vacuum stage, and the main program terminates nonzero. | Wall-intersection probe exited 1 after `VACMET`; `BOPHYS` was absent. |
+| F-32, F-33 | Input, allocation, convergence, and propagated internal failures terminate nonzero; `NSTA` is validated before `MOD`. Normal completion remains status 0. Validation sites use `error stop` with a message in place rather than setting and returning `lrun_error`; that return contract is reserved for the propagation paths that an embedding caller needs, and using `error stop` at leaf validation sites is a documented design decision, not an oversight. | The permanent failure-path suite covers QONAX, NSTA, IGREEN, NEV, NITMAX, EPSPAM, table capacity, wall propagation, nonconvergence, and fixed-boundary success; restricted-address-space probes cover causal allocation failure. |
+| F-37 | `mtaskb` returns immediately after a failing applicable vacuum stage, and the main program terminates nonzero. The post-`CONWAL` `lrun_error` check is removed as dead code, since `CONWAL` has no failure path that sets it. | Wall-intersection probe exited 1 after `VACMET`; `BOPHYS` was absent. |
 | F-26 | `lmnb1` is initialized, resolved only within the `m=0` prefix, and required before indexing. | A `NOWALL=-1` deck with the required harmonic removed exited 1 before wall publication. |
-| F-06 | `make newcase` removes the correct object idempotently and invokes the configured make implementation. | `make newcase` passed in a clean disposable source tree. |
+| F-06 | `make newcase` removes the correct object idempotently and invokes the configured make implementation. | `make newcase` on `srcs/Makefile` was run manually in a clean disposable source tree and passed; it is not automated. The converter regression suite automates only `Makefile_vmecv92terps`'s `newcase` target. |
 | F-17 | NOTICE identifies TERPSICHORE as a 3-D ideal-MHD stability code and links the actual `README_tags` file. | Static link/description check passed. |
-| F-28 | `NEV<1` is rejected before solver allocation; the dead dense `CHECK` path is removed. | `NEV=0` probe exited 1 before solver work. |
-| F-29 | Both converters reject asymmetric VMEC input explicitly. | `LASYM=T` probes exited 1 and produced no `fort.18`. |
+| F-28 | `NEV /= 1` is rejected before solver allocation; the dead dense `CHECK` path and the dead `NEV>1` branch with its `RESTOR` call are removed. | `NEV=0` and `NEV=2` probes exited 1 before solver work. |
+| F-29 | Both converters reject asymmetric VMEC input explicitly. `vmecv92terps` additionally rejects non-positive `NS`/`MPNT`/`MPNTF`/`MPOL` and negative `NTOR` header dimensions, and `vmec2terps` rejects unequal `MPNT`/`MPNTF`, before any allocation or geometry read. | `LASYM=T` probes exited 1 and produced no `fort.18`; the `NS=0` and unequal-mode-count probes did the same. |
 
 The converter evidence above is replayed by
 `tests/converters/run_converter_regressions.sh`, which builds both converter
 CLIs in a `mktemp` workspace, checks byte-identical `fort.18` output against
-the bundled reference, and verifies nonzero LASYM rejection without `fort.18`.
+the bundled reference, and verifies nonzero rejection without `fort.18` for
+`LASYM=T`, for unequal `MPNT`/`MPNTF`, and for a non-positive `NS` header
+dimension.
 
 ### Public behavior and rollback contract
 
@@ -70,24 +72,30 @@ the bundled reference, and verifies nonzero LASYM rejection without `fort.18`.
   return nonzero; inverse iteration is deterministic on the same runtime and
   publishes a seed/residual receipt; the regression runner uses disposable
   files and a field-aware oracle.
+- **Observable changes (deck restrictions):** `NEV` is now restricted to exactly
+  `1`, and `NITMAX` must be `>= 2`. Decks that set `NEV > 1` or `NITMAX = 1` were
+  previously accepted and are now rejected nonzero; they must be migrated to
+  `NEV = 1` and `NITMAX >= 2`.
 - **Callers:** the public `tpr_ap.x` deck/stdout contract, both converter CLIs,
   the QAS3 shell runner, and `materp -> mtaskb -> PAMERA` are the affected
   surfaces. No deck field was added or removed. The internal `XMINV` interface
   changed from eight arguments to seven; the in-tree `tprgl1_block_ap.f` caller
   is migrated, but no backward-compatible out-of-tree ABI is claimed.
 - **Migration:** shell callers must treat nonzero status as a rejected run and
-  must not consume output artifacts from that run. Successful existing decks
-  require no input migration. Any out-of-tree caller that invokes `XMINV` must
+  must not consume output artifacts from that run. Existing decks require input
+  migration only if they set `NEV > 1` or `NITMAX = 1`; all other supported deck
+  fields are unchanged. Any out-of-tree caller that invokes `XMINV` must
   replace the old `SCR,EPS` arguments with an integer `IPVT` vector and use the
   seven-argument interface; an unmigrated caller must remain on the old
   implementation.
 - **Compatibility evidence:** clean build, `make newcase`, exact converter
-  round-trip, QAS3, `NEV=2`, fixed-boundary, allocation-failure, validation,
+  round-trip, QAS3, fixed-boundary, allocation-failure, validation,
   wall-propagation, nonconvergence, XMINV, Mercier, and scale-safe residual
   checks are listed above. The failure-path matrix is retained as
   `tests/failure_paths/run_failure_path_regressions.sh` rather than as a
   documentation-only receipt.
-- **Deprecation:** supported deck inputs are unchanged, but the old eight-argument
+- **Deprecation:** no deck field was removed, but `NEV > 1` and `NITMAX = 1` are
+  deprecated to the point of rejection; the old eight-argument
   `XMINV` interface is not retained as a compatibility shim; direct out-of-tree
   callers must migrate or remain on the old implementation.
 - **Rollback:** revert the `XMINV` callee and its in-tree caller together to
@@ -518,11 +526,14 @@ Repeated-run evidence in the tree and from executed runs:
 
 #### F-15 NITMAX exhaustion still prints Rayleigh λ
 
-- **Current-worktree resolution:** Input validation rejects `NITMAX < 1` and
+- **Current-worktree resolution:** Input validation rejects `NITMAX < 2` and
   non-finite or non-positive `EPSPAM`; exhausted iteration is rejected before
-  eigenvalue/PARVEC publication, and accepted vectors pass a normalized
-  generalized eigen-residual gate. The bullets below retain the tag-1.2
-  before-state.
+  eigenvalue/PARVEC publication, and accepted vectors must pass the
+  eigenvalue-sensitive relative residual gate
+  `r_rel = norm(Ax - lambda*Bx) / (abs(lambda) * norm(Bx)) <= sqrt(EPSPAM)`,
+  with the Frobenius-normalized backward error retained only as a printed
+  receipt. The
+  bullets below retain the tag-1.2 before-state.
 
 - **Severity:** major (fail-open integrity boundary; the QAS3 deck converges, so the rubric's advertised-path condition for critical is not met)
 - **Locations:** `srcs/pamera_block_24.f:577-667`, `:2298-2318`, `:2596-2611`

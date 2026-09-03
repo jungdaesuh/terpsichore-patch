@@ -73,5 +73,80 @@ solver_output="$run_dir/QAS3_fx_cur_bench_n1.out"
 )
 test -s "$solver_output"
 
-python3 "$test_dir/check_QAS3_fx_cur_bench_n1.py" \
-    "$solver_output" "$reference_output"
+run_oracle() {
+    python3 "$test_dir/check_QAS3_fx_cur_bench_n1.py" "$1" "$reference_output"
+}
+
+# Mutation harness.  Each case rewrites the accepted solver stdout, guards
+# with cmp that the rewrite actually changed something (so a silently
+# non-matching sed cannot turn into a vacuous pass), and then asserts the
+# oracle's verdict on the mutant.
+mutate() {
+    mutation_name=$1
+    mutated_output="$run_dir/QAS3_fx_cur_bench_n1.$mutation_name.out"
+    shift
+    sed "$@" "$solver_output" > "$mutated_output"
+    if cmp -s "$solver_output" "$mutated_output"; then
+        printf 'QAS3 %s mutation did not change the output\n' "$mutation_name" >&2
+        exit 1
+    fi
+}
+
+expect_rejected() {
+    if run_oracle "$mutated_output"; then
+        printf 'QAS3 oracle accepted the %s mutation\n' "$mutation_name" >&2
+        exit 1
+    fi
+}
+
+expect_accepted() {
+    if ! run_oracle "$mutated_output"; then
+        printf 'QAS3 oracle rejected the %s mutation it must ignore\n' \
+            "$mutation_name" >&2
+        exit 1
+    fi
+}
+
+run_oracle "$solver_output"
+
+# Wall-clock timing is machine dependent and is deliberately not part of the
+# contract.  Rewriting it must not change the verdict.
+mutate timing \
+    -e 's/\(Total running time[[:space:]]*=[[:space:]]*\)[-+0-9.EeDd]*/\19.999999E+03/'
+expect_accepted
+
+# A run that leaves components unconverged is not a published eigenpair.
+mutate nonconvergence \
+    -e 's/\(NUMBER OF NON CONVERGED X COMPONENTS =[[:space:]]*\)0/\11/'
+expect_rejected
+
+# The reported eigenvalue is a regression field: a 1e-3 relative move is far
+# outside its 2e-7 contract and must be caught.
+mutate eigenvalue \
+    -e 's|\(EIGENVALUE FROM WP / WK =[[:space:]]*\)[-+0-9.EeDd]*|\1-4.87548898E-05|'
+expect_rejected
+
+# Both residual receipts are mandatory.  An output that simply omits them is
+# not a receipt-free pass.
+mutate no-residual \
+    -e '/NORMALIZED GENERALIZED EIGEN-RESIDUAL/d' \
+    -e '/RELATIVE EIGEN-RESIDUAL/d'
+expect_rejected
+
+# A residual is a norm.  The oracle must reject a syntactically valid but
+# physically impossible negative receipt, rather than treating it as below the
+# tolerance.
+mutate negative-residual \
+    -e 's/\(NORMALIZED GENERALIZED EIGEN-RESIDUAL =[[:space:]]*\)[-+0-9.EeDd]*/\1-1.00000E+00/'
+expect_rejected
+
+mutate negative-relative-residual \
+    -e 's/\(RELATIVE EIGEN-RESIDUAL |AX-LBX|\/(|L||BX|) =[[:space:]]*\)[-+0-9.EeDd]*/\1-1.00000E+00/'
+expect_rejected
+
+# The gate itself: a relative residual above the printed PUBLICATION GATE
+# must not be published even when every other field is untouched.  0.5 is the
+# value the lambda-doubling source mutation produces.
+mutate relative-residual-above-gate \
+    -e 's/\(RELATIVE EIGEN-RESIDUAL |AX-LBX|\/(|L||BX|) =[[:space:]]*\)[-+0-9.EeDd]*/\1 5.00000E-01/'
+expect_rejected

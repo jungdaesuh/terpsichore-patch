@@ -643,7 +643,7 @@ C.. Implicits ..
 C
 C.. Formal Arguments ..
       integer njk,nmin,nmax,ni,lmnb,ivac,mmaxdf,nmaxdf,mb(*),nb(*)
-     &       ,lfrz(0:LFRZ_STAB_MMAX,nmin:nmax),lmeshv
+     &       ,lfrz(0:LFRZ_STAB_MMAX,-nmaxdf:nmaxdf),lmeshv
      &
 !     &        lfrz(0:36,nmin:nmax)
       real dsvac,s(0:*),vvp(*),ftp(*),fpp(*),civ(*),cjv(*),civp(*),

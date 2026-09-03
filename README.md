@@ -2,6 +2,10 @@
 
 ## Installation and test
 
+### Prerequisites
+
+`gfortran`, GNU `make`, and `python3` >= 3.10 (used by the QAS3 labelled oracle).
+
 ### To compile, simply:
 
 ```sh
@@ -22,7 +26,21 @@ The QAS3 regression builds `vmecv92terps.x` with
 requires `1 <= ITERATIONS DONE <= MAX. NUMBER OF ITERATIONS`, requires zero
 non-converged X/Y components, checks the discrete negative-pivot and mode
 occupancy fields exactly, and checks selected physics fields with these
-field-specific tolerances:
+field-specific tolerances.
+
+Publication of an eigenpair is gated on an eigenvalue-sensitive relative
+residual `r_rel = ||Ax - lambda*Bx|| / (|lambda| * ||Bx||)`, which must satisfy
+`r_rel <= sqrt(EPSPAM)`. The square root follows from the Rayleigh-quotient
+relation for the symmetric definite pencil: the eigenvalue error is quadratic in
+the eigenvector error, so an eigenvalue accurate to `EPSPAM` corresponds to a
+residual of order `sqrt(EPSPAM)`. Decks whose eigenvalue lies close to marginal
+stability have a larger residual for the same `EPSPAM` and may need a tighter
+`EPSPAM` to publish. The solver prints both residual lines with the gate value:
+the relative residual that gates publication, and the older Frobenius-normalized
+backward error, which is retained only as a receipt. The oracle requires both
+lines to be present.
+
+Field-specific tolerances:
 
 | Fields | Relative | Absolute |
 | --- | ---: | ---: |
@@ -36,6 +54,11 @@ reproducible with the same compiler/runtime, but Fortran does not standardize
 the random-number algorithm, so exact iteration-count comparisons remain
 inappropriate across toolchains. Build products, converter output, solver
 output, and comparison scratch files are removed when the test exits.
+
+The QAS3 runner also self-checks its own oracle with five mutations of the
+captured output: a timing mutation must still pass, while a nonconvergence
+mutation, an eigenvalue perturbation, removal of the residual receipt, and a
+negative residual must each fail.
 
 The focused numerical and failure-contract regressions are separate so they
 can be run directly while changing the relevant code:
@@ -53,9 +76,12 @@ builds once in a disposable workspace, then checks invalid input, bounds,
 vacuum propagation, iteration exhaustion, fixed-boundary operation, and
 multiple-eigenpair behavior. The converter suite builds both converter CLIs in
 a disposable workspace, checks exact `fort.18` equality against the bundled
-reference, and verifies that asymmetric input is rejected without `fort.18`.
-The signal-status suite terminates both long-running regression entry points in
-a controlled build stage and requires status 143 plus scratch cleanup.
+reference, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode
+counts, and a non-positive `NS` header dimension are each rejected without
+`fort.18`.
+The signal-status suite terminates the two long-running regression entry points
+it covers — the QAS3 runner and the converter runner only — in a controlled
+build stage and requires status 143 plus scratch cleanup.
 Set `TMPDIR` to select the scratch filesystem.
 
 ## License
