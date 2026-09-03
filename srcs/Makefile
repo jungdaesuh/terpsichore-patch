@@ -35,7 +35,7 @@ CLEARFLAGS =
 #FFLAGS = -w -r8 -i4 -O3 -xT
 #FFLAGS = -fdefault-real-8 -O3
 #FFLAGS = -fdefault-real-8 -O3 -fallow-argument-mismatch   #For MAC
-FFLAGS = -fdefault-real-8 -O3 -fbacktrace -Wno-argument-mismatch -fbounds-check #T1E
+FFLAGS = -fdefault-real-8 -O3 -fbacktrace -fbounds-check #T1E
 # linker
 LD = ${F90}
 
@@ -99,7 +99,7 @@ tprgl1_block_ap.o: tprgl1_block_ap.f
 tprgl2_block_ap.o: tprgl2_block_ap.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-tprgl3.module_ap.o: tprgl3.module_ap.f
+tprgl3_block_ap.o: tprgl3_block_ap.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
 tprgl5_block_ap.o: tprgl5_block_ap.f
@@ -114,15 +114,15 @@ mtasks_ap.o: mtasks_ap.f tpr_modules_ap.o
 functions90_it.o: functions90_it.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-blas3r90.o: blas3r90.f
+blas3rf90.o: blas3rf90.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
 #gatvac.o: gatvac.f
 #	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
 newcase:
-	@rm tpr_modules_ap.o tprgl0_block_ap.o blas3r90.o
-	make
+	@rm -f tpr_modules_ap.o tprgl0_block_ap.o blas3rf90.o
+	$(MAKE)
 
 clean :
 	@rm -f ${EXEC} ${OBJS} *.L *.mod

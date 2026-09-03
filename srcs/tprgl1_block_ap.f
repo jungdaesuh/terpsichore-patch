@@ -497,10 +497,16 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer jk,L,lc,ld,lp,lr,ls,MODE
-      real DET,EPSMNV,FPP2,FTP2
+      integer, dimension(lmnl) :: IPVT
+      real DET,FPP2,FTP2
 C
-C.. External Calls ..
-      external XMINV
+C.. External Interfaces ..
+      interface
+        subroutine XMINV(AB,N,ND,IPVT,DET,M,MODE)
+          integer N,ND,IPVT(*),M,MODE
+          real AB(ND,*),DET
+        end subroutine XMINV
+      end interface
 C
 C ... Executable Statements ...
 C
@@ -601,10 +607,8 @@ C
 C     SOLVE SYSTEM
 C
       MODE = 0
-C--sh-000831      EPSMNV = 1.E-14
-C
 C-CRAY/YMP      CALL MINV ( AL(1,1), LMNL, LMNL, AL(1,LMNL+2)
-      call XMINV(AL(1,1),LMNL,LMNL,AL(1,LMNL+2),DET,EPSMNV,1,MODE)
+      call XMINV(AL(1,1),LMNL,LMNL,IPVT,DET,1,MODE)
 C
 C     STORE NEW LAMBDA
 C
@@ -634,12 +638,12 @@ C     PRINT THESE AND OTHER FLUX SURFACE QUANTITIES.
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_STAB_MMAX, iunit_16, lscreen_trp
       implicit none
 C
 C.. Formal Arguments ..
       integer njk,nmin,nmax,ni,lmnb,ivac,mmaxdf,nmaxdf,mb(*),nb(*)
-     &       ,lfrz(0:55,nmin:nmax),lmeshv
+     &       ,lfrz(0:LFRZ_STAB_MMAX,nmin:nmax),lmeshv
      &
 !     &        lfrz(0:36,nmin:nmax)
       real dsvac,s(0:*),vvp(*),ftp(*),fpp(*),civ(*),cjv(*),civp(*),
@@ -720,7 +724,7 @@ C
 C     reinitialise lfrz array
 C
 !      do m = 0,36
-      do m = 0,55
+      do m = 0,LFRZ_STAB_MMAX
         do n = nmin,nmax
           lfrz(m,n) = 0
         end do

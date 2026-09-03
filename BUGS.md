@@ -1,10 +1,109 @@
 # TERPSICHORE 1.2 bug list
 
-_Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tree Crucible audit, 2026-08-29; source/physics correction, 2026-08-30; catalog review with scratch-build probes, 2026-09-02._
+_Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tree Crucible audit, 2026-08-29; source/physics correction, 2026-08-30; catalog review with scratch-build probes, 2026-09-02; resolution review and final Crucible PASS, 2026-09-03._
+
+## Resolution status (2026-09-03)
+
+The current implementation worktree addresses all 31 confirmed defects in this
+catalog: the original 29 plus F-20 and F-21, which were promoted from uncertain
+after direct verification. F-25's exact catalog allegation is dismissed after
+tracing its geometric consumer as dead; the non-9 magnetic-construction current
+path remains outside the physics validation evidence. F-34's production
+reachability remains uncertain, but its demonstrated publication hazard is
+closed by a normalized generalized eigen-residual gate. The historical tag-1.2
+findings below are retained as the before-state and should not be read as claims
+about the corrected tree.
+
+This is defect-closure evidence, not a general certification of TERPSICHORE's
+physics, convergence for arbitrary equilibria, or publication suitability. The
+final Crucible review passed this implementation and its regression evidence
+within that explicit claim ceiling.
+
+| Status | Count | IDs |
+| --- | ---: | --- |
+| **resolved confirmed defects** | 31 | F-01, F-02, F-03, F-04, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13, F-15, F-16, F-17, F-19, F-20, F-21, F-22, F-23, F-24, F-26, F-28, F-29, F-31, F-32, F-33, F-35, F-36, F-37 |
+| **uncertain, not classified as defects** | 1 | F-34 |
+| **dismissed or merged** | 17 | F-25 plus the 16 historical dismissed/merged entries |
+| **final Crucible verdict** | **PASS** | 2026-09-03; no actionable finding |
+
+### Resolution and disposition matrix
+
+| IDs | Corrected behavior | Verification |
+| --- | --- | --- |
+| F-01, F-03, F-04 | Both converters parse the bundled VMEC 8.52 wout and emit the same `fort.18`; fine-grid geometry is initialized and copied by mode identity. | Bundled-wout conversion through both programs produced byte-identical 12,286-line output with SHA-256 `fb7e5cd2c812615f9cb481f1fb39e187f349f39e31f6e858b056725466caa906`; unequal `MPNT`/`MPNTF` probes passed. |
+| F-02 | Converter linking is platform-neutral on Linux and adds Accelerate only on Darwin. | Linux converter build and link passed; the Darwin branch was inspected but cannot be executed on this host. |
+| F-05, F-19, F-35 | The QAS3 runner fails at the first failed stage; signals retain nonzero conventional status; its label-based oracle excludes timing, requires convergence and a residual receipt, and checks discrete and numerical physics fields explicitly. | End-to-end QAS3 passed; timing mutation passed; nonconvergence and eigenvalue mutations failed; receipt-free tag-1.2 output failed; controlled TERM probes returned 143 and removed scratch state. |
+| F-16 | QAS3 builds and runs `vmecv92terps` on the bundled wout and compares the generated `fort.18` with the shipped equilibrium before solving. | End-to-end QAS3 exercised converter, exact `fort.18` comparison, solver, and oracle. |
+| F-36 | The runner uses a `mktemp` workspace with trap cleanup and creates no test artifacts in the checkout. | Repeated runner execution left repository status unchanged; legacy `titi_*` names are classified as generated files. |
+| F-07 | PAMERA seeds the full runtime-sized `RANDOM_SEED` vector from fixed seed 104729 and prints a replay receipt. | Same-toolchain replay and QAS3 receipt checks passed. Fortran does not standardize the RNG algorithm, so cross-runtime iteration identity is not claimed. |
+| F-15 | Input validation requires `NITMAX >= 1` and finite, positive `EPSPAM`; exhausted inverse iteration terminates nonzero before eigenvalue or PARVEC publication. A converged vector must also pass a normalized generalized eigen-residual. | Permanent regressions reject invalid `NITMAX`/`EPSPAM` and forced two-iteration nonconvergence with no eigenvalue/PARVEC output. Production-linked scale tests cover underflow, overflow, subnormal tolerances, and non-finite data; QAS3 and `NEV=2` accept residuals below tolerance. |
+| F-08 | The dead post-deallocation `PHIP1` read is removed. | Bounds-checked QAS3 passed. |
+| F-09 | Every allocation that supplies `STAT=` is checked immediately and reports the allocation owner and status before nonzero termination; allocator locals are explicitly typed. | Restricted-address-space solver and converter probes exited 1 at the causal allocation diagnostic. |
+| F-10 | Shared solver state is retained until all requested eigenpairs finish. | `NEV=2` completed with status 0 and published two eigenpairs and two accepted residuals. |
+| F-11 | `QONAX=0` is rejected before division; output labels the derived value as `1/QONAX`. | Zero-QONAX probe exited 1 with the input diagnostic. |
+| F-12 | Vacuum-exponent validation is scoped entirely under `IVAC != 0`. | `IVAC=0,QVAC=0.5` completed with status 0. |
+| F-13 | Unsupported `IGREEN != 0` is rejected instead of silently selecting a different vacuum model. | `IGREEN=1` probe exited 1. |
+| F-20 | Contribution guidance uses the live `Bug Report` and `Feature Request` labels and does not promise a nonexistent CI pipeline. | GitLab project metadata and the empty pipeline list were queried on 2026-09-03; `origin/master` contains no GitLab CI configuration. |
+| F-21 | Empty, axis-less, and undersized Boozer mode tables are rejected before allocation/indexing; `LMNB >= LMNV+1` is enforced. | Sparse-table probes exited 1 before invalid indexing; the checks precede `ML/NL` allocation and fill. |
+| F-22 | Equilibrium input plus `EXTINT` and `BOPHYS` use `LFRZ_EQ_MMAX=36`; stability input and `VFORCE` use `LFRZ_STAB_MMAX=55`. Shared storage is allocated at `0:55`, while the two equilibrium consumers receive explicit `0:36` sections. | The permanent failure-path suite rejects equilibrium `MM=37` causally; equilibrium `MM <= 36` and stability `MMS <= 55` checks, a bounds-checked build, and QAS3 pass. Low `MMAXDF` no longer sizes `LFRZ`. |
+| F-23 | Fourier difference/sum bounds and LSSL/LSSD capacity are checked before the first table store. | Low-capacity and out-of-range probes exited 1 before mutation. |
+| F-24 | `XMINV` changes from the eight-argument interface `AB,N,ND,SCR,DET,EPS,M,MODE` to seven arguments `AB,N,ND,IPVT,DET,M,MODE`, using a typed integer pivot vector and stopping before solve/inversion when `SGEFA` reports singularity. The in-tree `tprgl1_block_ap.f` caller is migrated. | Nonsingular inverse/solve test, singular fail-fast test, and full build without suppression passed. Out-of-tree callers require the migration described below. |
+| F-25 | The exact geometric `FPARJP` allegation is dismissed: with `LCURRF=9`, no downstream geometric consumer uses `FPARJP`; `PARJP` is rebuilt from `PARKUR/SIGMAB`. The non-9 magnetic-construction `FPARJP`/`PARJP` path remains outside the physics validation ceiling. | Static consumer trace establishes the dead geometric use. No independent parallel-current oracle with the same normalization was available, so non-9 numerical correctness is not claimed. |
+| F-34 | Production reachability remains uncertain. The corrected publication path gates eigenvalue/PARVEC output on a normalized generalized eigen-residual, closing the demonstrated publication hazard only. | Residual review confirmed the gate is on the publication path, and production-linked small-pencil tests validate its scale-safe arithmetic. This does not certify the full physical operator, mode identity, lowest eigenvalue, or discretization/convergence. |
+| F-31 | The NI denominator clamp tests `hdsqni` itself. | Both asymmetric `hdsq`/`hdsqni` threshold cases passed against independent scalar expectations. |
+| F-32, F-33 | Input, allocation, convergence, and propagated internal failures terminate nonzero; `NSTA` is validated before `MOD`. Normal completion remains status 0. | The permanent failure-path suite covers QONAX, NSTA, IGREEN, NEV, NITMAX, EPSPAM, table capacity, wall propagation, nonconvergence, fixed-boundary success, and `NEV=2`; restricted-address-space probes cover causal allocation failure. |
+| F-37 | `mtaskb` returns immediately after a failing applicable vacuum stage, and the main program terminates nonzero. | Wall-intersection probe exited 1 after `VACMET`; `BOPHYS` was absent. |
+| F-26 | `lmnb1` is initialized, resolved only within the `m=0` prefix, and required before indexing. | A `NOWALL=-1` deck with the required harmonic removed exited 1 before wall publication. |
+| F-06 | `make newcase` removes the correct object idempotently and invokes the configured make implementation. | `make newcase` passed in a clean disposable source tree. |
+| F-17 | NOTICE identifies TERPSICHORE as a 3-D ideal-MHD stability code and links the actual `README_tags` file. | Static link/description check passed. |
+| F-28 | `NEV<1` is rejected before solver allocation; the dead dense `CHECK` path is removed. | `NEV=0` probe exited 1 before solver work. |
+| F-29 | Both converters reject asymmetric VMEC input explicitly. | `LASYM=T` probes exited 1 and produced no `fort.18`. |
+
+The converter evidence above is replayed by
+`tests/converters/run_converter_regressions.sh`, which builds both converter
+CLIs in a `mktemp` workspace, checks byte-identical `fort.18` output against
+the bundled reference, and verifies nonzero LASYM rejection without `fort.18`.
+
+### Public behavior and rollback contract
+
+- **Observable changes:** invalid inputs and failed numerical/integrity gates now
+  return nonzero; inverse iteration is deterministic on the same runtime and
+  publishes a seed/residual receipt; the regression runner uses disposable
+  files and a field-aware oracle.
+- **Callers:** the public `tpr_ap.x` deck/stdout contract, both converter CLIs,
+  the QAS3 shell runner, and `materp -> mtaskb -> PAMERA` are the affected
+  surfaces. No deck field was added or removed. The internal `XMINV` interface
+  changed from eight arguments to seven; the in-tree `tprgl1_block_ap.f` caller
+  is migrated, but no backward-compatible out-of-tree ABI is claimed.
+- **Migration:** shell callers must treat nonzero status as a rejected run and
+  must not consume output artifacts from that run. Successful existing decks
+  require no input migration. Any out-of-tree caller that invokes `XMINV` must
+  replace the old `SCR,EPS` arguments with an integer `IPVT` vector and use the
+  seven-argument interface; an unmigrated caller must remain on the old
+  implementation.
+- **Compatibility evidence:** clean build, `make newcase`, exact converter
+  round-trip, QAS3, `NEV=2`, fixed-boundary, allocation-failure, validation,
+  wall-propagation, nonconvergence, XMINV, Mercier, and scale-safe residual
+  checks are listed above. The failure-path matrix is retained as
+  `tests/failure_paths/run_failure_path_regressions.sh` rather than as a
+  documentation-only receipt.
+- **Deprecation:** supported deck inputs are unchanged, but the old eight-argument
+  `XMINV` interface is not retained as a compatibility shim; direct out-of-tree
+  callers must migrate or remain on the old implementation.
+- **Rollback:** revert the `XMINV` callee and its in-tree caller together to
+  restore the eight-argument interface; do not mix old and new interfaces. More
+  generally, revert the implementation changes as one unit. There is no
+  persistent schema or data migration; outputs produced by a rejected run must
+  remain discarded.
 
 ---
 
-## Snapshot and verdict
+## Historical tag-1.2 snapshot and verdict
+
+The following snapshot is intentionally the pre-fix tag-1.2 baseline. Its
+`FAIL_ITERATE` verdict and `29 confirmed / 4 uncertain / 16 dismissed` scoring
+remain unchanged for historical traceability; they are not the current
+worktree's resolution counts above.
 
 | Field | Value |
 | --- | --- |
@@ -17,9 +116,9 @@ _Local review artifact of published tag 1.2. Not an SPC-EPFL document. Whole-tre
 | Correction date | 2026-08-30 |
 | Revision date | 2026-09-02 (catalog review of the correction; scratch-build probes) |
 | Review type | Whole-tree file-set audit (not a PR delta) |
-| Verdict | **FAIL_ITERATE** |
+| Verdict (historical tag-1.2 baseline) | **FAIL_ITERATE** |
 | Discovery | 69 candidates from 5 lenses, then independent audit |
-| Scoring | 29 confirmed, 4 uncertain, 16 dismissed |
+| Scoring (historical tag-1.2 baseline) | 29 confirmed, 4 uncertain, 16 dismissed |
 | Execution evidence | 2026-08-29 audit: native build, official QAS3 harness (exit 1), converter parse and link probes; no solver mutation or failure-deck probes. 2026-08-30 correction: source/static rechecks and official model documentation only; no solver run. 2026-09-02 revision: clean `git archive` build of `04dcf9af` in a scratch tree (exit 0); QAS3 baseline run (exit 0, λ string identical to the reference, window diff exit 1 on timings only); `NSTA=0`, `QVAC=0.5`, and `AWALL=0.5` probe decks; harness window comparison against an edited copy of the reference. Commands are in the Phase-3 block |
 
 > **What failed the review:** the core energy-principle solver is a real 3-D ideal-MHD code. The advertised VMEC conversion path and the QAS3 test contract do not match the shipped files. Quoted eigenvalues remain fail-open when inverse iteration does not converge and are accepted by a component-magnitude test with no normalized generalized eigen-residual (F-15; the sign-insensitivity consequence is open as F-34). Input validation and internal vacuum failures terminate with process status 0 (F-32), so shell automation cannot distinguish a rejected deck from a completed run.
@@ -63,7 +162,7 @@ flowchart TD
 
 ## How to read this list
 
-Stable IDs never move if line numbers later shift. `F-01` … `F-30` are the 2026-08-29 Crucible IDs. `F-31` … `F-36` were added by the independent 2026-08-30 correction audit; its lens labels (`NUM-001`, `ERR-001`, `RD-002`, `NUM-002`, `TV-003`, `RB-004`) are kept as **Prior audit ID** bullets only for traceability. `F-37` was re-filed on 2026-09-02 from text that the correction had deleted with F-18. Uncertain: `F-20`, `F-21`, `F-25`, `F-34`. Dismissed or merged, retained rather than renumbered: `F-14`, `F-18`, `F-27`, `F-30`.
+Stable IDs never move if line numbers later shift. `F-01` … `F-30` are the 2026-08-29 Crucible IDs. `F-31` … `F-36` were added by the independent 2026-08-30 correction audit; its lens labels (`NUM-001`, `ERR-001`, `RD-002`, `NUM-002`, `TV-003`, `RB-004`) are kept as **Prior audit ID** bullets only for traceability. `F-37` was re-filed on 2026-09-02 from text that the correction had deleted with F-18. At the tag-1.2 snapshot, uncertain: `F-20`, `F-21`, `F-25`, `F-34`; current dispositions are F-20/F-21 resolved, F-25 dismissed, and F-34 still uncertain. Dismissed or merged, retained rather than renumbered: `F-14`, `F-18`, `F-27`, `F-30`.
 
 | Status | Meaning |
 | --- | --- |
@@ -85,7 +184,12 @@ Retained unsigned review records report that the 2026-08-29 Phase-3 commands ran
 
 ---
 
-## Index of confirmed bugs
+## Index of confirmed tag-1.2 bugs (historical)
+
+This index preserves the 29 findings that were confirmed in the original
+tag-1.2 audit. F-20 and F-21 were originally listed below as uncertain and are
+resolved in the current worktree; they remain in those original sections for
+traceability. The current 31-item resolution set is the table at the top.
 
 | ID | Sev | QAS3 | One-line claim |
 | --- | --- | --- | --- |
@@ -121,7 +225,7 @@ Retained unsigned review records report that the 2026-08-29 Phase-3 commands ran
 
 ---
 
-## Confirmed bugs
+## Confirmed tag-1.2 bugs (historical)
 
 ### Converters and `fort.18`
 
@@ -414,6 +518,12 @@ Repeated-run evidence in the tree and from executed runs:
 
 #### F-15 NITMAX exhaustion still prints Rayleigh λ
 
+- **Current-worktree resolution:** Input validation rejects `NITMAX < 1` and
+  non-finite or non-positive `EPSPAM`; exhausted iteration is rejected before
+  eigenvalue/PARVEC publication, and accepted vectors pass a normalized
+  generalized eigen-residual gate. The bullets below retain the tag-1.2
+  before-state.
+
 - **Severity:** major (fail-open integrity boundary; the QAS3 deck converges, so the rubric's advertised-path condition for critical is not met)
 - **Locations:** `srcs/pamera_block_24.f:577-667`, `:2298-2318`, `:2596-2611`
 - **QAS3:** hides (reference converged in 6 of 1500)
@@ -493,6 +603,12 @@ PAMERA `TMP*` arrays are never deallocated (leak per call; not the same class of
 
 #### F-22 STABIN reads LFRZ M=0:55 past MMAXDF/2
 
+- **Current-worktree resolution:** The shared `LFRZ` allocation uses
+  `LFRZ_STAB_MMAX=55`, while equilibrium input and consumers use the separate
+  `LFRZ_EQ_MMAX=36` bound. `EQINVM`, `EXTINT`, and `BOPHYS` receive explicit
+  `0:36` sections; `STABIN` and its stability consumers use `0:55`. The deck
+  checks `MM <= 36` and `MMS <= 55` before table access.
+
 - **Severity:** major
 - **Locations:** `srcs/tprgl0_block_ap.f:360` (default `MMAXDF=80`), `:471` `allocate lfrz(0:MMAXDF/2,-NMAXDF:NMAXDF)`, `:477` Boozer read `M=0:36`, `:1408` STABIN `M=0:55`; `PARVEC` dummy `lfrz(0:55,-nmaxdf:nmaxdf)` at `:1884`
 - **QAS3:** hides (`MMAXDF=230` → last index 115)
@@ -520,6 +636,13 @@ Old `LMNS` equality `STOP` is commented out (`:1560-1563`).
 ---
 
 #### F-24 XMINV scratch interface is nonconforming; SGEFA INFO ignored
+
+- **Current-worktree resolution:** The in-tree `XMINV` interface is migrated from
+  eight arguments (`AB,N,ND,SCR,DET,EPS,M,MODE`) to seven
+  (`AB,N,ND,IPVT,DET,M,MODE`), and the `tprgl1_block_ap.f` caller now supplies a
+  typed integer pivot vector. The old call shown below is retained as the
+  tag-1.2 before-state; out-of-tree callers must migrate or remain on the old
+  implementation.
 
 - **Severity:** major
 - **Locations:** `srcs/tprgl1_block_ap.f:607`; `srcs/blas3rf90.f:107-129`, `:414`; `srcs/Makefile:38` `-Wno-argument-mismatch`
@@ -705,11 +828,23 @@ Stale explicit rules also name `tprgl3.module_ap.f` / `blas3r90.f`. Those rules 
 
 ---
 
-## Uncertain (not confirmed)
+## Originally uncertain at tag 1.2
 
-These stay on the list so they are not silently dropped. Do not quote them as proven bugs.
+These historical records stay on the list so they are not silently dropped.
+Current dispositions are recorded in the resolution matrix above: F-20 and F-21
+were subsequently confirmed and resolved, F-25's exact catalog allegation was
+dismissed, and F-34 remains uncertain. Do not quote historical production
+reachability as proven.
 
 ### F-34 sign-insensitive convergence with no generalized eigen-residual
+
+- **2026-09-03 resolution:** Production reachability remains uncertain. The
+  corrected solver independently computes and gates the normalized generalized
+  residual before publication, so the demonstrated publication hazard from the
+  sign-insensitive component test is closed even if such an iterate occurs. This
+  is not full physical certification: the residual gate does not establish the
+  correctness of the assembled operator, mode identity, lowest eigenvalue,
+  model/wall interpretation, or discretization/convergence.
 
 - **Score:** 88
 - **Prior audit ID:** `NUM-002`
@@ -727,6 +862,10 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
 
 ### F-21 LMNB vs LMNV unenforced heap / assumed-size OOB
 
+- **2026-09-03 resolution:** **Confirmed and resolved.** Sparse-table probes
+  reached the invalid cases; the corrected reader rejects empty, axis-less, or
+  `LMNB < LMNV+1` tables before allocation and indexing.
+
 - **Score:** 88
 - **Locations:** `srcs/tprgl0_block_ap.f:42-43, 96-97, 543-557, 681-687, 926-934`; `srcs/tprgl1_block_ap.f:58-60, 135-144, 271-287`
 - **Claim:** Boozer `LMNB` (count of 1s in the LFRZ table) sizes `TCOS/TSIN/FR/FZ/FVJAC`. Mapping loops `L=1,LMNV` with `LMNV=MPNT` from `fort.18`. `ML/NL` are `LMNB-1`, indexed by `L=1,LMNV` ⇒ invariant **`LMNB >= LMNV+1`** for `ML`. Assumed-size `tcos(njk,*)` and dummy `fr(lmnv,*)` are **not** covered by `-fbounds-check` when `lmnv` exceeds the actual allocation. Old `MLMNV`/`MLMNB` STOPs are commented out.
@@ -740,6 +879,14 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
 ---
 
 ### F-25 BOPHYS FPARJP “NOT QUITE RIGHT”
+
+- **2026-09-03 resolution:** **Dismissed as an exact catalog allegation.** The
+  alleged geometric consumer is dead: when `LCURRF=9`, downstream `PARJP` is
+  rebuilt from `PARKUR/SIGMAB`, and no geometric path consumes `FPARJP`. This
+  does not validate the non-9 magnetic-construction path: for `LCURRF != 9`,
+  `FPARJP` feeds `PARJP` and the `MODELK=0/2` `A5` term, but no independent
+  parallel-current oracle with the same Boozer normalization was available.
+  Its non-9 physics therefore remains outside the validation ceiling.
 
 - **Score:** 82
 - **Locations:** `srcs/tprgl2_block_ap.f:862-864`; used as NI current in `merce` and as `A5=PARJP` when `MODELK=0` (`srcs/tprgl5_block_ap.f:664-675`)
@@ -755,6 +902,11 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
 ---
 
 ### F-20 CONTRIBUTING cites pipelines that are not in the published tree
+
+- **2026-09-03 resolution:** **Confirmed and resolved.** The live GitLab API
+  reported no configured CI path and an empty pipeline list, while
+  `origin/master` had no CI definition. CONTRIBUTING now requires local tests
+  without promising a remote pipeline.
 
 - **Score:** 70
 - **Locations:** `CONTRIBUTING.md:34`; no CI configuration in the reviewed tag
@@ -787,6 +939,7 @@ These stay on the list so they are not silently dropped. Do not quote them as pr
 | F-14 `NEGEIG/=0` as a code-error condition | The old entry already made the `STOP` conditional on a lowest-eigenvalue claim; that is a claim-acceptance rule, not a defect of the code. Shifted inverse iteration is documented to seek the discrete eigenvalue closest to `AL0`; it need not return the ordered minimum.[^2] The verified facts from that entry are retained elsewhere: `NEGEIG` and its accumulated pivot counts (`NXPNEG`, `NYPNEG`) are written to units 6 and 16 only and never consumed (`srcs/pamera_block_24.f:575, 2548-2549, 2605-2606`); the `NEV>1` shift and the commented-out spectrum deflation are under F-10 and Method limits; the direction-qualified inertia/shift gate is under F-19 |
 | F-18 `STATUS='NEW'` wall files | Intentional no-overwrite behavior; the official runner removes both files before solving. A dirty-cwd rerun fails closed rather than silently overwriting evidence. The compute-after-failure paragraph that lived in this entry is re-filed as F-37 |
 | F-27 omitted physics fields | Merged into F-19, which now carries F-27's content: the omitted-field list, the string-only λ comparison with no numeric tolerance, and the direction-qualified inertia/shift gate. Limited observation and the fixed-line false-pass mechanism are one test-oracle defect, not two independent findings |
+| F-25 exact geometric `FPARJP` allegation | The alleged geometric consumer is dead: with `LCURRF=9`, `PARJP` is rebuilt from `PARKUR/SIGMAB`, so no geometric path consumes `FPARJP`. The non-9 magnetic-construction `FPARJP`/`PARJP` path remains outside the physics validation ceiling because no independent same-normalization parallel-current oracle was available |
 
 ---
 
@@ -803,16 +956,16 @@ TERPSICHORE can still be the wrong instrument even when every `F-*` is fixed.
 
 ---
 
-## Suggested fix order
+## Historical suggested fix order (completed for confirmed defects)
 
 1. **F-32, F-37, F-15, F-31, F-07** — nonzero failure status, failure propagation inside `mtaskb`, no publication after nonconvergence plus a separately computed normalized residual, corrected NI arithmetic, and replayable initialization.
 2. **F-19, F-35, F-05, F-36** — a fail-fast, label-based scientific oracle with field-specific tolerances and clean temporary artifacts.
 3. **F-01, F-03, F-02, F-04, F-16** — one Linux-buildable converter; provenance-bound round-trip of the shipped wout into the solver input; exercise it in the test.
 4. **F-26, F-33, F-22, F-23, F-12, F-13** — wall/mode indexing, input validation, table bounds, and supported vacuum semantics.
 5. **F-10, F-09, F-24, F-08** — lifetime, allocation ownership, typed factorization scratch, and singular-factorization handling.
-6. **F-06, F-11, F-17, F-28, F-29** — remaining build/documentation and latent-path defects. Uncertain items: run the listed probes for F-21 and F-34; F-25 needs an independent parallel-current oracle; F-20 needs the upstream pipeline configuration.
+6. **F-06, F-11, F-17, F-28, F-29** — remaining build/documentation and latent-path defects. Historical follow-up resolved F-20 and F-21; the exact F-25 geometric allegation was dismissed, while its non-9 physics path remains unvalidated; F-34 remains uncertain even though its publication hazard is closed.
 
-**Current defensible ceiling:** this checkout and its bundled QAS3 fixture support only a software-regression statement about selected formatted outputs from one frozen finite discretization. They do not certify a lowest eigenvalue, physical growth rate, isolated \(n=1\) mode, external kink, conformal wall, hybrid/RWM behavior, disruption avoidance, or experimental performance. A per-deck scientific claim additionally needs provenance-bound equilibrium/input/build identity, successful conversion and solver execution, deterministic initialization, documented model and wall scope, shift/inertia coverage, a normalized generalized eigen-residual, mode-family identity, and radial/angular/wall/model sensitivity or convergence evidence.
+**Current defensible ceiling:** this checkout and its bundled QAS3 fixture support only a software-regression statement about selected formatted outputs from one frozen finite discretization. They do not certify a lowest eigenvalue, physical growth rate, isolated \(n=1\) mode, external kink, conformal wall, hybrid/RWM behavior, disruption avoidance, or experimental performance. A per-deck scientific claim additionally needs provenance-bound equilibrium/input/build identity, successful conversion and solver execution, deterministic initialization, documented model and wall scope, shift/inertia coverage, a normalized generalized eigen-residual, mode-family identity, and radial/angular/wall/model sensitivity or convergence evidence. The non-9 magnetic-construction parallel-current path (`LCURRF != 9`) has no independent same-normalization oracle here, and the residual gate is not full physical certification.
 
 ---
 
@@ -915,9 +1068,12 @@ grep -n 'PSEUDO-SURFACES INTERSECT\|BOPHYS, RECONSTRUCTED' awall.out
 
 ---
 
-## Discovery map
+## Discovery map (historical tag-1.2 classification)
 
 Five mutually exclusive Crucible lenses plus one independent auditor (2026-08-29). Parent IDs before merge: `F-REQ-*`, `F-BEH-*`, `F-TST-*`, `F-RT-*`, `F-NUM-*` (69). The 2026-08-30 correction was a separate independent audit with its own lens labels (`NUM-*`, `ERR-*`, `RD-*`, `TV-*`, `RB-*`); the six it added are marked “Prior”. Stable IDs in this file are the post-audit set.
+
+The dispositions in this map are the historical pre-fix assignments. Current
+resolution and uncertainty are recorded at the top of this file.
 
 <details>
 <summary>Parent-ID → F-xx</summary>

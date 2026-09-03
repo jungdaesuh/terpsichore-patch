@@ -48,7 +48,7 @@ C.. Local Scalars ..
       real ALAM,ALNORM,RNORM,XNORM,WP,WK
 !
 C.. External Calls ..
-      external FILTER, CHECK, PAMERA, ENERGY, PARVEC, RESTOR
+      external FILTER, PAMERA, ENERGY, PARVEC, RESTOR
      &        , TPRALLOC_S
 C
 C.. Intrinsic Functions ..
@@ -157,13 +157,6 @@ Cpara         CALL SAVMAT
       MY = MDY
       NS2 = (N+1) / 2
 C
-      if (NEV .lt. 1) then
-        call CHECK(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &             Cc,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,RPM,RY,BT1,BTY1,CTE1,
-     &             CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &             DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &             XI,ETA,XIO,ETAO,XPIVOT,YPIVOT,MD,ND,ND1,MDY,NA,NCASE)
-      end if
 C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
 C
 C     COMPUTE NEV SMALLEST EIGENVALUES, USE SHIFT FROM 1.001*W(IEF)
@@ -208,13 +201,6 @@ C-----------------------------------------------------------------------
      &        sigbs,bjacs,gparp,gperp,sigmab,taub,parkur,parjp,curfac,
      &        gssl,gstl,gttl,fbjac,ftpp,fppp,cip,cjp,WP,WK,modelk)
 C
-       deallocate(r     , z   , phv  , rs    , zs     , rt   , zt   , rp
-     &           ,zp    , gssl, gstl , gttl  , sigbs  , bjac , bjacs, s
-     &           ,pth   , fpp , ftp  , fppp  , ftpp   , pp   , cj   , ci
-     &           ,cip   , cjp , lfrz , aiota , pvp    , pvpi , am   , ql
-     &           ,parkur,gparp, gperp, sigmab, taub   , fbjac, parjp
-     &           ,ms    , ns  ,mb    , nb    ,glm     ,vp     )
-C
 C-----------------------------------------------------------------------
 C
 C     RECPER: RECONSTRUCTS COMPONENTS OF DISPLACEMENTS IN R, Z AND
@@ -255,6 +241,12 @@ C
 C-----------------------------------------------------------------------
 C
       end do
+       deallocate(r     , z   , phv  , rs    , zs     , rt   , zt   , rp
+     &           ,zp    , gssl, gstl , gttl  , sigbs  , bjac , bjacs, s
+     &           ,pth   , fpp , ftp  , fppp  , ftpp   , pp   , cj   , ci
+     &           ,cip   , cjp , lfrz , aiota , pvp    , pvpi , am   , ql
+     &           ,parkur,gparp, gperp, sigmab, taub   , fbjac, parjp
+     &           ,ms    , ns  ,mb    , nb    ,glm     ,vp     )
       deallocate (
      &     BT1,BT2,
      &     BTY1,BTY2,

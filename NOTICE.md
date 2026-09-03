@@ -1,10 +1,10 @@
 \# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the "License")
 
-The SPC-EPFL TERPSICHORE code is an open source fixed-boundary equilibrium code  [see `LICENSE`](LICENSE)
+The SPC-EPFL TERPSICHORE code is an open source 3-D ideal-MHD stability code [see `LICENSE`](LICENSE)
 
 * [see `README.md`](README.md) how to refer to the code and a short description
 
-* Describe your changes in [`README_tags.md`](README_tags.md)
+* Describe your changes in [`README_tags`](README_tags)
 
 * [See `CONTRIBUTING.md`](CONTRIBUTING.md) for contributing
 

@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source_deck="$repo_root/QAS3_fx_benchmark/QAS3_fx_cur_bench_n1.data"
+source_equilibrium="$repo_root/QAS3_fx_benchmark/fort.18"
+scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/terpsichore-failures.XXXXXX")
+trap 'rm -rf -- "$scratch_dir"' EXIT
+
+build_dir="$scratch_dir/srcs"
+case_root="$scratch_dir/cases"
+mkdir -p "$build_dir" "$case_root"
+cp -R "$repo_root/srcs/." "$build_dir/"
+make -C "$build_dir" clean >/dev/null
+make -C "$build_dir" >/dev/null
+solver="$build_dir/tpr_ap.x"
+test -x "$solver"
+
+assert_fixture_line() {
+  local line_number=$1
+  local expected=$2
+  local actual
+  actual=$(sed -n "${line_number}p" "$source_deck")
+  if [[ "$actual" != *"$expected"* ]]; then
+    printf 'fixture line %s no longer contains %q: %s\n' \
+      "$line_number" "$expected" "$actual" >&2
+    exit 1
+  fi
+}
+
+make_case() {
+  local case_name=$1
+  shift
+  local case_dir="$case_root/$case_name"
+  mkdir "$case_dir"
+  sed "$@" "$source_deck" >"$case_dir/input.data"
+  if cmp -s "$source_deck" "$case_dir/input.data"; then
+    printf 'mutation for %s did not change the fixture\n' "$case_name" >&2
+    exit 1
+  fi
+  cp "$source_equilibrium" "$case_dir/fort.18"
+}
+
+run_solver() {
+  local case_name=$1
+  local case_dir="$case_root/$case_name"
+  set +e
+  (
+    cd "$case_dir"
+    "$solver" <input.data >stdout 2>stderr
+  )
+  CASE_STATUS=$?
+  set -e
+  cat "$case_dir/stdout" "$case_dir/stderr" >"$case_dir/combined"
+}
+
+require_failure() {
+  local case_name=$1
+  local diagnostic=$2
+  run_solver "$case_name"
+  if (( CASE_STATUS == 0 )); then
+    printf '%s unexpectedly exited zero\n' "$case_name" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$diagnostic" "$case_root/$case_name/combined"; then
+    printf '%s lacked diagnostic %q\n' "$case_name" "$diagnostic" >&2
+    exit 1
+  fi
+  printf '%-24s PASS (status %s)\n' "$case_name" "$CASE_STATUS"
+}
+
+require_success() {
+  local case_name=$1
+  local receipt=$2
+  run_solver "$case_name"
+  if (( CASE_STATUS != 0 )); then
+    printf '%s failed with status %s\n' "$case_name" "$CASE_STATUS" >&2
+    tail -40 "$case_root/$case_name/combined" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$receipt" "$case_root/$case_name/stdout"; then
+    printf '%s lacked success receipt %q\n' "$case_name" "$receipt" >&2
+    exit 1
+  fi
+  printf '%-24s PASS (status 0)\n' "$case_name"
+}
+
+assert_fixture_line 4 '14   -10   +10'
+assert_fixture_line 7 '91    73    16  4920  1065'
+assert_fixture_line 47 '0.6500e-00'
+assert_fixture_line 50 '6.5000e+00'
+assert_fixture_line 57 'NSTA =      3'
+assert_fixture_line 93 '1   1500  -6.000E-05  1.0000E-04      0'
+
+make_case equilibrium_mm_37 -e '4s/^[[:space:]]*14/         37/'
+require_failure equilibrium_mm_37 'invalid equilibrium mode bound'
+
+make_case qonax_zero -e '47s/0.6500e-00/0.0000e+00/'
+require_failure qonax_zero 'invalid QONAX'
+
+make_case nsta_zero -e '57s/NSTA =      3/NSTA =      0/'
+require_failure nsta_zero 'invalid NSTA'
+
+make_case igreen_unsupported -e '93s/      0      0$/      1      0/'
+require_failure igreen_unsupported 'Green vacuum operator is unavailable'
+
+make_case nev_zero -e '93s/^[[:space:]]*1   1500/      0   1500/'
+require_failure nev_zero 'invalid NEV'
+
+make_case nitmax_zero -e '93s/   1500/      0/'
+require_failure nitmax_zero 'invalid NITMAX'
+
+make_case epspam_zero -e '93s/1.0000E-04/0.0000E+00/'
+require_failure epspam_zero 'invalid EPSPAM'
+
+make_case lssl_too_small -e '7s/  4920/     1/'
+require_failure lssl_too_small 'lambda mode table is undersized'
+
+make_case wall_intersection -e '50s/6.5000e+00/0.5000e+00/'
+require_failure wall_intersection 'vacuum stage failed'
+if grep -Fq 'BOPHYS, RECONSTRUCTED' "$case_root/wall_intersection/stdout"; then
+  printf 'wall_intersection reached BOPHYS after VACMET failure\n' >&2
+  exit 1
+fi
+
+make_case iteration_exhaustion \
+  -e '93s/   1500/      2/' \
+  -e '93s/1.0000E-04/1.0000E-20/'
+require_failure iteration_exhaustion 'INVERSE ITERATION DID NOT CONVERGE'
+if grep -Eq 'RAYLEIGH QUOTIENT|PARVEC:' \
+    "$case_root/iteration_exhaustion/stdout"; then
+  printf 'iteration_exhaustion published eigenvalue or PARVEC output\n' >&2
+  exit 1
+fi
+
+assert_fixture_line 24 '1 1 1 1 1 1'
+make_case missing_wall_anchor \
+  -e '47s/     +1$/     -1/' \
+  -e '24s/^[[:space:]]*1/      0/'
+require_failure missing_wall_anchor 'MISSING M=0 WALL HARMONIC'
+
+make_case fixed_boundary_qvac \
+  -e '7s/    16  4920/     0  4920/' \
+  -e '47s/1.6001e+00     +1$/0.5000e+00     +1/'
+require_success fixed_boundary_qvac 'NORMALIZED GENERALIZED EIGEN-RESIDUAL'
+
+make_case two_eigenpairs -e '93s/^[[:space:]]*1   1500/      2   1500/'
+require_success two_eigenpairs 'NORMALIZED GENERALIZED EIGEN-RESIDUAL'
+residual_count=$(grep -Fc 'NORMALIZED GENERALIZED EIGEN-RESIDUAL' \
+  "$case_root/two_eigenpairs/stdout")
+rayleigh_count=$(grep -Fc 'RAYLEIGH QUOTIENT' \
+  "$case_root/two_eigenpairs/stdout")
+if (( residual_count != 2 || rayleigh_count != 2 )); then
+  printf 'two_eigenpairs published residuals=%s Rayleigh=%s, expected 2 each\n' \
+    "$residual_count" "$rayleigh_count" >&2
+  exit 1
+fi
+
+printf '%s\n' 'Failure-path regressions passed'

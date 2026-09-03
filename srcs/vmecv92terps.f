@@ -14,6 +14,7 @@
 !----------------------------------------------------------------------
 
       PROGRAM VMECV92TERPS
+      implicit none
 C
 !..  INTERPOLATES OUTPUT FROM VMEC UNIT=8 TO DIFFERENT RADIAL MESH SIZE
 !..  USING A SPLINE FIT AND PREPARES TERPSICHORE INPUT IN UNIT=18
@@ -33,8 +34,11 @@ C.. Local Scalars ..
       integer :: nfp, mpol, ntor, kpres
      &          ,it1, it2, it3, it4, it5, l
      &          ,J  , MN , i, iasym,   js,  MN0
+      integer :: ierr1, ierr2, ierr3, ierr4, ierr5, ierr7, ierr8
+     &          ,ierr10
       real ::    wb, wp, gamma, ofp, helsym, xm, xn, rmu0, fourpi
      &          ,pt1, pt2, pt3
+     &          ,pt4
 C
       INTEGER, DIMENSION(:), allocatable   :: IXM, IXN
       INTEGER, DIMENSION(:), allocatable   :: JXM, JXN
@@ -67,12 +71,17 @@ C..   Intrinsic Functions ..
 CPKM------------------------------------------------------------------
 !        read (8,*) vmver, vmvern
         read (8,*)
-        read (8,*) wb, wp, gamma, it1, pt2, pt3 ,pt1
+!       VMEC 8.52 stores all seven values on this record as REALs.
+        read (8,*) wb, wp, gamma, pt1, pt2, pt3, pt4
 !        read (8,*) wb, wp, gamma
 !        read (8,*) it1, pt2, pt3
 !        read (8,*) pt1
         read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf,  it2, it3, iasym
      &            ,it4, it5
+        if (iasym .ne. 0) then
+          write (6,*) 'VMECV92TERPS does not support LASYM=T', iasym
+          stop 1
+        endif
 !        read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf
 !        read (8,*) it2, it3, iasym, it4, it5
         read (8,*) it1, it2, it3 , it4, it5, it1
@@ -93,15 +102,47 @@ CPKM------------------------------------------------------------------
 CPKME-----------------------------------------------------------------
 !     DYNAMICALLY ALLOCATE ARRAYS
       allocate (ixm(mpntf),ixn(mpntf) ,jxm(mpnt),jxn(mpnt), stat=ierr10)
+      if (ierr10 .ne. 0) then
+         write (6,*) 'Allocation failed: mode indices', ierr10
+         stop 1
+      endif
       allocate (  RC(mpnt ,ns) , ZS(mpnt ,ns), stat=ierr1)
+      if (ierr1 .ne. 0) then
+         write (6,*) 'Allocation failed: coarse geometry', ierr1
+         stop 1
+      endif
       allocate ( XRC(mpntf,ns), XZC(mpntf,ns), stat=ierr2)
+      if (ierr2 .ne. 0) then
+         write (6,*) 'Allocation failed: fine geometry', ierr2
+         stop 1
+      endif
       allocate ( XJC(mpntf,ns), BCC(mpntf,ns), stat=ierr3)
+      if (ierr3 .ne. 0) then
+         write (6,*) 'Allocation failed: Jacobian data', ierr3
+         stop 1
+      endif
       allocate ( PBC(mpntf,ns), PPC(mpntf,ns), stat=ierr4)
+      if (ierr4 .ne. 0) then
+         write (6,*) 'Allocation failed: pressure data', ierr4
+         stop 1
+      endif
       allocate ( DNC(mpntf,ns),PBPC(mpntf,ns), stat=ierr5)
-      allocate ( DNC(mpntf,ns),PBPC(mpntf,ns), stat=ierr6)
+      if (ierr5 .ne. 0) then
+         write (6,*) 'Allocation failed: derivative data', ierr5
+         stop 1
+      endif
       allocate (PPPC(mpntf,ns),SIGC(mpntf,ns),TAUC(mpntf,ns),stat=ierr7)
+      if (ierr7 .ne. 0) then
+         write (6,*) 'Allocation failed: profile data', ierr7
+         stop 1
+      endif
       allocate (aiota(ns),amass(ns),pres(ns),PHIP(ns),VP(ns),stat=ierr8)
+      if (ierr8 .ne. 0) then
+         write (6,*) 'Allocation failed: radial data', ierr8
+         stop 1
+      endif
 CPKME-----------------------------------------------------------------
+!       EQINVM header: field 5 is output MPNT; field 9 is source MPNT.
         WRITE(18,840)WB,GAMMA,ofp,helsym,mpntf,NS,MPOL,
      &                   NTOR,MPNT,1,IT1,IT2,kpres
  840        FORMAT(1x,1pe22.12,1x,1p3e12.5,8i4,i1)
@@ -110,8 +151,7 @@ c
   730 format(3d24.15)
       DO 30 J=1,ns
 !.. READ IN GEOMETRY FROM VMEC
-        read (8,*)
-           DO 12 MN=1,MNPTF
+           DO 12 MN=1,MPNTF
               XRC(mn,j)=0.         !INITIALISE
               XZC(mn,j)=0.         !INITIALISE
               BCC(mn,j)=0.         !INITIALISE
@@ -134,14 +174,12 @@ c
 !     &          SIGC(mn,j), TAUC(mn,j)
 !             WRITE(18,850)XM(mn), XN(mn) , XRC, XZC, XJC
 ! TRANSFER THE AMPLITUDES OF R AND Z FROM THE COARSE TO THE FINE FOURIER SPECTRUM
-         if (mpntf .NE. mpnt) then
            DO 16 l=1,MPNT
               if (ixm(mn)==jxm(l) .and. ixn(mn)==jxn(l)) THEN
                  XRC(mn,j)=RC(l,j)
                  XZC(mn,j)=ZS(l,j)
               end if
  16        end do
-         end if
  18     END DO
  30    END DO
 CPKM--------------------------------------------------------------------

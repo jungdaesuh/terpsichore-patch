@@ -7,3 +7,5 @@ tests/QAS3_fx_cur_bench_n1/fort.*
 tests/QAS3_fx_cur_bench_n1/tpr16_dat_pvi
 tests/QAS3_fx_cur_bench_n1/tpr16_dat_wall
 tests/QAS3_fx_cur_bench_n1/QAS3_fx_cur_bench_n1.out
+tests/QAS3_fx_cur_bench_n1/titi_out
+tests/QAS3_fx_cur_bench_n1/titi_out_reference

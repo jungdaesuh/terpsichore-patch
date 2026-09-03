@@ -266,12 +266,12 @@ C      INTERPOLATION TO INTEGER GRID FOR FRI, FZI AND FPHVI
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp
       implicit none
 C
 C.. Formal Arguments ..
       integer nmin,nmax,njk,lmnb,ni,mm,nper,lmetpr,mb(*),nb(*),
-     &        lfrz(0:36,nmin:nmax)
+     &        lfrz(0:LFRZ_EQ_MMAX,nmin:nmax)
       real rplmin,tsin(njk,*),tcos(njk,*),ri(njk,0:*),zi(njk,0:*),
      &     phvi(njk,0:*),fr(lmnb,*),fz(lmnb,*),fphv(lmnb,*),
      &     fri(lmnb,0:*),fzi(lmnb,0:*),fphvi(lmnb,0:*)
@@ -559,12 +559,12 @@ C-----------------------------------------------------------------------
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp
       implicit none
 C
 C.. Formal Arguments ..
       integer :: njk,nmin,nmax,lmnb,lmnb0,ni,mm,lcurrf,lvmtpr,lpress
-      integer, dimension(0:36,nmin:nmax) :: lfrz
+      integer, dimension(0:LFRZ_EQ_MMAX,nmin:nmax) :: lfrz
       real, dimension(ni)  :: ci   ,cj    ,cip    ,cjp    ,pp    ,wmag
      &                       ,vp   ,cipi  ,cjpi   ,pvpi   ,pth   ,ppi
      &                       ,equi ,civ   ,cjv    ,vvp
@@ -684,7 +684,7 @@ C
       write (iunit_16,1036) rplmin, mboo
       do n = nmin,nmax
  1037   format (5x,37i2,i6)
-        write (iunit_16,1037) (lfrz(m,n), m = 0,36), n
+        write (iunit_16,1037) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
       end do
 C
       do I = 1,NI-1
@@ -1067,7 +1067,7 @@ C--sh+000719>>>>>>>>>>
 !          hdsq = tiny
 !        end if
          hdsq  =merge(hdsq  ,tiny,abs(hdsq)>=tiny)
-         hdsqni=merge(hdsqni,tiny,abs(hdsq)>=tiny)
+         hdsqni=merge(hdsqni,tiny,abs(hdsqni)>=tiny)
 C--sh+000719<<<<<<<<<<
         hdsq   = 1. / hdsq
         hdsqni = 1. / hdsqni

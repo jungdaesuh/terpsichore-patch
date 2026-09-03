@@ -35,6 +35,10 @@ C
 !      integer, parameter :: NA=(MD+MDY)*ND+MD
       integer :: NI, IVAC, NVI, NJ, NK, NJK, LSSL, LSSD, MMAXDF, NMAXDF,
      &           MD, MDY, ND, ND1, NA
+C     Equilibrium input/callers use M=0:36; stability input/callers use
+C     M=0:55.  The shared storage uses the wider stability extent.
+      integer, parameter :: LFRZ_EQ_MMAX = 36
+      integer, parameter :: LFRZ_STAB_MMAX = 55
 C
 !     Added by S. Lazerson for STELLOPT
       logical :: lrun_error = .false.
@@ -48,6 +52,20 @@ C
       integer :: iunit_23 = 23
 !      real    :: wp_global, wk_global, omega_global, growth_global
 
+      contains
+
+      subroutine tpr_allocation_failure(allocation_name,
+     &                                  allocation_status)
+        implicit none
+        character(len=*), intent(in) :: allocation_name
+        integer, intent(in) :: allocation_status
+
+        write (iunit_16,1000) trim(allocation_name), allocation_status
+        if (lscreen_trp) write (6,1000) trim(allocation_name),
+     &                                  allocation_status
+ 1000   format ('TERPSICHORE ALLOCATE FAILED: ',a,' STAT=',i8)
+        error stop 'TERPSICHORE allocation failure'
+      end subroutine tpr_allocation_failure
 
       end module tpr_param
 C

@@ -39,7 +39,7 @@ C-----------------------------------------------------------------------
 C
       program MATERP
 C
-      USE tpr_param, ONLY: lscreen_trp, lrun_error
+      USE tpr_param, ONLY: iunit_16, lscreen_trp, lrun_error
 C.. Implicits ..
       implicit none
 C
@@ -181,7 +181,12 @@ C             FUNCTIONS IN PLASMA DOMAIN NEEDED FOR STABILITY.
 C
 C-----------------------------------------------------------------------
       call mtaskb
-      IF (lrun_error) STOP
+      IF (lrun_error) THEN
+         write (iunit_16,*) 'TERPSICHORE ERROR: vacuum stage failed'
+         IF (lscreen_trp) write (6,*)
+     &      'TERPSICHORE ERROR: vacuum stage failed'
+         error stop 'TERPSICHORE vacuum stage failed'
+      END IF
       call second(tim(5))
 C-----------------------------------------------------------------------
 Cplot      IF (LPRESS.EQ.1)

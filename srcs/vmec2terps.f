@@ -14,6 +14,7 @@
 !----------------------------------------------------------------------
 
       PROGRAM VMEC2TERPS
+      implicit none
 C
 !..  INTERPOLATES OUTPUT FROM VMEC UNIT=8 TO DIFFERENT RADIAL MESH SIZE
 !..  USING A SPLINE FIT AND PREPARES TERPSICHORE INPUT IN UNIT=18
@@ -37,7 +38,7 @@ C.. Local Scalars ..
      &          ,pbpc(MNMAX,NRHO), pppc(MNMAX,NRHO), sigc(MNMAX,NRHO)
      &          ,tauc(MNMAX,NRHO), bcc(MNMAX,NRHO)   , VP(NRHO)
      &          ,aiota(NRHO), amass(NRHO), pres(NRHO), PHIP(NRHO)
-     &          ,pt1, pt2, pt3
+     &          ,pt1, pt2, pt3, pt4
 C
 C.. Intrinsic Functions ..
       intrinsic  ATAN
@@ -63,27 +64,33 @@ C.. Intrinsic Functions ..
 CPKM------------------------------------------------------------------
 !        read (8,*) vmver, vmvern
         read (8,*)
-        read (8,*) wb, wp, gamma, pt1, pt2, pt3, pt1
+!       VMEC 8.52 stores all seven values on this record as REALs.
+        read (8,*) wb, wp, gamma, pt1, pt2, pt3, pt4
         read (8,*) nfp, ns, mpol, ntor, mpnt, it1, it2, it3, iasym,
      1              it4, it5
+        if (iasym .ne. 0) then
+          write (6,*) 'VMEC2TERPS does not support LASYM=T', iasym
+          stop 1
+        endif
         read (8,*) it1, it2, it3, it4, it5, it1
 	        read (8,'(a)') mgrid_file
         if (ns .gt. NRHO) then
         print *, '  DIMENSIONS ARE INCORRECT'
         print *, '  INCREASE NRHO TO: ',ns
-        stop
+        stop 1
         endif
         if (mpnt .gt. MNMAX) then
         print *, '  DIMENSIONS ARE INCORRECT'
         print *, '  INCREASE MNMAX TO: ',mpnt
-        stop
+        stop 1
         endif
 !        READ (8)     GAM,NFP,NRHO,MPOL,NTOR,MPNT,IA,IB
         ofp  = 1./REAL(NFP)
 !        NPERIODS = NFP
 CPKME-----------------------------------------------------------------
+!       EQINVM header: field 5 is output MPNT; field 9 is source MPNT.
         WRITE(18,840)WB,GAMMA,ofp,helsym,mpnt,NS,MPOL,
-     &                   NTOR,1,1,IT1,IT2,kpres
+     &                   NTOR,mpnt,1,IT1,IT2,kpres
  840        FORMAT(1x,1pe22.12,1x,1p3e12.5,8i4,i1)
 c
   720 format(2i12)

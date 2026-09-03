@@ -276,7 +276,8 @@ C
 C   13. CONVERGENCE CRITERION
 C   *************************
 C
-C    STOP OF ITERATION IF ALL VECTOR COMPONENTS CONVERGED.
+C    STOP OF ITERATION IF ALL VECTOR COMPONENTS CONVERGED.  A SEPARATE
+C    NORMALIZED GENERALIZED EIGEN-RESIDUAL IS REQUIRED BEFORE OUTPUT.
 C
 C   14. RAYLEIGH QUOTIENT
 C   *********************
@@ -392,7 +393,7 @@ C
 C   EIGERA    MAIN PROGRAM. SETS TEST CASE
 C   PAMERA    ORGANIZES A * X = ALAM * B * X AND A * X = B
 C   SHIFT     EIGENVALUE SHIFT A - AL0 * B
-C   INITX0    INITIAL GUESS WITH RANDOM VECTOR
+C   INITX0    INITIAL GUESS WITH DETERMINISTIC RANDOM VECTOR
 C   REDUCTY   BLOCK GAUSS ELIMINATION FOR Y
 C   REDYTM    Y-REDUCTION TOP-MIDDLE OF MATRIX A
 C   REDYBM    Y-REDUCTION BOTTOM-MIDDLE OF MATRIX A
@@ -416,6 +417,7 @@ C   RESYMB    BACKSOLVE FOR Y FROM MIDDLE TO BOTTOM
 C   STPFWD    NORMALIZATION OF (X,Y). PREPARE NEW ITERATION STEP
 C   EIGEN     COMPUTE RAYLEIGH QUOTIENT
 C   CONTROL   COMPUTE RESDUUM R = A * X - B
+C   EIGRESID  COMPUTE NORMALIZED GENERALIZED EIGEN-RESIDUAL
 C   OUTPUT    PRINT RESULTS
 C   OUTELS    PRINT RESULTS FOR A * X = B
 C   OUTEIG    PRINT RESULTS FOR A * X = ALAM * B * X
@@ -452,6 +454,7 @@ C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
 C
       use AUXINT
       use COMPAM
+      use tpr_param, only: iunit_16, lrun_error
 C
 C.. Implicits ..
       implicit none
@@ -475,6 +478,7 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer IK
+      logical ITER_CONVERGED,RESIDUAL_OK
 !      real AMAT,SCR1,SCR2,TMP1 /0.0/,TMP2 /0.0/,TMPY1 /0.0/,TMPY2 /0.0/,
       real AMAT,SCR1,SCR2,
      &     W
@@ -485,8 +489,9 @@ C.. Local Arrays ..
      &                    ,TMPY2_array(:), TMP1(:), TMP2(:), TMPY1(:)
      &                    ,TMPY2(:)
 C.. External Calls ..
-      external CONTROL, EIGEN, INITX0, OUTPUT, REDUCTX, REDUCTY, REDX,
-     &         REDY, SHIFT, SOLVEX, SOLVEY, STPFWD, UBXRHS
+      external CONTROL, EIGEN, EIGRESID, INITX0, OUTPUT, REDUCTX,
+     &         REDUCTY, REDX, REDY, SHIFT, SOLVEX, SOLVEY, STPFWD,
+     &         UBXRHS
 C
 C.. Equivalences ..
       allocate (TMP1_array(MD),TMP2_array(MD),TMPY1_array(MDY)
@@ -524,6 +529,8 @@ C
 C
 C     1. EIGENVALUE SHIFT
 C
+      ITER_CONVERGED = .false.
+
       if (NITMAX .gt. 1) then
         call SHIFT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
      &             CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
@@ -652,10 +659,27 @@ C
 C
 C    13. CONVERGENCE CRITERION
 C
-        if (NXCOMP+NYCOMP .eq. 0) goto 1000
+        if (NXCOMP+NYCOMP .eq. 0) then
+          ITER_CONVERGED = .true.
+          goto 1000
+        end if
 C
       end do
 C
+C     Do not turn an iteration cap into an eigenpair.  PAMERA has no
+C     status argument and its caller publishes artifacts immediately.
+C
+      if (NITMAX .gt. 1 .and. .not. ITER_CONVERGED) then
+        write (6,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+        write (6,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
+     &              NXCOMP+NYCOMP
+        write (iunit_16,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+        write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
+     &                    NXCOMP+NYCOMP
+        lrun_error = .true.
+        error stop 1
+      end if
+
 C    14. RAYLEIGH QUOTIENT
 C
  1000 call EIGEN(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
@@ -665,6 +689,20 @@ C
      &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1_array,TMP2_array,
      &           TMPY1_array,TMPY2_array,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,
      &           NA,NCASE)
+
+C     EIGRESID uses FILTER's unshifted AI..HI copies and the untouched
+C     generalized-B blocks BA..BH; reduced A/B work arrays are not used.
+      call EIGRESID(AI,BI,CI,DI,EI,FI,GI,HI,BA,BB,BC,BD,BE,BF,BG,BH,
+     &              ALAM,X,Y,R,RY,TMP1,TMPY1,RNORM,RESIDUAL_OK,MD,ND,
+     &              ND1,MDY)
+      if (.not. RESIDUAL_OK) then
+        write (6,*) ' PAMERA: NORMALIZED EIGEN-RESIDUAL FAILED'
+        write (6,*) ' RESIDUAL, TOLERANCE =',RNORM,EPSPAM
+        write (iunit_16,*) ' PAMERA: NORMALIZED EIGEN-RESIDUAL FAILED'
+        write (iunit_16,*) ' RESIDUAL, TOLERANCE =',RNORM,EPSPAM
+        lrun_error = .true.
+        error stop 1
+      end if
 CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
 C
 C
@@ -835,6 +873,9 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer J,K
+      integer, parameter :: INIT_SEED = 104729
+      integer SEED_SIZE
+      integer, allocatable :: SEED(:)
 C
 C.. Intrinsic Functions ..
 !      external RANDOM
@@ -844,6 +885,21 @@ C.. Intrinsic Functions ..
 C ... Executable Statements ...
 C
 C
+C     Use documented fixed seed INIT_SEED=104729.  RANDOM_NUMBER is
+C     implementation-defined, so replay is guaranteed for a fixed
+C     compiler/runtime pair.  The seed and vector size are receipted.
+C
+      call random_seed(size=SEED_SIZE)
+      allocate (SEED(SEED_SIZE))
+      SEED(:) = INIT_SEED
+      call random_seed(put=SEED)
+      deallocate (SEED)
+
+ 1000 format (' PAMERA INITIAL RANDOM SEED =',i10,
+     &        ' RANDOM_SEED VECTOR SIZE =',i5,' POLICY = FIXED')
+      write (6,1000) INIT_SEED,SEED_SIZE
+      write (16,1000) INIT_SEED,SEED_SIZE
+
       do K = 1,N+1
         do J = 1,M
 !          X(J,K) = RANDOM(0)
@@ -2609,9 +2665,11 @@ C
      &'NUMBER OF NON CONVERGED Y COMPONENTS =',i5)
       write (6,FMT = 130) NXCOMP, NYCOMP
       write (16,130) NXCOMP, NYCOMP
- 140  format (//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5)
-      write (6,FMT = 140) EPSPAM
-      write (16,140) EPSPAM
+ 140  format (
+     &//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5,
+     &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
+      write (6,FMT = 140) EPSPAM,RNORM
+      write (16,140) EPSPAM,RNORM
  150  format ('1')
       write (6,FMT = 150)
       write (16,150)
@@ -2907,6 +2965,284 @@ C
         ALNORM = AL0 - ZAL
       end if
       end subroutine eigen
+C     EIGRESID returns the normalized residual of the original
+C     generalized pencil and reports whether it is within the PAMERA
+C     tolerance.
+C     AI..HI are the FILTER copies saved before SHIFT; BA..BH are the
+C     unshifted generalized-B blocks and are not reduced in PAMERA.
+C
+      subroutine EIGRESID(AI,BI,CI,DI,EI,FI,GI,HI,BA,BB,BC,BD,BE,
+     &                    BF,BG,BH,ALAM,X,Y,R,RY,TMP1,TMPY1,RESIDUAL,
+     &                    RESIDUAL_OK,MD,ND,ND1,MDY)
+      use COMPAM
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      implicit none
+C
+C.. Formal Arguments ..
+      integer MD,ND,ND1,MDY
+      logical RESIDUAL_OK
+      real AI(MD,MD,ND),BI(MD,MD,ND1),CI(MD,MD,ND),
+     &     DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
+     &     GI(MDY,MD,ND),HI(MD,MDY,ND),BA(MD,MD,ND),
+     &     BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
+     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),
+     &     BH(MD,MDY,ND),ALAM,X(MD,ND1),Y(MDY,ND),R(MD,ND1),
+     &     RY(MDY,ND),TMP1(MD),TMPY1(MDY),RESIDUAL
+C
+C.. Local Scalars ..
+      integer I,J
+      logical PRODUCTLE,TERM_A,TERM_B,VALUES_FINITE
+      real ABSALAM,ACOEF,ASCALE,ASSQ,BCOEF,BSCALE,BSSQ,DENOMS,
+     &     LOGHUGE,LOGRES,LOGTINY,PRODUCTQUOTIENT,
+     &     QUOTIENTPRODUCT,RSCALE,RSSQ,XSCALE,XSSQ
+C
+C.. External Calls ..
+      external NORMALIZEDMXV,PRODUCTLE,PRODUCTQUOTIENT,
+     &         QUOTIENTPRODUCT,SCALEDSSQ
+C
+C.. Intrinsic Functions ..
+      intrinsic ABS,EXP,HUGE,LOG,MAX,SIGN,SQRT,TINY
+C
+C ... Executable Statements ...
+C
+      RESIDUAL = HUGE(1.0)
+      RESIDUAL_OK = .false.
+      if (.not. ieee_is_finite(ALAM)) return
+      if (.not. ieee_is_finite(EPSPAM) .or. EPSPAM .le. 0.0) return
+
+C     Pre-scan the vector and both pencils.  SCALEDSSQ represents each
+C     norm as SCALE*SQRT(SSQ), avoiding premature squares.
+      XSCALE = 0.0
+      XSSQ = 1.0
+      VALUES_FINITE = .true.
+      call SCALEDSSQ(MD*ND1,X,XSCALE,XSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*ND,Y,XSCALE,XSSQ,VALUES_FINITE)
+      ASCALE = 0.0
+      ASSQ = 1.0
+      BSCALE = 0.0
+      BSSQ = 1.0
+      call SCALEDSSQ(MD*MD*ND,AI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND1,BI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND,CI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MDY*ND,DI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,EI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,FI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,GI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,HI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND,BA,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND1,BB,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND,BC,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MDY*ND,BD,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,BE,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,BF,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,BG,BSCALE,BSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,BH,BSCALE,BSSQ,VALUES_FINITE)
+
+      if (.not. VALUES_FINITE) return
+      ABSALAM = ABS(ALAM)
+      TERM_A = ASCALE .ne. 0.0
+      TERM_B = BSCALE .ne. 0.0 .and. ABSALAM .ne. 0.0
+      if (XSCALE .eq. 0.0 .or. .not. (TERM_A .or. TERM_B)) return
+
+C     Normalize A, ALAM*B, and V before forming any product.  Compare
+C     ASCALE with ABS(ALAM)*BSCALE by binary exponent and fraction, so
+C     the product itself never overflows or underflows.  At least one
+C     resulting pencil coefficient is exactly one; the other is a
+C     bounded ratio evaluated without an out-of-range intermediate.
+      ACOEF = 0.0
+      BCOEF = 0.0
+      if (TERM_A .and. TERM_B) then
+        if (PRODUCTLE(ASCALE,ABSALAM,BSCALE)) then
+          ACOEF = QUOTIENTPRODUCT(ASCALE,ABSALAM,BSCALE)
+          BCOEF = -SIGN(1.0,ALAM)
+        else
+          ACOEF = 1.0
+          BCOEF = -SIGN(1.0,ALAM)*
+     &            PRODUCTQUOTIENT(ABSALAM,BSCALE,ASCALE)
+        end if
+      else if (TERM_A) then
+        ACOEF = 1.0
+      else
+        BCOEF = -SIGN(1.0,ALAM)
+      end if
+
+      do J = 1,ND1
+        do I = 1,MD
+          R(I,J) = 0.0
+        end do
+      end do
+      do J = 1,ND
+        do I = 1,MDY
+          RY(I,J) = 0.0
+        end do
+      end do
+
+C     R and RY hold (A*V-ALAM*B*V)/(PSCALE*XSCALE), where PSCALE is
+C     max(ASCALE,ABS(ALAM)*BSCALE).  Each matrix
+C     and vector entry is divided by its own finite max magnitude
+C     before multiplication, so finite extreme-scale factors are not
+C     lost or overflowed in an unscaled intermediate product.
+      if (TERM_A) then
+        call NORMALIZEDMXV(BI(1,1,1),MD,X(1,1),MD,R(1,1),
+     &                     ASCALE,XSCALE,ACOEF)
+        do I = 1,ND
+          call NORMALIZEDMXV(AI(1,1,I),MD,X(1,I),MD,R(1,I+1),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(BI(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(CI(1,1,I),MD,X(1,I+1),MD,R(1,I),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(EI(1,1,I),MD,Y(1,I),MDY,R(1,I),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(HI(1,1,I),MD,Y(1,I),MDY,R(1,I+1),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(FI(1,1,I),MDY,X(1,I),MD,RY(1,I),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(GI(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
+     &                       ASCALE,XSCALE,ACOEF)
+          call NORMALIZEDMXV(DI(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
+     &                       ASCALE,XSCALE,ACOEF)
+        end do
+      end if
+      if (TERM_B) then
+        call NORMALIZEDMXV(BB(1,1,1),MD,X(1,1),MD,R(1,1),
+     &                     BSCALE,XSCALE,BCOEF)
+        do I = 1,ND
+          call NORMALIZEDMXV(BA(1,1,I),MD,X(1,I),MD,R(1,I+1),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BB(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BC(1,1,I),MD,X(1,I+1),MD,R(1,I),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BE(1,1,I),MD,Y(1,I),MDY,R(1,I),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BH(1,1,I),MD,Y(1,I),MDY,R(1,I+1),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BF(1,1,I),MDY,X(1,I),MD,RY(1,I),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BG(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
+     &                       BSCALE,XSCALE,BCOEF)
+          call NORMALIZEDMXV(BD(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
+     &                       BSCALE,XSCALE,BCOEF)
+        end do
+      end if
+
+      RSCALE = 0.0
+      RSSQ = 1.0
+      call SCALEDSSQ(MD*ND1,R,RSCALE,RSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*ND,RY,RSCALE,RSSQ,VALUES_FINITE)
+      if (.not. VALUES_FINITE) return
+
+C     The common pencil/vector factors cancel from numerator and
+C     denominator.  What remains is the requested normalized residual.
+      DENOMS = (ACOEF*SQRT(ASSQ)+ABS(BCOEF)*SQRT(BSSQ)) *
+     &         SQRT(XSSQ)
+      if (RSCALE .eq. 0.0) then
+        RESIDUAL = 0.0
+        RESIDUAL_OK = .true.
+      else
+        LOGRES = LOG(RSCALE) + 0.5*LOG(RSSQ) - LOG(DENOMS)
+        RESIDUAL_OK = LOGRES .le. LOG(EPSPAM)
+        LOGHUGE = LOG(HUGE(1.0))
+        LOGTINY = LOG(TINY(1.0))
+        if (LOGRES .ge. LOGHUGE) then
+          RESIDUAL = HUGE(1.0)
+        else if (LOGRES .le. LOGTINY) then
+          RESIDUAL = 0.0
+        else
+          RESIDUAL = EXP(LOGRES)
+        end if
+      end if
+      end subroutine eigresid
+C     SCALEDSSQ updates SCALE and SSQ so SCALE*SQRT(SSQ) is the
+C     Euclidean norm of VALUES without squaring them.  A NaN or
+C     infinity leaves VALID false for EIGRESID's fail-closed result.
+
+      subroutine SCALEDSSQ(N,VALUES,SCALE,SSQ,VALID)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      implicit none
+      integer I,N
+      logical VALID
+      real SCALE,SSQ,VALUES(*),MAGNITUDE
+      intrinsic ABS
+
+      if (.not. VALID) return
+      do I = 1,N
+        if (.not. ieee_is_finite(VALUES(I))) then
+          VALID = .false.
+          return
+        end if
+        MAGNITUDE = ABS(VALUES(I))
+        if (MAGNITUDE .ne. 0.0) then
+          if (SCALE .lt. MAGNITUDE) then
+            SSQ = 1.0 + SSQ*(SCALE/MAGNITUDE)**2
+            SCALE = MAGNITUDE
+          else
+            SSQ = SSQ + (MAGNITUDE/SCALE)**2
+          end if
+        end if
+      end do
+      if (.not. ieee_is_finite(SCALE) .or.
+     &    .not. ieee_is_finite(SSQ)) VALID = .false.
+      end subroutine scaledssq
+C     NORMALIZEDMXV adds FACTOR*(A/ASCALE)*(X/XSCALE) to Y.
+C     Its caller guarantees nonzero scales and factors of magnitude at
+C     most one, so every multiplication is in the shared residual scale.
+
+      subroutine NORMALIZEDMXV(A,LDA,X,LDB,Y,ASCALE,XSCALE,FACTOR)
+      implicit none
+      integer I,J,LDA,LDB
+      real A(LDA,LDB),X(LDB),Y(LDA),ASCALE,XSCALE,FACTOR
+
+      do I = 1,LDA
+        do J = 1,LDB
+          Y(I) = Y(I) + FACTOR*(A(I,J)/ASCALE)*(X(J)/XSCALE)
+        end do
+      end do
+      end subroutine normalizedmxv
+C     PRODUCTLE compares A with B*C without forming B*C.  All inputs
+C     are positive and finite on its EIGRESID call path.
+
+      logical function PRODUCTLE(A,B,C)
+      implicit none
+      integer EA,EP
+      real A,B,C,FA,FP
+      intrinsic EXPONENT,FRACTION
+
+      EA = EXPONENT(A)
+      EP = EXPONENT(B) + EXPONENT(C)
+      FA = FRACTION(A)
+      FP = FRACTION(B)*FRACTION(C)
+      if (FP .lt. 0.5) then
+        FP = 2.0*FP
+        EP = EP - 1
+      end if
+      PRODUCTLE = EA .lt. EP .or. (EA .eq. EP .and. FA .le. FP)
+      end function productle
+C     PRODUCTQUOTIENT evaluates A*B/C when that ratio is at most one.
+
+      real function PRODUCTQUOTIENT(A,B,C)
+      implicit none
+      integer E
+      real A,B,C,F
+      intrinsic EXPONENT,FRACTION,SCALE
+
+      E = EXPONENT(A) + EXPONENT(B) - EXPONENT(C)
+      F = FRACTION(A)*FRACTION(B)/FRACTION(C)
+      PRODUCTQUOTIENT = SCALE(F,E)
+      end function productquotient
+C     QUOTIENTPRODUCT evaluates A/(B*C) when that ratio is at most one.
+
+      real function QUOTIENTPRODUCT(A,B,C)
+      implicit none
+      integer E
+      real A,B,C,F
+      intrinsic EXPONENT,FRACTION,SCALE
+
+      E = EXPONENT(A) - EXPONENT(B) - EXPONENT(C)
+      F = FRACTION(A)/(FRACTION(B)*FRACTION(C))
+      QUOTIENTPRODUCT = SCALE(F,E)
+      end function quotientproduct
       subroutine FMIND(A,D,N,LDA,SCR,DET,EPS,M,MODE)
 CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 C                                                                C

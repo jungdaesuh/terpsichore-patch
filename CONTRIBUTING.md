@@ -5,10 +5,10 @@
 First of all thank you for contributing to the TERPSICHORE code!
 
 ## Reporting bugs
-If you encounter bugs you can report them using the GitLab [Issue Tracking system](https://gitlab.epfl.ch/spc/public/terpsichore/-/issues). You can use the `Bug` tag to flag the issue as a potential bug.
+If you encounter bugs you can report them using the GitLab [Issue Tracking system](https://gitlab.epfl.ch/spc/public/terpsichore/-/issues). Use the `Bug Report` label to flag the issue as a potential bug.
 
 ## Suggesting Enhancements
-You are welcome to discuss possible code enhancements with other users and developers, also by opening a GitLab [Issue](https://gitlab.epfl.ch/spc/public/terpsichore/-/issues). Use the `feature_request` tag.
+You are welcome to discuss possible code enhancements with other users and developers, also by opening a GitLab [Issue](https://gitlab.epfl.ch/spc/public/terpsichore/-/issues). Use the `Feature Request` label.
 
 ## Create a gitlab.epfl.ch account
 - Create an epfl guest account at https://guests.epfl.ch using your reference email address
@@ -31,5 +31,5 @@ The `master` branch is protected and all code changes should pass through GitLab
 * Assign someone to review it (typically the code maintainer listed in `README.md`)
 
 ### Testing before pushing
-Before you push changes, it is recommended to run the tests locally. But it will be tested on gitlab.epfl.ch as well (see pipelines)
-To run the tests [see `README.md`](README.md)
+Before you push changes, run the tests locally. This repository does not
+currently define a GitLab CI pipeline. To run the tests, [see `README.md`](README.md).

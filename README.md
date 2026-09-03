@@ -1,17 +1,62 @@
-\# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
+# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
 
 ## Installation and test
 
 ### To compile, simply:
-cd srcs<br>
-\#make clean<br>
-make<br>
+
+```sh
+cd srcs
+make
+```
 
 ### To compile and test:
 
-cd tests/QAS3_fx_cur_bench_n1/<br>
-./run_QAS3_fx_cur_bench_n1.sh<br>
-*# It compares the output with expected values, only CPU time should be different*<br>
+```sh
+tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh
+```
+
+The QAS3 regression builds `vmecv92terps.x` with
+`srcs/Makefile_vmecv92terps` in a disposable source tree, converts the bundled
+`QAS3_fx_benchmark/wout_QAS3_fx_cur75_bench.txt` to `fort.18`, and runs
+`tpr_ap.x` with the bundled deck. Its labelled oracle ignores timing lines,
+requires `1 <= ITERATIONS DONE <= MAX. NUMBER OF ITERATIONS`, requires zero
+non-converged X/Y components, checks the discrete negative-pivot and mode
+occupancy fields exactly, and checks selected physics fields with these
+field-specific tolerances:
+
+| Fields | Relative | Absolute |
+| --- | ---: | ---: |
+| Shift, Rayleigh quotient, normalization eigenvalue, WP, WK | `2e-5` | `1e-9` |
+| Eigenvalue from WP/WK, growth rate | `2e-7` | `2e-10` |
+| Wall positions | `5e-5` | `5e-5` |
+| Selected PARVEC amplitudes | `5e-3` | `5e-8` |
+
+The solver records a fixed seed for its random start vector. This is
+reproducible with the same compiler/runtime, but Fortran does not standardize
+the random-number algorithm, so exact iteration-count comparisons remain
+inappropriate across toolchains. Build products, converter output, solver
+output, and comparison scratch files are removed when the test exits.
+
+The focused numerical and failure-contract regressions are separate so they
+can be run directly while changing the relevant code:
+
+```sh
+tests/numerics/run_numerics.sh
+tests/failure_paths/run_failure_path_regressions.sh
+tests/converters/run_converter_regressions.sh
+tests/runner_signals/run_runner_signal_regressions.sh
+```
+
+The numerical suite exercises singular factorization, the Mercier denominator
+clamps, and scale-safe generalized eigen-residuals. The failure-path suite
+builds once in a disposable workspace, then checks invalid input, bounds,
+vacuum propagation, iteration exhaustion, fixed-boundary operation, and
+multiple-eigenpair behavior. The converter suite builds both converter CLIs in
+a disposable workspace, checks exact `fort.18` equality against the bundled
+reference, and verifies that asymmetric input is rejected without `fort.18`.
+The signal-status suite terminates both long-running regression entry points in
+a controlled build stage and requires status 143 plus scratch cleanup.
+Set `TMPDIR` to select the scratch filesystem.
 
 ## License
 The code is open source with Apache 2.0 license, see [`License`](LICENSE)

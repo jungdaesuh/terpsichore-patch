@@ -196,11 +196,19 @@ C      enddo
        torwal = 0.5 * (rmxwal+rinwal-rmxpvi-rinpvi) * awall ** wct
        rmxwal = rmxwal - torwal
        rinwal = rinwal - torwal
+       lmnb1 = 0
        do l=1,ln0
          if (abs(nb(l)).eq.nper)then
            lmnb1=l
          end if
        end do
+       if (lmnb1.eq.0) then
+         if (lscreen_trp) write (6,206) nper
+         write (iunit_16,206) nper
+         lrun_error=.true.
+         return
+       end if
+ 206   format('MISSING M=0 WALL HARMONIC WITH |N|=NPER:',i6)
        do jk=1,njk
          rwall(jk)  =  rwall(jk)  - 0.5*torwal*(1.0+tcos(jk,lmnb1))
          rpwall(jk) =  rpwall(jk) - 0.5*torwal*nb(lmnb1)*tsin(jk,lmnb1)
@@ -410,6 +418,14 @@ C
 C
 C--A CONDUCTING WALL BASED ON VARIANT OF DROZDOV'S 3-D SURFACE.
 C
+      do jk = 1,njk
+        rwall(jk) = 0.
+        zwall(jk) = 0.
+        rtwall(jk) = 0.
+        ztwall(jk) = 0.
+        rpwall(jk) = 0.
+        zpwall(jk) = 0.
+      end do
       do l = 1,13
         do jk = 1,njk
           coswal = cos(mwall(l)*pol(jk)-nwall(l)*tor(jk))

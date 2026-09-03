@@ -34,8 +34,11 @@ FFLAGS = -fdefault-real-8 -O3
 LD = ${F90}
 
 # link options
-#LDFLAGS = ${FFLAGS}
-LDFLAGS = ${FFLAGS} -Wl,-framework -Wl,accelerate
+LDFLAGS = ${FFLAGS}
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+LDFLAGS += -Wl,-framework -Wl,Accelerate
+endif
 
 # link library
 #LIBRARY = -leispack_64 -lblas_64

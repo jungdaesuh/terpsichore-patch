@@ -38,6 +38,11 @@ C
       use vacfun
       use cwalls
 C
+      implicit none
+C.. Local Scalars ..
+      integer ierr2,ierr3,ierr4,ierr5,ierr6,ierr7,ierr10,ierr11,
+     &        ierr21,ierr22,ierr24
+C
 C... FORMERLY Variables in Common Block /TRIGGS/ ...
       allocate ( TCOS(NJK,LMNB),TSIN(NJK,LMNB),tsss(njk,lmnl),
      &     POL(NJK),TOR(NJK),TSC(max(lssl,lssd),njk))
@@ -53,6 +58,8 @@ C... FORMERLY Variables in Common Block /VMCRSP/ ...
      &     SIGMAV(NJK,0:NI),VBT(NJK,0:NI),VBP(NJK,0:NI) ,VBSQ(NJK,0:NI),
      &     TAUV(NJK,0:NI)  ,PARPV(NJK,0:NI)            ,PERPV(NJK,0:NI),
      &     stat=ierr21)
+      if (ierr21 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B VMCRSP',ierr21)
 !      common /VMCRSP/ RV,ZV,RVT,ZVT,RVP,ZVP,RVQ,RVQT,GTTV,GTPV,GPPV,
 !     &                VJAC,VBT,VBP,VBSQ
 C... In/Out Status of Common:
@@ -61,22 +68,30 @@ C
 C... FORMERLY Variables in Common Block /LAMBDA/ ...
       allocate (VL(NJK,NI),vlt(NJK),vlp(NJK),PSIVT(NJK),PSIVP(NJK),
      &     PGPPV(NJK),PGTTV(NJK),PGTPV(NJK),stat=ierr10)
+      if (ierr10 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B LAMBDA',ierr10)
 !      common /LAMBDA/ VL,vlt,vlp,PSIVT,PSIVP,PGPPV,PGTTV,PGTPV
 C
 C...  FORMERLY Variables in Common Block /BOOMET/ ...
       allocate    (BJAC(NJK,0:NvI),BJACS(NJK,0:NI),GTTL(NJK,0:NvI),
      &     GTPL(NJK,0:NvI),GPPL(NJK,0:NvI),GSSL(NJK,0:NvI),
      &     GSTL(NJK,0:NvI),GSPL(NJK,0:Nvi),GSsu(NJK,0:NvI),stat=ierr4)
+      if (ierr4 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B BOOMET',ierr4)
 !      common /BOOMET/ BJAC,BJACS,GTTL,GTPL,GPPL,GSSL,GSTL,GSsu
 C
 C... FORMERLY Variables in Common Block /BDERIV/ ...
       allocate (BT(NJK,0:NI),BP(NJK,0:NI),BSQ(NJK,0:NI),SIGBS(NJK,0:NI),
      &          stat=ierr2)
+      if (ierr2 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B BDERIV',ierr2)
 !      common /BDERIV/ BT,BP,BSQ,SIGBS
 C
 C... FORMERLY Variables in Common Block /MAPPIN/ ...
       allocate (VQ(NJK),sqgbsq(0:ni),VALF(NJK),VGAM(NJK),THV(NJK),
      &     VALFT(NJK),VGAMT(NJK),VJTOBJ(NJK),stat=ierr11)
+      if (ierr11 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B MAPPIN',ierr11)
 !      common /MAPPIN/ VQ,sqgbsq,VALF,VGAM,THV,VALFT,VGAMT,VJTOBJ
 C
 C... FORMERLY Variables in Common Block /BOOFOU/ ...
@@ -101,6 +116,8 @@ C... FORMERLY Variables in Common Block /BOOFOU/ ...
      &       ,FPARJP(LMNB,NI),FPARK(LMNB,NI)
      &       ,FVGAM(LMNB),FVALF(LMNB),FVB(LMNB) ,fvq(lmnb)
      &       ,stat=ierr3)
+      if (ierr3 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B BOOFOU',ierr3)
 !      common /BOOFOU/ FR,FZ,FPHV,FRI,FZI,FPHVI,FPHVT,FPHVP,fbsq,FBJAC,
 !     &                FBS
 C... In/Out Status of Common:
@@ -116,6 +133,8 @@ C... FORMERLY Variables in Common Block /BOORSP/ ...
      &     SIGMAB(NJK,NI),TAUB(NJK,NI) ,GPARP(NJK,NI) ,GPERP(NJK,NI),
      &     PPHOTJ(NJK,NI),PARJP(NJK,NI),PARKUR(NJK,NI),
      &     PHVP(njk)     ,PHVT(njk)    , stat=ierr5)
+      if (ierr5 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B BOORSP',ierr5)
 !      common /BOORSP/ R,Z,phv,RI,ZI,phvi,RT,ZT,rs,RP,ZP,zs,RSq,vkernl,
 !     &                PHVP,PHVT
 C... In/Out Status of Common:
@@ -124,10 +143,14 @@ C
 C... FORMERLY Variables in Common Block /COLAMN/ ...
       allocate  (AL(lmnb-1,lmnb+2),gla(3,lssl),dna(lmnb-1,2,lmnb-1),
      &     dnb(lmnb-1,2,lmnb-1),stat=ierr6)
+      if (ierr6 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B COLAMN',ierr6)
 !     common /COLAMN/ AL,gla,dna,dnb
 C
 C... FORMERLY Variables in Common Block /COMERC/ ...
       allocate (BGRADG(njk),stat=ierr7)
+      if (ierr7 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B COMERC',ierr7)
 !     common /COMERC/ BGRADG
 C
 C... In/Out Status of Common:
@@ -139,6 +162,8 @@ C... FORMERLY Variables in Common Block /vacfun/ ...
      &     vstpvi(njk),zpvi(njk),zppvi(njk),zstpvi(njk),rtpvi(njk),
      &     rspvi(njk),rsppvi(njk),vtpvi(njk),vspvi(njk),vsppvi(njk),
      &     ztpvi(njk),zspvi(njk),zsppvi(njk),rvac(njk),stat=ierr24)
+      if (ierr24 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B VACFUN',ierr24)
 !      common /vacfun/ rpvi,rppvi,rstpvi,vpvi,vppvi,vstpvi,zpvi,zppvi,
 !     &                zstpvi,rtpvi,rspvi,rsppvi,vtpvi,vspvi,vsppvi,
 !     &                ztpvi,zspvi,zsppvi,rvac
@@ -146,6 +171,8 @@ C
 C... FORMERLY Variables in Common Block /cwalls/ ...
       allocate (rwall(njk),rtwall(njk),rpwall(njk),zwall(njk),
      &     ztwall(njk),zpwall(njk),stat=ierr22)
+      if (ierr22 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_B CWALLS',ierr22)
 !      common /cwalls/ rwall,rtwall,rpwall,zwall,ztwall,zpwall,rmxwal,
 !     &                rinwal,rmxpvi,rinpvi
 !
@@ -166,6 +193,10 @@ C
       use cotska
       use staxtr
 C
+      implicit none
+C.. Local Scalars ..
+      integer ierr1,ierr8,ierr14,ierr23
+C
       save
 C
 C.. ALLOCATE BLOCKS ..
@@ -180,6 +211,8 @@ C... FORMERLY Variables in Common Block /AUXSTA/ ...
      &     C6(LMNS,LMNS,NvI),C7(LMNS,LMNS,NI),C8(LMNS,LMNS,NI),
      &     C9(LMNS,LMNS,NI),C10(lmns,lmns,NI),C11(LMNS,LMNS,NI),
      &     stat=ierr1)
+      if (ierr1 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_A AUXSTA',ierr1)
 !      common /AUXSTA/ C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10
 C
 C... FORMERLY Variables in Common Block /STAMAT/ ...
@@ -191,14 +224,20 @@ C... FORMERLY Variables in Common Block /STAMAT/ ...
      &     BD(LMNS,LMNS,NvI),BE(LMNS,LMNS,NvI),BF(LMNS,LMNS,NvI),
      &     BG(LMNS,LMNS,NvI),BH(LMNS,LMNS,NvI),BL(LMNS,LMNS,NvI),
      &     BU(LMNS,LMNS,NvI),stat=ierr14)
+      if (ierr14 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_A STAMAT',ierr14)
 !      common /STAMAT/ A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU
 C
 C... FORMERLY Variables in Common Block /staxtr/ ...
       allocate ( bBL(LMNS,LMNS,NvI),bBU(LMNS,LMNS,NvI),stat=ierr23)
+      if (ierr23 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_A STAXTR',ierr23)
 !      common /staxtr/ bBL,bBU
 C
 C... FORMERLY Variables in Common Block /COTSKA/ ...
       allocate (cna(6,0:lssd),cnb(6,0:lssd),stat=ierr8)
+      if (ierr8 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_A COTSKA',ierr8)
 !      common /COTSKA/ cna,cnb
       end subroutine TPRALLOC_A
 CDIRD NOLIST
@@ -211,12 +250,17 @@ C
 C
       use tpr_param
 C
+      use triggs
       use pammat
       use copmat
       use vgreen
       use eigvec
       use recd2w
 C
+      implicit none
+C.. Local Scalars ..
+      integer ierr24,ierr25
+
       save
 C
 !
@@ -233,10 +277,14 @@ C
      &          SC2(2*MD)    ,SCY1(2*MDY)   ,
      &          SCY2(2*MDY)  ,W(NA)         ,
      &          XPIVOT(MD)   ,YPIVOT(MDY)   ,stat=ierr24               )
+      if (ierr24 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S PAMERA WORK',ierr24)
 C
       allocate (AI(MD,MD,ND),BI(MD,MD,ND1),Cc(MD,MD,ND),
      &     DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),GI(MDY,MD,ND),
      &     HI(MD,MDY,ND) ,stat=ierr25)
+      if (ierr25 .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S PAMERA MATRICES',ierr25)
 !
 C--   ARRAYS FOR GREEN'S FUNCTIOM VACUUM  (not fully implemented)
       allocate (nsw(MD), nbw(lmnb))
@@ -270,10 +318,11 @@ C
 C.. Local Scalars ..
       integer i,IFSQ,insol,J,K,KPRES,L,lc,LCL,LCX,lr,M0,MN,MN0,MPNT,
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
-     &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n
+     &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
+     &        ierr_lfrz
       character zdat1*24,zdat3*24
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
-     &     ENM1,EP2,FLAMP,GMN,PHIPAM,phsign,PRAX,PSIB,qonax,
+     &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
      &    ,SMNC,TMNC,PBMNC,PPMNC
 C
@@ -378,6 +427,55 @@ C      READ (5,1000) zdat(3)
  1008 format (5x,8i6,//)
       read (iunit_in,1017)NJ, NK, IVAC, LSSL, LSSD, MMAXDF, NMAXDF
  1017 format (5x,5i6,2i7,/////)
+C     Validate index ranges before allocating or indexing a mode table.
+      if (mm .lt. 0 .or. mm .gt. LFRZ_EQ_MMAX) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: MM=',mm,
+     &       ' must be in [0,',LFRZ_EQ_MMAX,']'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: MM=',mm,
+     &       ' must be in [0,',LFRZ_EQ_MMAX,']'
+        error stop 'TERPSICHORE invalid equilibrium mode bound'
+      end if
+      if (nmin .gt. nmax) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: NMIN=',nmin,
+     &       ' exceeds NMAX=',nmax
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NMIN=',nmin,
+     &       ' exceeds NMAX=',nmax
+        error stop 'TERPSICHORE invalid equilibrium mode range'
+      end if
+      if (mmaxdf .lt. 0 .or. nmaxdf .lt. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: MMAXDF=',mmaxdf,
+     &       ' NMAXDF=',nmaxdf,' must be nonnegative'
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: MMAXDF=',mmaxdf,
+     &        ' NMAXDF=',nmaxdf,' must be nonnegative'
+        end if
+        error stop 'TERPSICHORE invalid mode-difference bounds'
+      end if
+      if (nmin .lt. -nmaxdf .or. nmax .gt. nmaxdf) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: equilibrium N range ',
+     &       nmin,nmax,' exceeds +/-NMAXDF=',nmaxdf
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: N range',nmin,nmax,
+     &        ' exceeds +/-NMAXDF=',nmaxdf
+        end if
+        error stop 'TERPSICHORE invalid N table bounds'
+      end if
+      if (nmin .gt. 0 .or. nmax .lt. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: equilibrium mode range ',
+     &       nmin,nmax,' must include N=0'
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: N range',nmin,nmax,
+     &        ' must include N=0'
+        end if
+        error stop 'TERPSICHORE equilibrium mode table lacks N=0'
+      end if
+      if (lssl .le. 0 .or. lssd .le. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: LSSL=',lssl,
+     &       ' LSSD=',lssd,' must be positive'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: LSSL=',lssl,
+     &       ' LSSD=',lssd,' must be positive'
+        error stop 'TERPSICHORE invalid mode-table capacity'
+      end if
 C     INPUT FOR SOLOV'EV EQUILIBRIA
 C--sh-000831      QONAX  = 0.35
       if (INSOL .gt. 0) then
@@ -434,9 +532,13 @@ C ....   ALPHA .NE. 0  CORRESPONDS ONLY TO HELICAL SYMMETRY.
       dph = 1. / nk
       dtdp = dth * dph
       if (NRHO>IP_997 .or. NJ>IP_999 .or. NK>IP_999) then
-         if (lscreen_trp) write(6,*) 'Either NRHO=',nrho,' NJ=',NJ,
-     &   ' or NK=',NK, 'exceeds bounds'
-      stop
+         write (iunit_16,*) 'TERPSICHORE INPUT: grid exceeds bounds',
+     &      ' NRHO=',nrho,' NJ=',NJ,' NK=',NK
+         if (lscreen_trp) then
+           write (6,*) 'TERPSICHORE INPUT: grid exceeds bounds',
+     &       ' NRHO=',nrho,' NJ=',NJ,' NK=',NK
+         end if
+         error stop 'TERPSICHORE grid dimensions exceed bounds'
       end if
 C       call fdate(zdat(1))
 CNEC-SX4      call fdate(zdat1)
@@ -468,16 +570,19 @@ C     IF (LFRZ(M,N) = 1, LMNB   = LMNB  +1, M/N(LMNB) = M/N
 C
       write (iunit_16,1002)
       IF (lscreen_trp) write (6,1002)
-      allocate (lfrz(0:MMAXDF/2,-NMAXDF:NMAXDF))
+      allocate (lfrz(0:LFRZ_STAB_MMAX,-NMAXDF:NMAXDF),stat=ierr_lfrz)
+      if (ierr_lfrz .ne. 0) call tpr_allocation_failure(
+     &     'EQINVM LFRZ',ierr_lfrz)
 C
       do N = NMIN,NMAX
 C
  1003   format (5x,37i2,i3)
 C
-        read (iunit_in,1003) (LFRZ(M,N), M = 0,36)
+        read (iunit_in,1003) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX)
  1004   format (6x,37i2,i3)
-        write (iunit_16,1004) (LFRZ(M,N), M = 0,36), N
-        IF (lscreen_trp) write (6,1004) (LFRZ(M,N), M = 0,36), N
+        write (iunit_16,1004) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
+        IF (lscreen_trp) write (6,1004)
+     &       (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
       end do
  1006 format (//,4i12,//,4i12,//,4i12,//,4i12,//,4i12)
 C
@@ -515,11 +620,27 @@ C
       read (iunit_in,1007) awall, ewall, dwall, gwall,drwal,dzwal,npwall
  1015 format (//,1p5e12.4)
       read (iunit_in,1015) rplmin, xplo, djp, wct, curfac
+      if (qonax .eq. 0.) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: QONAX must be nonzero; ',
+     &       'QONAX=',qonax
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: QONAX nonzero; QONAX=',qonax
+        end if
+        error stop 'TERPSICHORE invalid QONAX'
+      end if
       AIOTAX = 1.0 / QONAX
-      if (ivac.ne.0.and.pvac.le.1.0 .or. qvac.le.1.0) stop
+      if (ivac.ne.0 .and. (pvac.le.1.0 .or. qvac.le.1.0)) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: vacuum exponents > 1; ',
+     &       'IVAC=',ivac,' PVAC=',pvac,' QVAC=',qvac
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: vacuum exponents > 1; ',
+     &       'IVAC=',ivac,' PVAC=',pvac,' QVAC=',qvac
+        end if
+        error stop 'TERPSICHORE invalid vacuum exponents'
+      end if
  1016 format (
      &/
-     &'   QN   QONAX  AIOTAX  PARFAC SVMAX - 1    PVAC      QVAC',
+     &'   QN   QONAX  1/QONAX PARFAC SVMAX - 1    PVAC      QVAC',
      &'      NOWALL'
      &,/1x,1f4.1,3f8.4,1p3e10.3,i8/)
 C
@@ -549,6 +670,32 @@ C.. COMPUTE NUMBER OF BOOZER MODES FROM INPUT TABLE
            if (LFRZ(M,N) .ne. 0)            LMNB = LMNB + 1
          end do
        end do
+C     The axis mode must be present before ML(N) is built without it.
+      if (LMNB .le. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: no active Boozer modes',
+     &       ' LMNB=',LMNB
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: no active Boozer modes',
+     &       ' LMNB=',LMNB
+        end if
+        error stop 'TERPSICHORE Boozer mode table is empty'
+      end if
+      if (LFRZ(0,0) .eq. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: required (M,N)=(0,0) ',
+     &       'Boozer mode is absent'
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: required (M,N)=(0,0)',
+     &       ' Boozer mode is absent'
+        end if
+        error stop 'TERPSICHORE Boozer table lacks the axis mode'
+      end if
+      if (LMNB .lt. LMNV+1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: LMNB=',LMNB,
+     &       ' must be at least LMNV+1=',LMNV+1
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: LMNB=',LMNB,
+     &       ' must be at least LMNV+1=',LMNV+1
+        error stop 'TERPSICHORE Boozer table is too small'
+      end if
 C... FORMERLY Variables in Common Block /TRIGGS/ ...
       allocate (MX(LMNV),NX(LMNV),ML(LMNB-1),NL(LMNB-1),
      &     MB(LMNB),NB(LMNB),
@@ -883,7 +1030,22 @@ C     AUXILIARY TABLE OF MODES FOR LAMBDA CALCULATION
         do lr = 1,lmnl
           mxdif = ml(lc) - ml(lr)
           nxdif = (nl(lc)-nl(lr)) / nper
+          if (mxdif .lt. -mmaxdf .or. mxdif .gt. mmaxdf .or.
+     &        nxdif .lt. -nmaxdf .or. nxdif .gt. nmaxdf) then
+            write (iunit_16,*) 'TERPSICHORE ERROR: lambda difference ',
+     &          mxdif,nxdif,' exceeds LFX bounds'
+            if (lscreen_trp) then
+              write (6,*) 'TERPSICHORE ERROR: lambda difference ',
+     &            mxdif,nxdif,' exceeds LFX bounds'
+            end if
+            error stop 'TERPSICHORE lambda difference out of bounds'
+          end if
           if (lfx(mxdif,nxdif) .le. 0) then
+            if (lss .ge. lssl) then
+              write (iunit_16,1028) lssl,lss+1
+              if (lscreen_trp) write (6,1028) lssl,lss+1
+              error stop 'TERPSICHORE lambda mode table is undersized'
+            end if
             lfx(mxdif,nxdif) = 1
             lss = lss + 1
             msx(lss) = mxdif
@@ -896,7 +1058,22 @@ C     AUXILIARY TABLE OF MODES FOR LAMBDA CALCULATION
         do lr = 1,lmnl
           mxdif = ml(lc) + ml(lr)
           nxdif = (nl(lc)+nl(lr)) / nper
+          if (mxdif .lt. -mmaxdf .or. mxdif .gt. mmaxdf .or.
+     &        nxdif .lt. -nmaxdf .or. nxdif .gt. nmaxdf) then
+            write (iunit_16,*) 'TERPSICHORE ERROR: lambda sum ',
+     &          mxdif,nxdif,' exceeds LFX bounds'
+            if (lscreen_trp) then
+              write (6,*) 'TERPSICHORE ERROR: lambda sum ',mxdif,nxdif,
+     &            ' exceeds LFX bounds'
+            end if
+            error stop 'TERPSICHORE lambda sum out of bounds'
+          end if
           if (lfx(mxdif,nxdif) .le. 0) then
+            if (lss .ge. lssl) then
+              write (iunit_16,1028) lssl,lss+1
+              if (lscreen_trp) write (6,1028) lssl,lss+1
+              error stop 'TERPSICHORE lambda mode table is undersized'
+            end if
             lfx(mxdif,nxdif) = 1
             lss = lss + 1
             msx(lss) = mxdif
@@ -910,18 +1087,15 @@ C     AUXILIARY TABLE OF MODES FOR LAMBDA CALCULATION
 C
       IF (lscreen_trp)  write (6,1027) lss
       write (iunit_16,1027) lss
-      if (lss > lssl) then
-       IF (lscreen_trp)  write (6,1028)lssl,lss
-      stop
-      end if
  1028 format(' PARAMETER LSSL = ',i6,' IS TOO SMALL; MODIFY IT TO: ',i6)
  1029 format(' PARAMETER NI = ',i6,' MUST BE EQUAL TO: ',i6)
  1030 format(' PARAMETER MLMNB = ',i6,' MUST BE EQUAL TO: ',i6)
  1031 format(' PARAMETER MLMNV = ',i6,' IS TOO SMALL; MODIFY IT TO: ',i6
      &)
       if (NI /= NSI) then
-         IF (lscreen_trp)       write (6,1029)ni,nsi
-      stop
+         write (iunit_16,1029)ni,nsi
+         IF (lscreen_trp) write (6,1029)ni,nsi
+         error stop 'TERPSICHORE NI does not match equilibrium'
       end if
 !      if (lmnb /= mlmnb) then
 !         IF (lscreen_trp)       write (6,1030)mlmnb,lmnb
@@ -944,8 +1118,6 @@ C--THE CONDUCTING WALL MODES AND FOURIER AMPLITUDES FOR LHD MODEL.
       rinpvi = 0.
       if (ivac.eq.0 .or. nowall.le.0) return
 C
-      phsign = phip1(nsin) / abs(phip1(nsin))
-!      npwall = npwall * phsign !Changes sign of toroidal mode numbers for LHD
       do i = 1,13
         frwall(i) = 0.
         fzwall(i) = 0.
@@ -1238,7 +1410,9 @@ C     COMPUTE R/Z/PHI ON THE HALF INTEGER GRID.
 C
 C      do 20 l = 1,lmnb
       call extint(ni,njk,lmnb,mm,nmin,nmax,nper,lmetpr,
-     &  rplmin,mb,nb,lfrz,tsin,tcos,ri,zi,phvi,fr,fz,fphv,fri,fzi,fphvi)
+     &  rplmin,mb,nb,lfrz(0:LFRZ_EQ_MMAX,nmin:nmax),tsin,tcos,ri,zi,
+     &  phvi,fr,fz,
+     &  fphv,fri,fzi,fphvi)
 C 20   continue
 
 C
@@ -1285,6 +1459,7 @@ C
      &                  zpvi,rtpvi,vtpvi,ztpvi,rppvi,vppvi,zppvi,rspvi,
      &                  vspvi,zspvi,rstpvi,vstpvi,zstpvi,rsppvi,vsppvi,
      &                  zsppvi,rwall,zwall,rtwall,ztwall,rpwall,zpwall)
+        if (lrun_error) return
 !!      deallocate (fr, fz)
 C
 C     PRESCRIBED CONDUCTING WALL
@@ -1293,6 +1468,7 @@ C
 C      do 35 l = 1,13
           call CONWAL(njk,pol,tor,mwall,nwall,frwall,fzwall,rwall,zwall,
      &                rtwall,ztwall,rpwall,zpwall)
+          if (lrun_error) return
           deallocate (mwall, nwall, frwall, fzwall)
        end if
 C
@@ -1310,6 +1486,7 @@ C      do 40 i=1,ivac
      &              vppvi,zppvi,rspvi,vspvi,zspvi,rstpvi,vstpvi,zstpvi,
      &              rsppvi,vsppvi,zsppvi,rwall,zwall,rtwall,ztwall,
      &              rpwall,zpwall,rvac)
+        if (lrun_error) return
         deallocate (rpvi,vpvi,zpvi,rtpvi,vtpvi,ztpvi,rppvi,vppvi,zppvi
      &             ,rspvi,vspvi,zspvi,rstpvi,vstpvi,zstpvi,rsppvi,vsppvi
      &       ,zsppvi,rwall,zwall,rtwall,ztwall,rpwall,zpwall,rvac)
@@ -1319,7 +1496,9 @@ C
       call BOPHYS(ni,njk,lmnb,lmnb0,mm,nmin,nmax,lcurrf,
      &            lvmtpr,lpress,rplmin,djp,dtdp,s,ftp,fpp,ftpp,fppp,ci,
      &            cj,cip,cjp,pp,wmag,vp,cipi,cjpi,pvpi,pth,ppi,equi,civ,
-     &            cjv,vvp,mb,nb,tsin,tcos,lfrz,gttl,gtpl,gppl,gssu,gstl,
+     &            cjv,vvp,mb,nb,tsin,tcos,
+     &            lfrz(0:LFRZ_EQ_MMAX,nmin:nmax),gttl,gtpl,gppl,gssu,
+     &            gstl,
      &            gspl,bjac,bjacs,vjac,sigbs,bp,bt,bsq,fri,fbjac,fgparp,
      &            fsigbs,fphv,fbsq,glm,bgradg,gparp,parpav,parpvi,
      &            sigmab,taub,gperp,ftaub,fgperp,pphotj,fparjp,fpark,
@@ -1360,7 +1539,7 @@ C.. Local Scalars ..
       integer JK,LC,lr,LS,mxdif,nxdif,nxdifr
 C
 C.. Intrinsic Functions ..
-      intrinsic ATAN, SIN, cos, mod
+      intrinsic ATAN, SIN, cos, mod, HUGE
 !      include 'common_compam.inc'
 !      include 'tprcom.inc'
 C
@@ -1383,6 +1562,36 @@ C     PI = 3.1415926535898  D0
  998  format (/,71x,i6)
 C
       read (iunit_in,998) nsta
+      if (nsta .le. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NSTA=',nsta,
+     &       ' must be positive'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NSTA=',nsta,
+     &       ' must be positive'
+        error stop 'TERPSICHORE invalid NSTA'
+      end if
+      if (mms .lt. 0 .or. mms .gt. LFRZ_STAB_MMAX) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: MMS=',mms,
+     &       ' must be in [0,',LFRZ_STAB_MMAX,']'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: MMS=',mms,
+     &       ' must be in [0,',LFRZ_STAB_MMAX,']'
+        error stop 'TERPSICHORE invalid stability mode bound'
+      end if
+      if (nsmin .gt. nsmax) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NSMIN=',nsmin,
+     &       ' exceeds NSMAX=',nsmax
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NSMIN=',nsmin,
+     &       ' exceeds NSMAX=',nsmax
+        error stop 'TERPSICHORE invalid stability mode range'
+      end if
+      if (nsmin .lt. -nmaxdf .or. nsmax .gt. nmaxdf) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: stability N range',
+     &       nsmin,nsmax,' exceeds +/-NMAXDF=',nmaxdf
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: stability N range',
+     &       nsmin,nsmax,' exceeds +/-NMAXDF=',nmaxdf
+        end if
+        error stop 'TERPSICHORE stability N range exceeds table bounds'
+      end if
  999  format (///)
       read (iunit_in,999)
  1001 format (
@@ -1405,10 +1614,11 @@ C
 C
  1003   format (5x,56i2)
 C
-        read (iunit_in,1003) (LFRZ(M,N), M = 0,55)
+        read (iunit_in,1003) (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX)
  1004   format (6x,56i2,i3)
-        write (iunit_16,1004) (LFRZ(M,N), M = 0,55), N
-        IF (lscreen_trp) write (6,1004) (LFRZ(M,N), M = 0,55), N
+        write (iunit_16,1004) (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX), N
+        IF (lscreen_trp) write (6,1004)
+     &       (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX), N
       end do
  1005 format (//,2i7,1p2e12.3,2i7)
 C
@@ -1419,6 +1629,37 @@ C
       IF (lscreen_trp) write (6,1006) NEV, NITMAX, AL0, EPSPAM, IGREEN,
      & MPINIT
       write (iunit_16,1006) NEV, NITMAX, AL0, EPSPAM, IGREEN, MPINIT
+      if (NEV .lt. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NEV=',NEV,
+     &       ' must be at least 1'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NEV=',NEV,
+     &       ' must be at least 1'
+        error stop 'TERPSICHORE invalid NEV'
+      end if
+      if (NITMAX .lt. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NITMAX=',NITMAX,
+     &       ' must be at least 1'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NITMAX=',
+     &       NITMAX,' must be at least 1'
+        error stop 'TERPSICHORE invalid NITMAX'
+      end if
+      if (.not. (EPSPAM .gt. 0.0 .and.
+     &           EPSPAM .le. HUGE(EPSPAM))) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: EPSPAM=',EPSPAM,
+     &       ' must be finite and positive'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: EPSPAM=',
+     &       EPSPAM,' must be finite and positive'
+        error stop 'TERPSICHORE invalid EPSPAM'
+      end if
+      if (IGREEN .ne. 0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: IGREEN=',IGREEN,
+     &       ' unsupported; only IGREEN=0 is implemented'
+        if (lscreen_trp) then
+          write (6,*) 'TERPSICHORE INPUT: IGREEN=',IGREEN,
+     &       ' unsupported; only IGREEN=0 is implemented'
+        end if
+        error stop 'TERPSICHORE Green vacuum operator is unavailable'
+      end if
 !
       if (MODELK ==3) then
       IF (lscreen_trp) write (6,1007) MODELK
@@ -1431,7 +1672,7 @@ C
       else
       IF (lscreen_trp) write (6,1015) MODELK
       write (iunit_16,1015) MODELK
-      stop
+      error stop 'TERPSICHORE invalid MODELK'
       end if
  1007 format(/,4x,'FULLY INTERACTING FLUID KRUSKAL-OBERMAN MODEL
      & WITH PHYSICAL KINETIC ENERGY: modelk = ',i2)
@@ -1448,7 +1689,8 @@ C
  991    format (
      &  'INSTABILITY STRUCTURE PERIODICITY VIOLATED: CHANGE nsta')
         IF (lscreen_trp) write (6,991)
-        stop
+        write (iunit_16,991)
+        error stop 'TERPSICHORE NSTA violates field periodicity'
       end if
       do N = NSMIN,NSMAX
         do M = 0,MMS
@@ -1501,16 +1743,27 @@ C
           nxdif = ns(lc) - ns(lr)
           if (mod(nxdif,nper) .eq. 0) then
             nxdifr = nxdif / nper
+            if (mxdif .lt. -mmaxdf .or. mxdif .gt. mmaxdf .or.
+     &          nxdifr .lt. -nmaxdf .or. nxdifr .gt. nmaxdf) then
+              write (iunit_16,*) 'TERPSICHORE ERROR: stability diff ',
+     &            mxdif,nxdifr,' exceeds LFX bounds'
+              if (lscreen_trp) then
+                write (6,*) 'TERPSICHORE ERROR: stability diff ',
+     &              mxdif,nxdifr,' exceeds LFX bounds'
+              end if
+              error stop 'TERPSICHORE stability diff out of bounds'
+            end if
             if (lfx(mxdif,nxdifr) .le. 0) then
+              if (lss .ge. lssd) then
+                write (iunit_16,1028) lssd,lss+1
+                if (lscreen_trp) write (6,1028) lssd,lss+1
+                error stop 'TERPSICHORE stability table undersized'
+              end if
               lfx(mxdif,nxdifr) = 1
               lss = lss + 1
               msx(lss) = mxdif
               nsx(lss) = nxdif
               lsx(mxdif,nxdifr,0) = lss
-!              if (mxdif.lt.-55 .or. mxdif.gt.263 .or. nxdifr.lt.-42 .or.
-!     &            nxdifr.gt.42) goto 1000
-               if (mxdif.lt.-mmaxdf .or. mxdif.gt.mmaxdf .or.
-     &            nxdifr.lt.-nmaxdf .or. nxdifr.gt.nmaxdf) goto 1000
             end if
           end if
         end do
@@ -1521,16 +1774,27 @@ C
           nxdif = ns(lc) + ns(lr)
           if (mod(nxdif,nper) .eq. 0) then
             nxdifr = nxdif / nper
+            if (mxdif .lt. -mmaxdf .or. mxdif .gt. mmaxdf .or.
+     &          nxdifr .lt. -nmaxdf .or. nxdifr .gt. nmaxdf) then
+              write (iunit_16,*) 'TERPSICHORE ERROR: stability sum ',
+     &            mxdif,nxdifr,' exceeds LFX bounds'
+              if (lscreen_trp) then
+                write (6,*) 'TERPSICHORE ERROR: stability sum ',
+     &              mxdif,nxdifr,' exceeds LFX bounds'
+              end if
+              error stop 'TERPSICHORE stability sum out of bounds'
+            end if
             if (lfx(mxdif,nxdifr) .le. 0) then
+              if (lss .ge. lssd) then
+                write (iunit_16,1028) lssd,lss+1
+                if (lscreen_trp) write (6,1028) lssd,lss+1
+                error stop 'TERPSICHORE stability table undersized'
+              end if
               lfx(mxdif,nxdifr) = 1
               lss = lss + 1
               msx(lss) = mxdif
               nsx(lss) = nxdif
               lsx(mxdif,nxdifr,0) = lss
-!              if (mxdif.lt.-55 .or. mxdif.gt.263 .or. nxdifr.lt.-42 .or.
-!     &            nxdifr.gt.42) goto 1000
-               if (mxdif.lt.-mmaxdf .or. mxdif.gt.mmaxdf .or.
-     &            nxdifr.lt.-nmaxdf .or. nxdifr.gt.nmaxdf) goto 1000
             end if
           end if
         end do
@@ -1551,10 +1815,6 @@ C
 C
       IF (lscreen_trp) write (6,1012) lmns, lss
       write (iunit_16,1012) lmns, lss
-      if (lss > lssd) then
-         IF (lscreen_trp)       write (6,1028)lssd,lss
-      stop
-      end if
  1028 format(' PARAMETER LSSD = ',i6,' IS TOO SMALL; MODIFY IT TO: ',i6)
  1029 format(' PARAMETER MLMNS = ',i6,' MUST BE EQUAL TO: ',i6)
 !      if (lmns /= mlmns) then
@@ -1562,9 +1822,6 @@ C
 !      stop
 !      end if
       return
- 1013 format ('mxdif=',i6,'  or nxdifr=',i6,'  out of range')
- 1000 IF (lscreen_trp) write (6,1013) mxdif, nxdifr
-      stop
 C--sh-000831      RETURN
 C
       end subroutine stabin
@@ -1866,7 +2123,8 @@ C
      &        gssl,gstl,gttl,fbjac,ftpp,fppp,cip,cjp,WP,WK,modelk)
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, iunit_22, iunit_23, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_STAB_MMAX, iunit_16, iunit_22,
+     &                     iunit_23, lscreen_trp
       implicit none
 C
 C----------------------------------------------------------------------C
@@ -1881,7 +2139,7 @@ C.. Formal Arguments
       integer, dimension(lmns) :: ms,ns
 !      integer, dimension(0:36,-36:36) :: lfrz
 !      integer, dimension(0:55,-42:42) :: lfrz
-      integer, dimension(0:55,-nmaxdf:nmaxdf) :: lfrz
+      integer, dimension(0:LFRZ_STAB_MMAX,-nmaxdf:nmaxdf) :: lfrz
 !     integer, dimension(0:mmaxdf/2,-nmaxdf:nmaxdf) :: lfrz
       real :: omega2,xplo,parity,WP,WK,curfac
       real, dimension(0:nvi) :: s
@@ -1947,7 +2205,7 @@ C
 C
 C     Reinitialise Stability Table of Modes.
 !      do m = 0,36
-      do m = 0,55
+      do m = 0,LFRZ_STAB_MMAX
         do n = nsmin,nsmax
           lfrz(m,n) = 0
         end do
@@ -2012,7 +2270,8 @@ C
 ! 1037   format (5x,37i2,i3)
  1037   format (5x,56i2,i3)
 !       write (6,1037) (lfrz(m,n), m = 0,36), n
-        IF (lscreen_trp) write (6,1037) (lfrz(m,n), m = 0,55), n
+        IF (lscreen_trp) write (6,1037)
+     &       (lfrz(m,n), m = 0,LFRZ_STAB_MMAX), n
       end do
 C
       write (iunit_23) ni, nj, nk, nsta, nper, lmns
