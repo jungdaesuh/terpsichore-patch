@@ -26,6 +26,11 @@
 # because every ALLOCATE carries a STAT= specifier).  Before TPRALLOC
 # armed the sentinel, a rejected case handed the host the previous
 # case's eigenpair.
+#
+# Cases 4 and 5 cover a third: the deck's dimension record used to be
+# mandatory, so a STELLOPT-shaped deck -- which has no such record --
+# made EQINVM read the record out of the comment banner and overwrite
+# the dimensions the host had assigned.
 
 set -euo pipefail
 
@@ -104,13 +109,74 @@ assert_fixture_line() {
 # Same fixture anchor and same width-preserving rewrite the failure-path
 # suite uses for its qonax_zero case.  Line 7 carries the dimension
 # record the driver mirrors.
+assert_fixture_line 6 'NJ    NK  IVAC  LSSL  LSSD MMAXDF NMAXDF'
 assert_fixture_line 7 '91    73    16  4920  1065    230     38'
+assert_fixture_line 8 'C'
 assert_fixture_line 47 '0.6500e-00'
 
 cp "$source_deck" "$run_dir/accepted.data"
 sed -e '47s/0.6500e-00/0.0000e+00/' "$source_deck" >"$run_dir/rejected.data"
 if cmp -s "$run_dir/accepted.data" "$run_dir/rejected.data"; then
   printf 'the QONAX mutation did not change the fixture\n' >&2
+  exit 1
+fi
+
+# The STELLOPT-shaped deck: same physics, no dimension record.  Deck
+# lines 6-8 are that record's comment header, the record itself and the
+# comment line that closes the group; deleting all three leaves exactly
+# the header layout of the deck STELLOPT ships,
+# BENCHMARKS/STELLOPT_TEST/TERPSICHORE/terpsichore_input_00 on develop:
+#   1 title, 2-3 comment, 4 MM/NMIN/NMAX/MMS/NSMIN/NSMAX/NPROCS/INSOL,
+#   5-9 comment banner, 10 first Boozer row,
+# with lines 6 and 7 of the banner carrying upstream's text verbatim.
+# That layout, not the physics, is what cases 4 and 5 exercise.
+stellopt_deck="$run_dir/stellopt_shaped.data"
+sed -e '6,8d' "$source_deck" >"$stellopt_deck"
+
+header_shape() {
+  awk 'NR<=10 {
+         line = $0
+         sub(/^[[:space:]]+/, "", line)
+         if (line == "") {
+           kind = "COMMENT"
+         } else {
+           marker = substr(line, 1, 1)
+           if (marker == "C" || marker == "c" || marker == "!" ||
+               marker == "*" || marker == "#") {
+             kind = "COMMENT"
+           } else {
+             kind = "DATA"
+           }
+         }
+         printf "%s%s", (NR == 1 ? "" : " "), kind
+       }
+       END { printf "\n" }' "$1"
+}
+
+upstream_shape='DATA COMMENT COMMENT DATA COMMENT COMMENT COMMENT COMMENT COMMENT DATA'
+actual_shape=$(header_shape "$stellopt_deck")
+if [[ "$actual_shape" != "$upstream_shape" ]]; then
+  printf 'derived deck header is %q, terpsichore_input_00 is %q\n' \
+    "$actual_shape" "$upstream_shape" >&2
+  exit 1
+fi
+
+assert_derived_line() {
+  local line_number=$1
+  local expected=$2
+  local actual
+  actual=$(sed -n "${line_number}p" "$stellopt_deck")
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'derived deck line %s is %q, upstream has %q\n' \
+      "$line_number" "$actual" "$expected" >&2
+    exit 1
+  fi
+}
+
+assert_derived_line 6 'C     TABLE OF FOURIER COEFFIENTS FOR BOOZER COORDINATES'
+assert_derived_line 7 'C     EQUILIBRIUM SETTINGS ARE COMPUTED FROM FIT/VMEC'
+if grep -Fq 'MMAXDF' "$stellopt_deck"; then
+  printf 'the derived deck still carries the dimension record\n' >&2
   exit 1
 fi
 cp "$source_equilibrium" "$run_dir/fort.18"
@@ -141,21 +207,24 @@ require_marker() {
 require_marker 'EMBEDDING CASE COMPLETED, CASE           1'
 require_marker 'EMBEDDING CASE 2 REJECTED AS EXPECTED'
 require_marker 'EMBEDDING CASE COMPLETED, CASE           3'
+require_marker 'EMBEDDING CASE COMPLETED, CASE           4'
+require_marker 'EMBEDDING CASE 5 REJECTED AS EXPECTED'
 require_marker 'EMBEDDING RETRY CONTRACT PASSED'
 
-# The rejection has to be the validated one, not an incidental failure.
+# Each rejection has to be the validated one, not an incidental failure.
 require_marker 'TERPSICHORE INPUT ERROR: invalid QONAX'
+require_marker 'TERPSICHORE INPUT ERROR: missing dimension record'
 
 # Every result assertion the driver makes must have actually run: four
-# reference checks per completed case, four sentinel checks for the
-# rejected one.
+# reference checks per completed case (1, 3 and 4), four sentinel checks
+# per rejected one (2 and 5).
 count_lines() {
   grep -Fc "$1" "$run_dir/stdout" || true
 }
 result_ok=$(count_lines 'EMBEDDING RESULT OK')
 sentinel_ok=$(count_lines 'EMBEDDING SENTINEL OK')
-if [[ "$result_ok" != 8 || "$sentinel_ok" != 4 ]]; then
-  printf 'expected 8 result and 4 sentinel assertions, got %s and %s\n' \
+if [[ "$result_ok" != 12 || "$sentinel_ok" != 8 ]]; then
+  printf 'expected 12 result and 8 sentinel assertions, got %s and %s\n' \
     "$result_ok" "$sentinel_ok" >&2
   exit 1
 fi
@@ -181,7 +250,7 @@ done
 
 # Both completed cases must have written their unit-16 receipt through
 # iunit_16, and the rejected case must have published none.
-for case_number in 1 3; do
+for case_number in 1 3 4; do
   if ! grep -Fq "$expected_receipt" "$run_dir/embed_16.case$case_number"
   then
     printf 'case %s unit-16 stream lacked %q\n' \
@@ -189,10 +258,14 @@ for case_number in 1 3; do
     exit 1
   fi
 done
-if grep -Fq 'EIGENVALUE FROM WP / WK' "$run_dir/embed_16.case2"; then
-  printf 'the rejected case published an eigenvalue on unit 16\n' >&2
-  exit 1
-fi
+for case_number in 2 5; do
+  if grep -Fq 'EIGENVALUE FROM WP / WK' \
+      "$run_dir/embed_16.case$case_number"; then
+    printf 'rejected case %s published an eigenvalue on unit 16\n' \
+      "$case_number" >&2
+    exit 1
+  fi
+done
 
 # STATUS='REPLACE' contract: the hard-wired unit-89 scratch files are
 # rewritten by every case rather than aborting the second one.

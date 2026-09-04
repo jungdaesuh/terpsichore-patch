@@ -11,3 +11,4 @@ tests/QAS3_fx_cur_bench_n1/titi_out
 tests/QAS3_fx_cur_bench_n1/titi_out_reference
 srcs/*.x
 __pycache__/
+.handoffs/

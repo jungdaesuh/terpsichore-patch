@@ -735,8 +735,11 @@ C.. Local Scalars ..
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
      &        ierr_lfrz,ierr_fmap,ierr_prof,ierr_mode,ierr_rprof,
-     &        ierr_four,ierr_wallm,ierr_wallf
+     &        ierr_four,ierr_wallm,ierr_wallf,iosdeck
       character zdat1*24,zdat3*24
+C     One deck line, read as text so the optional dimension record can be
+C     told from the comment banner before it is decoded.
+      character deckln*132
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
@@ -749,7 +752,7 @@ C.. External Calls ..
       external fdate
 C
 C.. Intrinsic Functions ..
-      intrinsic ATAN, COS, NINT, REAL, abs, sqrt, SUM
+      intrinsic ATAN, COS, NINT, REAL, abs, sqrt, SUM, trim
 !      include 'tprcom.inc'
 C
 C ... Executable Statements ...
@@ -822,13 +825,11 @@ C     initialise parameters
 !      NI = 24
 C     PI   = 3.1415926535898  D0
       NI = 24
-      IVAC= 6
-      NJ = IP_999
-      NK = IP_999
-      LSSL= 776
-      LSSD=1223
-      MMAXDF= 80
-      NMAXDF= 26
+C     NJ, NK, IVAC, LSSL, LSSD, MMAXDF and NMAXDF are deliberately not
+C     defaulted here.  They come from the deck's dimension record below
+C     or, when the deck omits it, from the host that assigned them into
+C     tpr_param before calling EQINVM; a default here would silently
+C     overwrite the host's values with numbers that fit no equilibrium.
       PI = 4.0 * ATAN(1.0)
       TPI = 2 * PI
       alpha = 0.
@@ -846,7 +847,72 @@ C      READ (5,1000) zdat(3)
 ! 1008 format (5x,8i6,/////)
       read (iunit_in,1008) mm, nmin, nmax, mms, nsmin,nsmax,nprocs,insol
  1008 format (5x,8i6,//)
-      read (iunit_in,1017)NJ, NK, IVAC, LSSL, LSSD, MMAXDF, NMAXDF
+C     The dimension record is optional, and its presence is decided by
+C     looking at the next line rather than by a flag the host would have
+C     to set, because the one host that omits the record does not set any
+C     flag: STELLOPT assigns NJ, NK, IVAC, LSSL, LSSD, MMAXDF and NMAXDF
+C     into tpr_param itself (stellopt_kink.f90:71-80,154-164) and its
+C     deck (BENCHMARKS/STELLOPT_TEST/TERPSICHORE/terpsichore_input_00)
+C     goes straight from the MM/NMIN/NMAX record to the Boozer table.  A
+C     data line here is the record; a comment or blank line means the
+C     record is absent and the host's values stand.  BACKSPACE is the
+C     pushback: the deck is a file on every supported path, redirected
+C     onto unit 5 standalone or OPENed by the host on iunit_in.
+ 1023 format (a)
+      read (iunit_in,1023,iostat=iosdeck) deckln
+      if (iosdeck .ne. 0) then
+        call tpr_input_error('deck ended before the Boozer mode table')
+        return
+      end if
+      if (.not. tpr_deck_comment(deckln)) then
+        backspace (iunit_in)
+C       Present: it must parse.  Falling back to the host's values on a
+C       malformed record would run the case with dimensions the deck
+C       does not describe.
+        read (iunit_in,1017,iostat=iosdeck)
+     &       NJ, NK, IVAC, LSSL, LSSD, MMAXDF, NMAXDF
+        if (iosdeck .ne. 0) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: malformed ',
+     &         'NJ/NK/IVAC/LSSL/LSSD/MMAXDF/NMAXDF record: ',
+     &         trim(deckln)
+          if (lscreen_trp) write (6,*)
+     &         'TERPSICHORE INPUT ERROR: malformed ',
+     &         'NJ/NK/IVAC/LSSL/LSSD/MMAXDF/NMAXDF record: ',
+     &         trim(deckln)
+          call tpr_input_error('unreadable dimension record')
+          return
+        end if
+      else
+C       Absent: the host's values are the only source, so they have to be
+C       there.  IVAC is not tested because IVAC=0 is a legal deck (the
+C       fixed-boundary path) and is indistinguishable from unset.
+        if (nj .eq. 0 .or. nk .eq. 0 .or. lssl .eq. 0 .or.
+     &      lssd .eq. 0 .or. mmaxdf .eq. 0 .or. nmaxdf .eq. 0) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: deck carries no',
+     &         ' NJ/NK/IVAC/LSSL/LSSD/MMAXDF/NMAXDF record and',
+     &         ' the host left NJ=',nj,' NK=',nk,' LSSL=',lssl,
+     &         ' LSSD=',lssd,' MMAXDF=',mmaxdf,' NMAXDF=',nmaxdf
+          if (lscreen_trp) write (6,*)
+     &         'TERPSICHORE INPUT ERROR: deck carries no',
+     &         ' NJ/NK/IVAC/LSSL/LSSD/MMAXDF/NMAXDF record and',
+     &         ' the host left NJ=',nj,' NK=',nk,' LSSL=',lssl,
+     &         ' LSSD=',lssd,' MMAXDF=',mmaxdf,' NMAXDF=',nmaxdf
+          call tpr_input_error('missing dimension record')
+          return
+        end if
+C       Skip the comment banner that separates the header from the mode
+C       table, leaving the file on its first data line -- the position
+C       the record's own trailing slashes reach when it is present.
+        do while (tpr_deck_comment(deckln))
+          read (iunit_in,1023,iostat=iosdeck) deckln
+          if (iosdeck .ne. 0) then
+            call tpr_input_error(
+     &           'deck ended before the Boozer mode table')
+            return
+          end if
+        end do
+        backspace (iunit_in)
+      end if
  1017 format (5x,5i6,2i7,/////)
 C     Validate index ranges before allocating or indexing a mode table.
       if (nj .lt. 1 .or. nj .gt. IP_999 .or.
@@ -1472,6 +1538,19 @@ C     WRITE (16,60) J, FTP(J), FPP(J), VPMOM(J)
           end do
         end if
       end if
+C
+C     THE RADIAL FILLS ABOVE RUN J = 1 ... NI AND SO STOP AT FPP(NI) AND
+C     FTP(NI).  THE REMAINING SLOT NI+1 OF BOTH ARRAYS IS THE VACUUM
+C     EXTENSION OF THE POLOIDAL AND TOROIDAL FLUX DERIVATIVES, AND THE
+C     ONLY STATEMENTS THAT EVER ASSIGN IT ARE IN VACMET, WHICH MTASKB
+C     CALLS ONLY WHEN IVAC .NE. 0.  AT IVAC = 0 THERE IS NO VACUUM
+C     REGION AT ALL: THE ONLY NUMERICAL CONSUMER OF THE SLOT IS LHSMAT'S
+C     "i .gt. ni" BRANCH, WHICH THE LOOP TO NI+IVAC NEVER ENTERS, YET
+C     PARVEC SERIALISES FPP AND FTP WHOLE TO UNIT 23.  DEFINE THE SLOT
+C     AS THE ZERO IT PHYSICALLY IS RATHER THAN LEAVE ALLOCATOR RESIDUE
+C     IN THE RECORD; VACMET OVERWRITES IT WHENEVER IVAC .NE. 0.
+      FPP(NI+1) = 0.
+      FTP(NI+1) = 0.
  1022 format (
      &/1x,' EPS',1pe10.3,'  EL',1pe10.3,' NPER',i5,' GAM',1pe10.3,
      &'  ALPHA',1pe10.2,//1x,'LMNV',i3,' LMNL',i3,' LMNB',i3,//)
@@ -1958,6 +2037,24 @@ C
      &                  zsppvi,rwall,zwall,rtwall,ztwall,rpwall,zpwall)
         if (lrun_error) return
 !!      deallocate (fr, fz)
+C
+C     NOWALL = 0 PRESCRIBES NO WALL AT ALL: THE WALL POSITION IS
+C     EXTRAPOLATED FROM THE PLASMA-VACUUM INTERFACE INSTEAD.  PLAVAC
+C     FILLS THE SIX WALL ARRAYS ONLY ON ITS NOWALL = -1 AND NOWALL = -2
+C     BRANCHES AND CONWAL ONLY AT NOWALL = 1, YET VACMET READS ALL SIX
+C     UNCONDITIONALLY.  THEIR COEFFICIENTS SVAC3 AND SVAC6 BOTH CARRY
+C     THE FACTOR NWALT = ABS(NOWALL), SO AT NOWALL = 0 THE VALUES ARE
+C     MULTIPLIED BY ZERO AND CANNOT REACH THE ANSWER -- UNLESS THE
+C     ALLOCATOR RESIDUE HAPPENS TO BE AN INF OR A NAN, SINCE 0*INF IS
+C     NAN.  DEFINE THEM AS THE ZERO "NO WALL" THEY STAND FOR.
+        if (nowall .eq. 0) then
+          rwall  = 0.
+          rtwall = 0.
+          rpwall = 0.
+          zwall  = 0.
+          ztwall = 0.
+          zpwall = 0.
+        end if
 C
 C     PRESCRIBED CONDUCTING WALL
 C

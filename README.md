@@ -4,7 +4,10 @@
 
 ### Prerequisites
 
-`gfortran`, GNU `make`, and `python3` >= 3.10 (used by the QAS3 labelled oracle).
+`gfortran`, GNU `make`, and `python3` >= 3.10 (used by the QAS3 labelled
+oracle). `ar` (binutils) is needed for the `libterpsichore.a` target, and
+`bash` for every regression script except the QAS3 runner, which is POSIX
+`sh`.
 
 ### To compile, simply:
 
@@ -49,16 +52,18 @@ Field-specific tolerances:
 | Wall positions | `5e-5` | `5e-5` |
 | Selected PARVEC amplitudes | `5e-3` | `5e-8` |
 
-The solver records a fixed seed for its random start vector. This is
-reproducible with the same compiler/runtime, but Fortran does not standardize
+The solver records a fixed seed for its random start vector, and the oracle
+requires that receipt to read `104729`. This is reproducible with the same
+compiler/runtime, but Fortran does not standardize
 the random-number algorithm, so exact iteration-count comparisons remain
 inappropriate across toolchains. Build products, converter output, solver
 output, and comparison scratch files are removed when the test exits.
 
-The QAS3 runner also self-checks its own oracle with five mutations of the
+The QAS3 runner also self-checks its own oracle with seven mutations of the
 captured output: a timing mutation must still pass, while a nonconvergence
-mutation, an eigenvalue perturbation, removal of the residual receipt, and a
-negative residual must each fail.
+mutation, an eigenvalue perturbation, removal of both residual receipts, a
+negative backward error, a negative relative residual, and a relative residual
+above the printed publication gate must each fail.
 
 The focused numerical and failure-contract regressions are separate so they
 can be run directly while changing the relevant code:
@@ -70,29 +75,47 @@ tests/converters/run_converter_regressions.sh
 tests/runner_signals/run_runner_signal_regressions.sh
 tests/embedding/run_embedding_regressions.sh
 tests/determinism/run_determinism_regressions.sh
+tests/coverage/run_coverage_regressions.sh
 ```
 
 The numerical suite exercises singular factorization, the Mercier denominator
 clamps, and scale-safe generalized eigen-residuals. The failure-path suite
-builds once in a disposable workspace, then checks invalid input, bounds,
-vacuum propagation, iteration exhaustion, fixed-boundary operation, and
-multiple-eigenpair behavior. The converter suite builds both converter CLIs in
+builds once in a disposable workspace, then runs 19 deck mutations — 17 that
+must be rejected nonzero at a named diagnostic and 2 that must still complete —
+covering header and physics-parameter validation, mode-table capacity, vacuum
+failure propagation, iteration exhaustion, a missing wall harmonic, the
+`IGREEN` scoping, fixed-boundary operation, and rejection of `NEV /= 1` and
+`NITMAX = 1`. The converter suite builds both converter CLIs in
 a disposable workspace, checks exact `fort.18` equality against the bundled
-reference, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode
-counts, and a non-positive `NS` header dimension are each rejected without
-`fort.18`.
+reference for the bundled wout and for `NBSETS>0` and `NEXTCUR>0` variants of
+it, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode counts, and
+a non-positive `NS` header dimension are each rejected without `fort.18`.
 The signal-status suite terminates the two long-running regression entry points
 it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
 The embedding suite builds `libterpsichore.a`, links a STELLOPT-shaped driver
-against it, and runs three cases in one process to assert the contract below.
+against it, and runs five cases in one process to assert the contract below:
+the bundled deck, a deck the solver rejects, the bundled deck again, a
+record-less deck of the shape STELLOPT ships, and that same deck with the
+host's dimensions cleared.
 The determinism suite checks that the solver serializes nothing it did not
 compute. It runs the bundled deck twice in a disposable workspace under two
 different `MALLOC_PERTURB_` values — glibc fills freshly allocated bytes with
 the complement of that byte, so an allocated-but-never-assigned slot reads back
 differently on the two runs — and requires `fort.16`, `fort.22`, `fort.23` and
 stdout excluding the wall-clock timing lines to be byte-identical.
-Set `TMPDIR` to select the scratch filesystem.
+The coverage suite carries the same determinism check onto the branches the
+bundled deck never enters: it walks the four selectors the deck pins one at a
+time off their bundled values — `MODELK` 1, 2 and 3, `NOWALL` -1, -2 and 0,
+`LCURRF=9`, and `IVAC=0` — and requires each of the eight cases to exit zero,
+publish the eigenpair receipts, keep its published relative eigen-residual at
+or under the printed `sqrt(EPSPAM)` publication gate with a finite negative
+eigenvalue, and produce byte-identical output under the two `MALLOC_PERTURB_`
+fills.
+Set `TMPDIR` to select the scratch filesystem; point it at a disk-backed
+directory when `/tmp` is a tmpfs under memory pressure, since a tmpfs that
+fills mid-run truncates the solver's output files and shows up as a spurious
+determinism failure.
 
 ### Embedding / repeated in-process runs
 
@@ -121,8 +144,9 @@ end if
 `VEQREC`, `MTASKB`, `MTASKA` and `MTASKS_AP` each return immediately when
 `lrun_error` is set, so no stage between `EQINVM` and the checkpoint needs its
 own test, and no stage terminates the process on a rejected deck. The
-standalone `materp` runs the same sequence and terminates nonzero after
-`EQINVM`, after `STABIN` and after `MTASKS_AP`.
+standalone `materp` runs the same sequence and terminates nonzero at four
+points: after `EQINVM`, after `MTASKB` (the checkpoint the host tests),
+after `STABIN` and after `MTASKS_AP`.
 
 **Lifecycle.** `TPRALLOC` (no arguments) clears `lrun_error` and arms the
 result globals; it allocates nothing, because the array extents come from the
@@ -150,13 +174,36 @@ anywhere; `iunit_23` is unformatted. The two scratch files `tpr16_dat_pvi` and
 instead of failing; a host that needs to keep them must copy them out between
 cases.
 
-**Deck record.** This tree's `EQINVM` reads an `NJ NK IVAC LSSL LSSD MMAXDF
-NMAXDF` record (format 1017, deck line 7 of the bundled deck) that STELLOPT's
-shipped decks do not carry. A host must add that record to each deck it writes;
-the values the host assigns to the same module variables before the call are
-overwritten by it. `MLMNV`, `MLMNB` and `MLMNS` are declared for the host's
-benefit and are not read by this tree, which derives `LMNV`, `LMNB` and `LMNS`
-from the deck.
+**Deck record.** The `NJ NK IVAC LSSL LSSD MMAXDF NMAXDF` record (format 1017,
+deck line 7 of the bundled deck) is optional, because STELLOPT's shipped decks
+do not carry it: `BENCHMARKS/STELLOPT_TEST/TERPSICHORE/terpsichore_input_00` on
+`develop` goes straight from the `MM NMIN NMAX MMS NSMIN NSMAX NPROCS INSOL`
+record to the Boozer table, and `stellopt_kink.f90` assigns those seven
+dimensions into `tpr_param` itself (`:71-80`, `:154-164`).
+
+`EQINVM` decides which shape it has by reading the next deck line as text and
+backspacing, rather than by a flag the host would have to set — STELLOPT sets
+none:
+
+- a **data line** is the record. It is read exactly as before and overwrites
+  whatever the host assigned, so the standalone deck format is unchanged. A
+  record that is present but unreadable is rejected (`unreadable dimension
+  record`); it is never treated as absent.
+- a **comment or blank line** means the record is absent. The host's values
+  stand, and `EQINVM` then skips the comment banner to the first line of the
+  Boozer table. A host that supplies neither is rejected (`missing dimension
+  record`) instead of running on invented dimensions: `NJ`, `NK`, `LSSL`,
+  `LSSD`, `MMAXDF` and `NMAXDF` must all be nonzero. `IVAC` is exempt because
+  `IVAC=0` is a legal deck — the fixed-boundary path — and is indistinguishable
+  from unset.
+
+A comment line is one whose first non-blank character is `C`, `c`, `!`, `*` or
+`#`; the deck is read as a file on both paths (redirected onto unit 5
+standalone, `OPEN`ed by the host on `iunit_in`), which is what makes the
+`BACKSPACE` pushback valid.
+
+`MLMNV`, `MLMNB` and `MLMNS` are declared for the host's benefit and are not
+read by this tree, which derives `LMNV`, `LMNB` and `LMNS` from the deck.
 
 ## License
 The code is open source with Apache 2.0 license, see [`License`](LICENSE)

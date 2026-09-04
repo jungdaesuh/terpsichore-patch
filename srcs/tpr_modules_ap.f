@@ -33,8 +33,16 @@ C
 !      integer, parameter :: ND=NVI
 !      integer, parameter :: ND1=ND+1
 !      integer, parameter :: NA=(MD+MDY)*ND+MD
-      integer :: NI, IVAC, NVI, NJ, NK, NJK, LSSL, LSSD, MMAXDF, NMAXDF,
-     &           MD, MDY, ND, ND1, NA
+C     Grid and mode-table dimensions.  NJ, NK, IVAC, LSSL, LSSD, MMAXDF
+C     and NMAXDF reach EQINVM from one of two places: the deck's
+C     dimension record, or an embedding host that assigns them before it
+C     calls EQINVM (stellopt_kink.f90:71-80,154-164).  They start at zero
+C     so that "nobody supplied it" is a state EQINVM can detect and
+C     reject when the deck carries no record; IVAC is exempt from that
+C     test because IVAC=0 legitimately selects the fixed-boundary path.
+      integer :: NI = 0, IVAC = 0, NVI = 0, NJ = 0, NK = 0, NJK = 0,
+     &           LSSL = 0, LSSD = 0, MMAXDF = 0, NMAXDF = 0,
+     &           MD = 0, MDY = 0, ND = 0, ND1 = 0, NA = 0
 C     Equilibrium input/callers use M=0:36; stability input/callers use
 C     M=0:55.  The shared storage uses the wider stability extent.
       integer, parameter :: LFRZ_EQ_MMAX = 36
@@ -99,6 +107,23 @@ C     be able to recover; the standalone driver terminates in MATERP.
  1010   format ('TERPSICHORE INPUT ERROR: ',a)
         lrun_error = .true.
       end subroutine tpr_input_error
+
+C     True for a deck line that carries no input data.  TERPSICHORE decks
+C     separate their records with fixed-form comment lines (a marker in
+C     column 1) and blank lines, and every data line in the header block
+C     and the mode tables starts with a digit or a sign once the leading
+C     blanks are stripped.  EQINVM uses this to tell an optional record
+C     apart from the comment banner that would follow it.
+      logical function tpr_deck_comment(deck_line)
+        implicit none
+        character(len=*), intent(in) :: deck_line
+        character(len=1) :: marker
+
+        marker = adjustl(deck_line)
+        tpr_deck_comment = marker .eq. ' ' .or. marker .eq. 'C' .or.
+     &                     marker .eq. 'c' .or. marker .eq. '!' .or.
+     &                     marker .eq. '*' .or. marker .eq. '#'
+      end function tpr_deck_comment
 
       end module tpr_param
 C

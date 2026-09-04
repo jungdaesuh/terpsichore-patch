@@ -38,11 +38,14 @@
 !     tpr_result_unset (STELLOPT's bigno) so the host cannot mistake the
 !     previous case's eigenpair for this one's.
 !
-!     Deck note: this tree's EQINVM reads an "NJ NK IVAC LSSL LSSD
-!     MMAXDF NMAXDF" record (format 1017) that STELLOPT's shipped decks
-!     do not carry, so the assignments below are consistent with the
-!     bundled deck and are then re-read from it.  A host must supply
-!     that record; see README.
+!     Deck note: the "NJ NK IVAC LSSL LSSD MMAXDF NMAXDF" record is
+!     optional.  The bundled deck carries it, so cases 1-3 have their
+!     host assignments re-read from the deck; STELLOPT's shipped decks
+!     (BENCHMARKS/STELLOPT_TEST/TERPSICHORE/terpsichore_input_00) do not,
+!     so case 4 feeds a deck of that shape and the host's assignments are
+!     the only source, and case 5 feeds the same deck with those
+!     assignments cleared and requires EQINVM to reject it rather than
+!     run on invented dimensions.  See README.
 !
 program test_inprocess_retry
 
@@ -52,6 +55,9 @@ program test_inprocess_retry
 
    character(len=*), parameter :: good_deck = 'accepted.data'
    character(len=*), parameter :: bad_deck  = 'rejected.data'
+!  The bundled deck with its dimension record removed, so that its header
+!  layout is the one STELLOPT ships.
+   character(len=*), parameter :: host_deck = 'stellopt_shaped.data'
 
 !  The eigenpair the bundled deck publishes, and the tolerances the QAS3
 !  oracle applies to these same four fields
@@ -75,18 +81,35 @@ program test_inprocess_retry
    open (unit=iunit_eq, file='fort.18', status='old', action='read',    &
          form='formatted')
 
-   do icase = 1, 3
+   do icase = 1, 5
 
-      if (icase == 2) then
-         call run_case(icase, bad_deck, rejected)
+!     Case 2 is rejected on the deck's own content (QONAX=0); case 5 is
+!     rejected because neither the deck nor the host names the
+!     dimensions.  Cases 1, 3 and 4 must publish the same eigenpair --
+!     4 from the record-less deck, on the host's assignments alone.
+      if (icase == 2 .or. icase == 5) then
+
+         if (icase == 2) then
+            call run_case(icase, bad_deck, .true., rejected)
+         else
+            call run_case(icase, host_deck, .false., rejected)
+         end if
          if (.not. rejected) then
-            write (6,*) 'EMBEDDING FAILURE: rejected deck was accepted'
-            error stop 'embedding case 2 was not rejected'
+            write (6,'(a,i0,a)') ' EMBEDDING FAILURE: case ', icase,   &
+               ' was accepted'
+            error stop 'embedding rejection case was accepted'
          end if
          call require_sentinel(icase)
-         write (6,*) 'EMBEDDING CASE 2 REJECTED AS EXPECTED'
+         write (6,'(a,i0,a)') ' EMBEDDING CASE ', icase,               &
+            ' REJECTED AS EXPECTED'
+
       else
-         call run_case(icase, good_deck, rejected)
+
+         if (icase == 4) then
+            call run_case(icase, host_deck, .true., rejected)
+         else
+            call run_case(icase, good_deck, .true., rejected)
+         end if
          if (rejected) then
             write (6,*) 'EMBEDDING FAILURE: good deck rejected, case', &
                         icase
@@ -94,6 +117,7 @@ program test_inprocess_retry
          end if
          call require_reference(icase)
          write (6,*) 'EMBEDDING CASE COMPLETED, CASE', icase
+
       end if
 
    end do
@@ -145,17 +169,35 @@ contains
 
    end subroutine per_case_dimensions
 
+!  The negative half of the optional-record contract: with no record in
+!  the deck and nothing from the host, EQINVM has no dimensions at all
+!  and must say so instead of inventing them.  IVAC is left alone
+!  because IVAC=0 is a legal fixed-boundary setting, not an unset one.
+   subroutine clear_host_dimensions
+
+      NJ     = 0
+      NK     = 0
+      NJK    = 0
+      LSSL   = 0
+      LSSD   = 0
+      MMAXDF = 0
+      NMAXDF = 0
+
+   end subroutine clear_host_dimensions
+
 !  One host case, stellopt_kink.f90:154-205.
-   subroutine run_case(icase, deck, case_rejected)
+   subroutine run_case(icase, deck, supply_dimensions, case_rejected)
 
       integer,          intent(in)  :: icase
       character(len=*), intent(in)  :: deck
+      logical,          intent(in)  :: supply_dimensions
       logical,          intent(out) :: case_rejected
 
       external :: TPRALLOC, EQINVM, VEQREC, MTASKB, STABIN, MTASKA
       external :: MTASKS_AP, TPRDEALLOC
 
       call per_case_dimensions
+      if (.not. supply_dimensions) call clear_host_dimensions
 
       rewind (iunit_eq)
       open (unit=iunit_in, file=deck, status='old', action='read')

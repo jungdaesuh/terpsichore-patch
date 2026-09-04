@@ -614,7 +614,14 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer I,JK,L,m,mboo,n
-      real DIFJAC,dvol,EQUIN,FPPI,FTPI,PMN,T7,T8,tds,tsi,VPI,djpboo
+      real DIFJAC,dvol,EQUIN,FPPI,FTPI,PMN,T7,T8,tds,tsi,djpboo
+C
+C.. Local Arrays ..
+C     VPH(I) IS THE HALF MESH VP ON THE CELL [S(I),S(I+1)].  IT IS KEPT
+C     PER ROW BECAUSE THE LISTING BELOW DIVIDES PARPVI(I) BY IT AFTER
+C     THE FILL LOOP HAS ENDED; A SCALAR WOULD HOLD ONLY THE LAST CELL'S
+C     VALUE FOR EVERY PRINTED ROW.
+      real, dimension(ni)        :: VPH
 C
 C.. External Calls ..
       external mercie
@@ -730,18 +737,18 @@ C
       do I = 1,NI-1
 C
         tsi = 2.0 / (s(i+1)-s(i-1))
-        VPI = 0.5 * (VP(I+1)+VP(I))
+        VPH(I) = 0.5 * (VP(I+1)+VP(I))
         FTPI = 0.5 * (FTP(I+1)+FTP(I))
         FPPI = 0.5 * (FPP(I+1)+FPP(I))
         CIPI(I) = TSI * (CI(I+1)-CI(I))
         CJPI(I) = TSI * (CJ(I+1)-CJ(I))
         PVPI(I) = TSI * (PTH(I+1)-PTH(I))
         PARPVI(I) = 0.5 * (PARPAV(I+1) + PARPAV(I))
-        EQUIN = ABS(CJPI(I)*FPPI) + ABS(CIPI(I)*FTPI) + ABS(VPI*PVPI(I))
-     &        + ABS(PARPVI(I))
-        EQUI(I) = ((CJPI(I)*FPPI-CIPI(I)*FTPI)+PARPVI(I)-VPI*PVPI(I))
-     &          / EQUIN
-        PPI(I) = (CJPI(I)*FPPI-CIPI(I)*FTPI+PARPVI(I)) / VPI
+        EQUIN = ABS(CJPI(I)*FPPI) + ABS(CIPI(I)*FTPI)
+     &        + ABS(VPH(I)*PVPI(I)) + ABS(PARPVI(I))
+        EQUI(I) = ((CJPI(I)*FPPI-CIPI(I)*FTPI)+PARPVI(I)
+     &          - VPH(I)*PVPI(I)) / EQUIN
+        PPI(I) = (CJPI(I)*FPPI-CIPI(I)*FTPI+PARPVI(I)) / VPH(I)
       end do
       pvpi(ni) = 0.
  1002 format (
@@ -761,8 +768,8 @@ C     WRITE(16,1002)
 C-----------------------------------------------------------------------
  1003   format (1x,i3,1p7e13.4)
             if (lscreen_trp) write (6,1003)
-     &        I, VP(I), PPI(I), PVPI(I),-PARPVI(I)/VPI, CJPI(I),CIPI(I),
-     &         EQUI(I)
+     &        I, VP(I), PPI(I), PVPI(I),-PARPVI(I)/VPH(I),
+     &        CJPI(I),CIPI(I), EQUI(I)
 C        WRITE(16,1003)I,VP(I),PPI(I),PVPI(I),CJPI(I),CIPI(I),EQUI(I)
       end do
 C

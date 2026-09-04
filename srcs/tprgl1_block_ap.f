@@ -657,7 +657,14 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer I,jk,l,m,n
-      real EQUIN,FPPI,FTPI,tsi,VVPI
+      real EQUIN,FPPI,FTPI,tsi
+C
+C.. Local Arrays ..
+C     VVPH(I) IS THE HALF MESH VVP ON THE CELL [S(I),S(I+1)].  IT IS
+C     KEPT PER ROW BECAUSE THE LISTING BELOW DIVIDES PARPVI(I) BY IT
+C     AFTER THE FILL LOOP HAS ENDED; A SCALAR WOULD HOLD ONLY THE LAST
+C     CELL'S VALUE FOR EVERY PRINTED ROW.
+      real, dimension(ni) :: VVPH
 C
 C.. Intrinsic Functions ..
       intrinsic ABS, COS, MAX, REAL, SIN, exp
@@ -669,7 +676,7 @@ C
       do I = 1,NI-1
 C
         tsi = 2. / (s(i+1)-s(i-1))
-        VVPI = 0.5 * (VVP(I+1)+VVP(I))
+        VVPH(I) = 0.5 * (VVP(I+1)+VVP(I))
         FTPI = 0.5 * (FTP(I+1)+FTP(I))
         FPPI = 0.5 * (FPP(I+1)+FPP(I))
         CIVP(I)  = TSI * (CIV(I+1)-CIV(I))
@@ -677,10 +684,10 @@ C
         PVPI(I)  = TSI * (PTH(I+1)-PTH(I))
         PARPVI(I)= 0.5 * (PARPAV(I+1)+PARPAV(I))
         EQUIN    = ABS(CJVP(I)*FPPI) + ABS(CIVP(I)*FTPI) +
-     &             ABS(VVPI*PVPI(I)) + ABS(PARPVI(I))
-        EQUIV(I) = ((CJVP(I)*FPPI-CIVP(I)*FTPI)+PARPVI(I)-VVPI*PVPI(I))
-     &           / EQUIN
-        PVP(I) = (CJVP(I)*FPPI-CIVP(I)*FTPI+PARPVI(I)) / VVPI
+     &             ABS(VVPH(I)*PVPI(I)) + ABS(PARPVI(I))
+        EQUIV(I) = ((CJVP(I)*FPPI-CIVP(I)*FTPI)+PARPVI(I)
+     &           - VVPH(I)*PVPI(I)) / EQUIN
+        PVP(I) = (CJVP(I)*FPPI-CIVP(I)*FTPI+PARPVI(I)) / VVPH(I)
       end do
  1002 format (
      &//1x,'***** LGIKVM, RECONSTRUCTED EQUILIBRIUM *****',
@@ -698,9 +705,11 @@ C     WHATEVER THE ALLOCATOR LEFT IN PVP/PVPI/PARPVI/CJVP/CIVP/EQUIV.
       do I = 1,NI-1
  1003   format (1x,i3,1pe19.7,1p6e14.4)
        IF (lscreen_trp) write (6,1003)
-     & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPI,CJVP(I),CIVP(I),EQUIV(I)
+     & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPH(I),CJVP(I),CIVP(I),
+     & EQUIV(I)
         write (iunit_16,1003)
-     & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPI,CJVP(I),CIVP(I),EQUIV(I)
+     & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPH(I),CJVP(I),CIVP(I),
+     & EQUIV(I)
       end do
 C
 C     COMPUTE COS/SIN FOR BC SET
