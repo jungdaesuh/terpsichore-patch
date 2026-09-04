@@ -69,6 +69,7 @@ tests/failure_paths/run_failure_path_regressions.sh
 tests/converters/run_converter_regressions.sh
 tests/runner_signals/run_runner_signal_regressions.sh
 tests/embedding/run_embedding_regressions.sh
+tests/determinism/run_determinism_regressions.sh
 ```
 
 The numerical suite exercises singular factorization, the Mercier denominator
@@ -85,6 +86,12 @@ it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
 The embedding suite builds `libterpsichore.a`, links a STELLOPT-shaped driver
 against it, and runs three cases in one process to assert the contract below.
+The determinism suite checks that the solver serializes nothing it did not
+compute. It runs the bundled deck twice in a disposable workspace under two
+different `MALLOC_PERTURB_` values — glibc fills freshly allocated bytes with
+the complement of that byte, so an allocated-but-never-assigned slot reads back
+differently on the two runs — and requires `fort.16`, `fort.22`, `fort.23` and
+stdout excluding the wall-clock timing lines to be byte-identical.
 Set `TMPDIR` to select the scratch filesystem.
 
 ### Embedding / repeated in-process runs

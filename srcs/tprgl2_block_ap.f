@@ -73,6 +73,14 @@ c..DETERMINE THE INDEX FOR WHICH mb=0 AND nb=0
         endif
       end do
 C
+C     FBJAC IS A HALF MESH FOURIER AMPLITUDE: THE LOOP BELOW DEFINES
+C     I = 1 ... NI AND THE I = 0 SLOT OF ITS 0:NI EXTENT IS PADDING.
+C     PARVEC SERIALISES THE WHOLE EXTENT TO UNIT 23, SO THE PAD IS
+C     ZEROED RATHER THAN WRITTEN OUT AS ALLOCATOR RESIDUE.
+      do L = 1,LMNB
+        FBJAC(L,0) = 0.
+      end do
+C
 C     COMPUTE FVQ AND VQ FROM VBT AND VBP
 C
       do I = 1,NI
@@ -430,6 +438,25 @@ C     EQUILIBRIUM QUANTITIES ON HALF INTEGER BOOZER COORDINATE GRID.
 C     THETA/PHI - DERIVATIVES
 C     INITIALIZE QUANTITIES. NOTE PHV INITIALIZED IN VMTOBO.
 C
+C     THE HALF MESH CARRIES CELLS I = 1 ... NI ONLY: THERE IS NO CELL
+C     BELOW S(0), SO THE I = 0 SLOT OF THESE 0:NI ARRAYS IS PADDING
+C     THAT THE LOOP BELOW NEVER ASSIGNS.  PARVEC STILL SERIALISES THE
+C     WHOLE EXTENT OF R, Z, BJAC, GSSL, GSTL AND GTTL TO UNIT 23, SO
+C     THE PAD IS ZEROED HERE INSTEAD OF BEING WRITTEN OUT AS WHATEVER
+C     THE ALLOCATOR HANDED BACK.
+      do JK = 1,NJK
+        R(JK,0)    = 0.
+        Z(JK,0)    = 0.
+        BSQ(JK,0)  = 0.
+        BJAC(JK,0) = 0.
+        GTTL(JK,0) = 0.
+        GTPL(JK,0) = 0.
+        GPPL(JK,0) = 0.
+        GSSL(JK,0) = 0.
+        GSTL(JK,0) = 0.
+        GSPL(JK,0) = 0.
+      end do
+C
       do i = 1,ni
         tsi = 1. / (s(i)-s(i-1))
 C
@@ -601,6 +628,19 @@ C ... Executable Statements ...
 C
       djpboo = max(djp,djpboo)
 C
+C     THE HALF MESH RUNS OVER I = 1 ... NI, SO THE I = 0 SLOT OF BJACS
+C     AND SIGBS AND THE I = NI+1 SLOT OF FTPP AND FPPP ARE PADDING THAT
+C     THIS ROUTINE NEVER ASSIGNS.  FTPP/FPPP CARRY THE EXTRA SLOT ONLY
+C     TO MATCH FTP/FPP, WHICH DO USE IT.  PARVEC SERIALISES ALL FOUR
+C     EXTENTS IN FULL TO UNIT 23, SO THE PADS ARE ZEROED HERE INSTEAD
+C     OF BEING WRITTEN OUT AS WHATEVER THE ALLOCATOR HANDED BACK.
+      do JK = 1,NJK
+        BJACS(JK,0) = 0.
+        SIGBS(JK,0) = 0.
+      end do
+      FTPP(NI+1) = 0.
+      FPPP(NI+1) = 0.
+C
 C
       if (LCURRf .ne. 2) then
  2000   format (/'************** CI/J FROM BP/T *******************')
@@ -705,13 +745,19 @@ C
       end do
       pvpi(ni) = 0.
  1002 format (
-     &//1x,'***** BOPHYS, RECONSTRUCTED EQUILIBRIUM *****',//3x,
+     &//1x,'***** BOPHYS, RECONSTRUCTED EQUILIBRIUM *****',
+     &/1x,'HALF MESH QUANTITIES, DEFINED ON I = 1 ... NI-1',
+     &//3x,
      &'I',5x,'VP(I)',8x,'PPI(I)',6x,'PVPI(I)',5x,'PARPVI(I)',6x,
      &'CJPI(I)',6x,'CIPI(I)',5x,' EQUI',/)
 C
+C     EVERY COLUMN BUT VP IS A HALF MESH DIFFERENCE ACROSS
+C     [S(I),S(I+1)], SO THE LOOP ABOVE DEFINES I = 1 ... NI-1 ONLY.
+C     THERE IS NO CELL ABOVE S(NI): PRINTING I = NI HERE SERIALISED
+C     WHATEVER THE ALLOCATOR LEFT IN PPI/PARPVI/CJPI/CIPI/EQUI.
             if (lscreen_trp) write (6,1002)
 C     WRITE(16,1002)
-      do I = 1,NI
+      do I = 1,NI-1
 C-----------------------------------------------------------------------
  1003   format (1x,i3,1p7e13.4)
             if (lscreen_trp) write (6,1003)

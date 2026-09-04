@@ -683,13 +683,19 @@ C
         PVP(I) = (CJVP(I)*FPPI-CIVP(I)*FTPI+PARPVI(I)) / VVPI
       end do
  1002 format (
-     &//1x,'***** LGIKVM, RECONSTRUCTED EQUILIBRIUM *****',//3x,'I',10x,
+     &//1x,'***** LGIKVM, RECONSTRUCTED EQUILIBRIUM *****',
+     &/1x,'HALF MESH QUANTITIES, DEFINED ON I = 1 ... NI-1',
+     &//3x,'I',10x,
      &'VVP(I)',9x,'PVP(I)',7x,'PVPI(I)',6x,'PARPVI(I)',7x,'CJVP(I)',7x,
      &'CIVP(I)',8x,'EQUI',/)
 C
+C     EVERY COLUMN BUT VVP IS A HALF MESH DIFFERENCE ACROSS
+C     [S(I),S(I+1)], SO THE LOOP ABOVE DEFINES I = 1 ... NI-1 ONLY.
+C     THERE IS NO CELL ABOVE S(NI): PRINTING I = NI HERE SERIALISED
+C     WHATEVER THE ALLOCATOR LEFT IN PVP/PVPI/PARPVI/CJVP/CIVP/EQUIV.
       IF (lscreen_trp) write (6,1002)
       write (iunit_16,1002)
-      do I = 1,NI
+      do I = 1,NI-1
  1003   format (1x,i3,1pe19.7,1p6e14.4)
        IF (lscreen_trp) write (6,1003)
      & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPI,CJVP(I),CIVP(I),EQUIV(I)
