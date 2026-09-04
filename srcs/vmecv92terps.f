@@ -33,6 +33,7 @@ C.. Local Scalars ..
       INTEGER :: MPNTF
       integer :: nfp, mpol, ntor, kpres
      &          ,it1, it2, it3, it4, it5, l
+     &          ,imse, itse, nbsets, nobd, nextcur, nstore
      &          ,J  , MN , i, iasym,   js,  MN0
       integer :: ierr1, ierr2, ierr3, ierr4, ierr5, ierr7, ierr8
      &          ,ierr10
@@ -84,7 +85,14 @@ CPKM------------------------------------------------------------------
         endif
 !        read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf
 !        read (8,*) it2, it3, iasym, it4, it5
-        read (8,*) it1, it2, it3 , it4, it5, it1
+!       VMEC 8.52 writes this record as
+!       IMSE, ITSE, NBSETS, NOBD, NEXTCUR, NSTORE_SEQ and follows
+!       it with one NBFLD record whenever NBSETS > 0, before the
+!       MGRID file name (wrout.f; LIBSTELL read_wout_mod.f90 skips
+!       the same record).  NEXTCUR only adds records after the
+!       Mercier block, past everything this converter reads.
+        read (8,*) imse, itse, nbsets, nobd, nextcur, nstore
+        if (nbsets .gt. 0) read (8,*)
 	        read (8,'(a)') mgrid_file
 !        if (ns .gt. NRHO) then
 !        print *, '  DIMENSIONS ARE INCORRECT'
@@ -170,7 +178,7 @@ CPKME-----------------------------------------------------------------
 CPKME-----------------------------------------------------------------
 !       EQINVM header: field 5 is output MPNT; field 9 is source MPNT.
         WRITE(18,840)WB,GAMMA,ofp,helsym,mpntf,NS,MPOL,
-     &                   NTOR,MPNT,1,IT1,IT2,kpres
+     &                   NTOR,MPNT,1,nstore,itse,kpres
  840        FORMAT(1x,1pe22.12,1x,1p3e12.5,8i4,i1)
 c
   720 format(2i12)

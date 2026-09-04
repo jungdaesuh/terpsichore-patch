@@ -67,6 +67,19 @@ C
         error stop 'TERPSICHORE allocation failure'
       end subroutine tpr_allocation_failure
 
+C     Report a rejected input value without terminating the process.  An
+C     embedding host (STELLOPT) checks lrun_error after MTASKB and must
+C     be able to recover; the standalone driver terminates in MATERP.
+      subroutine tpr_input_error(message)
+        implicit none
+        character(len=*), intent(in) :: message
+
+        write (iunit_16,1010) trim(message)
+        if (lscreen_trp) write (6,1010) trim(message)
+ 1010   format ('TERPSICHORE INPUT ERROR: ',a)
+        lrun_error = .true.
+      end subroutine tpr_input_error
+
       end module tpr_param
 C
 C

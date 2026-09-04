@@ -133,6 +133,13 @@ C
 C-----------------------------------------------------------------------
 C
       call EQINVM
+      IF (lrun_error) THEN
+         write (iunit_16,*) 'TERPSICHORE ERROR: equilibrium input ',
+     &      'rejected'
+         IF (lscreen_trp) write (6,*)
+     &      'TERPSICHORE ERROR: equilibrium input rejected'
+         error stop 'TERPSICHORE equilibrium input rejected'
+      END IF
       call second(tim(1))
 C-----------------------------------------------------------------------
 C

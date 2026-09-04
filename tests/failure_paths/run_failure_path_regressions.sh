@@ -110,8 +110,16 @@ require_failure qonax_zero 'invalid QONAX'
 make_case nsta_zero -e '57s/NSTA =      3/NSTA =      0/'
 require_failure nsta_zero 'invalid NSTA'
 
-make_case igreen_unsupported -e '93s/      0      0$/      1      0/'
+# IGREEN only reaches the solver on the fixed-boundary path (its two reads
+# in tprgl5_block_ap.f both sit under ivac.eq.0), so the rejection is scoped
+# to IVAC=0 and a free-boundary deck carrying a stale IGREEN=1 must still run.
+make_case igreen_unsupported \
+  -e '7s/    16  4920/     0  4920/' \
+  -e '93s/      0      0$/      1      0/'
 require_failure igreen_unsupported 'Green vacuum operator is unavailable'
+
+make_case igreen_inert_ivac -e '93s/      0      0$/      1      0/'
+require_success igreen_inert_ivac 'NORMALIZED GENERALIZED EIGEN-RESIDUAL'
 
 make_case nev_zero -e '93s/^[[:space:]]*1   1500/      0   1500/'
 require_failure nev_zero 'invalid NEV'
@@ -132,6 +140,24 @@ require_failure epspam_zero 'invalid EPSPAM'
 
 make_case lssl_too_small -e '7s/  4920/     1/'
 require_failure lssl_too_small 'lambda mode table is undersized'
+
+# The Boozer table occupies deck lines 13-33 (N=-10..10), each row a
+# fixed-width run of 37 0/1 flags in columns 7-79 followed by its N label.
+# Blanking every row but N=0 and N=1 leaves 30 Boozer modes once the M>MM=14
+# columns are discarded, below the LMNV=94 equilibrium modes, while keeping
+# the (M,N)=(0,0) flag on line 23 set so the axis check does not fire first.
+assert_fixture_line 13 '0 1 1 1'
+assert_fixture_line 33 '1 1 1 1'
+blank_boozer_row=$(printf '0 %.0s' $(seq 37) | sed 's/ $//')
+make_case boozer_table_too_small \
+  -e "13,22s/^\\(.\\{6\\}\\).\\{73\\}/\\1$blank_boozer_row/" \
+  -e "25,33s/^\\(.\\{6\\}\\).\\{73\\}/\\1$blank_boozer_row/"
+require_failure boozer_table_too_small 'Boozer table is too small'
+if grep -Fq 'Boozer table lacks the axis mode' \
+    "$case_root/boozer_table_too_small/combined"; then
+  printf 'boozer_table_too_small tripped the axis-mode check instead\n' >&2
+  exit 1
+fi
 
 make_case wall_intersection -e '50s/6.5000e+00/0.5000e+00/'
 require_failure wall_intersection 'vacuum stage failed'

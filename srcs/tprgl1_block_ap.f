@@ -202,7 +202,7 @@ C.. Formal Arguments ..
 !     &        nl(*),lsx(-55:263,-42:42,0:1)
 !     &        nl(*),lsx(-36:72,-42:42,0:1)
       real dtdp,s(0:*),ftp(*),fpp(*),civ(*),cjv(*),vvp(*),wmagv(*),
-     &     pol(*),tor(*),fr(lmnv,*),fz(lmnv,*),frv(lmnv,0:*),
+     &     pol(*),tor(*),fr(lmnb,*),fz(lmnb,*),frv(lmnv,0:*),
      &     fzv(lmnv,0:*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(njk,*),
      &     tsin(njk,*),tsss(njk,*),r(njk,0:*),z(njk,0:*),zv(njk,0:*),
      &     zvt(njk,0:*),rvq(njk,0:*),rvqt(njk,0:*),vjac(njk,0:*),
@@ -222,7 +222,7 @@ C
 C     COMPUTE R/Z ON THE HALF INTEGER GRID.
 C
 C      do 10 l = 1,lmnv
-      call intext(ni,njk,lmnv,mx,fr,fz,frv,fzv,tcos,tsin,r,z)
+      call intext(ni,njk,lmnv,lmnb,mx,fr,fz,frv,fzv,tcos,tsin,r,z)
 C 10   continue
 C
 C     PREPARE COEFFICIENTS FOR LAMBDA CALCULATION.
@@ -246,15 +246,16 @@ C-----------------------------------------------------------------------
 C  31.05.88        LAST MODIFICATION 01.02.94     UHS: INTEXT DATA   D
 C-----------------------------------------------------------------------
 C
-      subroutine INTEXT(ni,njk,lmnv,mx,fr,fz,frv,fzv,tcos,tsin,r,z)
+      subroutine INTEXT(ni,njk,lmnv,lmnb,mx,fr,fz,frv,fzv,tcos,tsin,r,
+     &                  z)
 C
 C
 C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer lmnv,njk,ni,mx(*)
-      real fr(lmnv,*),fz(lmnv,*),frv(lmnv,0:*),fzv(lmnv,0:*),
+      integer lmnv,lmnb,njk,ni,mx(*)
+      real fr(lmnb,*),fz(lmnb,*),frv(lmnv,0:*),fzv(lmnv,0:*),
      &     tcos(njk,*),tsin(njk,*),r(njk,0:*),z(njk,0:*)
 C
 C.. Local Scalars ..

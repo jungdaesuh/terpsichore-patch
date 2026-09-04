@@ -119,14 +119,46 @@ mutated_ns=$(awk 'NR == 3 { print $2; exit }' "$nonpositive_ns_input")
 printf 'fixture: bundled wout NS=%s -> non-positive-NS probe NS=%s\n' \
     "$original_ns" "$mutated_ns"
 
+nbsets_input="$scratch_dir/wout_nbsets.txt"
+nextcur_input="$scratch_dir/wout_nextcur.txt"
+original_nbsets=$(awk 'NR == 4 { print $3; exit }' "$wout_input")
+original_nextcur=$(awk 'NR == 4 { print $5; exit }' "$wout_input")
+[[ "$original_nbsets" == 0 ]] || \
+    fail "bundled wout header field 4.3 is not nbsets=0 (got $original_nbsets)"
+[[ "$original_nextcur" == 0 ]] || \
+    fail "bundled wout header field 4.5 is not nextcur=0 (got $original_nextcur)"
+# VMEC writes one NBFLD record between the counts record and the MGRID
+# name when NBSETS > 0; the geometry that follows is unchanged, so the
+# converted fort.18 must stay byte-identical to the bundled reference.
+awk 'NR == 4 { $3 = 1; print; print "           3"; next } { print }' \
+    "$wout_input" > "$nbsets_input"
+[[ "$(awk 'NR == 4 { print $3; exit }' "$nbsets_input")" == 1 ]] || \
+    fail "NBSETS fixture did not set header field 4.3 to 1"
+[[ "$(wc -l < "$nbsets_input")" == "$(( $(wc -l < "$wout_input") + 1 ))" ]] || \
+    fail "NBSETS fixture did not add exactly one NBFLD record"
+printf 'fixture: bundled wout NBSETS=%s -> NBFLD-record probe NBSETS=1\n' \
+    "$original_nbsets"
+
+# NEXTCUR > 0 adds EXTCUR/CURLABEL records only after the Mercier block,
+# past every record these converters read, so it must be a no-op here.
+awk 'NR == 4 { $5 = 1 } { print }' "$wout_input" > "$nextcur_input"
+[[ "$(awk 'NR == 4 { print $5; exit }' "$nextcur_input")" == 1 ]] || \
+    fail "NEXTCUR fixture did not set header field 4.5 to 1"
+[[ "$(wc -l < "$nextcur_input")" == "$(wc -l < "$wout_input")" ]] || \
+    fail "NEXTCUR fixture changed the input line count"
+printf 'fixture: bundled wout NEXTCUR=%s -> free-boundary probe NEXTCUR=1\n' \
+    "$original_nextcur"
+
 run_success() {
     local name=$1
     local converter=$2
-    local run_dir="$scratch_dir/$name-success"
+    local input=${3:-$wout_input}
+    local label=${4:-normal input}
+    local run_dir="$scratch_dir/$name-success-${label// /-}"
     local status
 
     mkdir -- "$run_dir"
-    cp -- "$wout_input" "$run_dir/fort.8"
+    cp -- "$input" "$run_dir/fort.8"
     set +e
     (
         cd -- "$run_dir"
@@ -136,14 +168,14 @@ run_success() {
     set -e
     [[ "$status" == 0 ]] || {
         cat "$run_dir/stdout.txt" "$run_dir/stderr.txt" >&2
-        fail "$name normal conversion exited $status"
+        fail "$name $label conversion exited $status"
     }
-    [[ -s "$run_dir/fort.18" ]] || fail "$name normal conversion produced no fort.18"
+    [[ -s "$run_dir/fort.18" ]] || fail "$name $label conversion produced no fort.18"
     if ! cmp -s "$run_dir/fort.18" "$reference_fort18"; then
-        fail "$name fort.18 is not byte-identical to the bundled reference"
+        fail "$name $label fort.18 is not byte-identical to the bundled reference"
     fi
-    printf 'convert: %s normal input PASS (exact fort.18, %s bytes)\n' \
-        "$name" "$(wc -c < "$run_dir/fort.18")"
+    printf 'convert: %s %s PASS (exact fort.18, %s bytes)\n' \
+        "$name" "$label" "$(wc -c < "$run_dir/fort.18")"
 }
 
 run_lasym_rejection() {
@@ -227,6 +259,10 @@ run_nonpositive_ns_rejection() {
 
 run_success vmecv92terps "$vmecv92terps"
 run_success vmec2terps "$vmec2terps"
+run_success vmecv92terps "$vmecv92terps" "$nbsets_input" "NBSETS>0 input"
+run_success vmec2terps "$vmec2terps" "$nbsets_input" "NBSETS>0 input"
+run_success vmecv92terps "$vmecv92terps" "$nextcur_input" "NEXTCUR>0 input"
+run_success vmec2terps "$vmec2terps" "$nextcur_input" "NEXTCUR>0 input"
 run_lasym_rejection vmecv92terps "$vmecv92terps"
 run_lasym_rejection vmec2terps "$vmec2terps"
 run_unequal_mode_count_rejection

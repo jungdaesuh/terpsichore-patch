@@ -455,7 +455,8 @@ C     Validate index ranges before allocating or indexing a mode table.
           write (6,*) 'TERPSICHORE INPUT ERROR: NJ=',nj,
      &         ' NK=',nk,' must each be in [1,',IP_999,']'
         end if
-        error stop 'TERPSICHORE invalid angular grid dimensions'
+        call tpr_input_error('invalid angular grid dimensions')
+        return
       end if
       if (ivac .lt. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: IVAC=',ivac,
@@ -463,21 +464,24 @@ C     Validate index ranges before allocating or indexing a mode table.
         if (lscreen_trp) write (6,*)
      &       'TERPSICHORE INPUT ERROR: IVAC=',ivac,
      &       ' must be nonnegative'
-        error stop 'TERPSICHORE invalid vacuum grid size'
+        call tpr_input_error('invalid vacuum grid size')
+        return
       end if
       if (mm .lt. 0 .or. mm .gt. LFRZ_EQ_MMAX) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: MM=',mm,
      &       ' must be in [0,',LFRZ_EQ_MMAX,']'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: MM=',mm,
      &       ' must be in [0,',LFRZ_EQ_MMAX,']'
-        error stop 'TERPSICHORE invalid equilibrium mode bound'
+        call tpr_input_error('invalid equilibrium mode bound')
+        return
       end if
       if (nmin .gt. nmax) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: NMIN=',nmin,
      &       ' exceeds NMAX=',nmax
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NMIN=',nmin,
      &       ' exceeds NMAX=',nmax
-        error stop 'TERPSICHORE invalid equilibrium mode range'
+        call tpr_input_error('invalid equilibrium mode range')
+        return
       end if
       if (mmaxdf .lt. 0 .or. nmaxdf .lt. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: MMAXDF=',mmaxdf,
@@ -486,7 +490,8 @@ C     Validate index ranges before allocating or indexing a mode table.
           write (6,*) 'TERPSICHORE INPUT: MMAXDF=',mmaxdf,
      &        ' NMAXDF=',nmaxdf,' must be nonnegative'
         end if
-        error stop 'TERPSICHORE invalid mode-difference bounds'
+        call tpr_input_error('invalid mode-difference bounds')
+        return
       end if
       if (nmin .lt. -nmaxdf .or. nmax .gt. nmaxdf) then
         write (iunit_16,*) 'TERPSICHORE INPUT: equilibrium N range ',
@@ -495,7 +500,8 @@ C     Validate index ranges before allocating or indexing a mode table.
           write (6,*) 'TERPSICHORE INPUT: N range',nmin,nmax,
      &        ' exceeds +/-NMAXDF=',nmaxdf
         end if
-        error stop 'TERPSICHORE invalid N table bounds'
+        call tpr_input_error('invalid N table bounds')
+        return
       end if
       if (nmin .gt. 0 .or. nmax .lt. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT: equilibrium mode range ',
@@ -504,14 +510,16 @@ C     Validate index ranges before allocating or indexing a mode table.
           write (6,*) 'TERPSICHORE INPUT: N range',nmin,nmax,
      &        ' must include N=0'
         end if
-        error stop 'TERPSICHORE equilibrium mode table lacks N=0'
+        call tpr_input_error('equilibrium mode table lacks N=0')
+        return
       end if
       if (lssl .le. 0 .or. lssd .le. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT ERROR: LSSL=',lssl,
      &       ' LSSD=',lssd,' must be positive'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: LSSL=',lssl,
      &       ' LSSD=',lssd,' must be positive'
-        error stop 'TERPSICHORE invalid mode-table capacity'
+        call tpr_input_error('invalid mode-table capacity')
+        return
       end if
 C     INPUT FOR SOLOV'EV EQUILIBRIA
 C--sh-000831      QONAX  = 0.35
@@ -575,7 +583,8 @@ C ....   ALPHA .NE. 0  CORRESPONDS ONLY TO HELICAL SYMMETRY.
            write (6,*) 'TERPSICHORE INPUT: grid exceeds bounds',
      &       ' NRHO=',nrho
          end if
-         error stop 'TERPSICHORE grid dimensions exceed bounds'
+         call tpr_input_error('grid dimensions exceed bounds')
+         return
       end if
 C       call fdate(zdat(1))
 CNEC-SX4      call fdate(zdat1)
@@ -663,7 +672,8 @@ C
         if (lscreen_trp) then
           write (6,*) 'TERPSICHORE INPUT: QONAX nonzero; QONAX=',qonax
         end if
-        error stop 'TERPSICHORE invalid QONAX'
+        call tpr_input_error('invalid QONAX')
+        return
       end if
       AIOTAX = 1.0 / QONAX
       if (ivac.ne.0 .and. (pvac.le.1.0 .or. qvac.le.1.0)) then
@@ -673,7 +683,8 @@ C
           write (6,*) 'TERPSICHORE INPUT: vacuum exponents > 1; ',
      &       'IVAC=',ivac,' PVAC=',pvac,' QVAC=',qvac
         end if
-        error stop 'TERPSICHORE invalid vacuum exponents'
+        call tpr_input_error('invalid vacuum exponents')
+        return
       end if
  1016 format (
      &/
@@ -715,7 +726,8 @@ C     The axis mode must be present before ML(N) is built without it.
           write (6,*) 'TERPSICHORE INPUT: no active Boozer modes',
      &       ' LMNB=',LMNB
         end if
-        error stop 'TERPSICHORE Boozer mode table is empty'
+        call tpr_input_error('Boozer mode table is empty')
+        return
       end if
       if (LFRZ(0,0) .eq. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT: required (M,N)=(0,0) ',
@@ -724,14 +736,18 @@ C     The axis mode must be present before ML(N) is built without it.
           write (6,*) 'TERPSICHORE INPUT: required (M,N)=(0,0)',
      &       ' Boozer mode is absent'
         end if
-        error stop 'TERPSICHORE Boozer table lacks the axis mode'
+        call tpr_input_error('Boozer table lacks the axis mode')
+        return
       end if
-      if (LMNB .lt. LMNV+1) then
+C...  Every LMNV-range loop below indexes TCOS/TSIN/FVJAC/FR/FZ, all
+C...  allocated with first extent LMNB, so the invariant is LMNB >= LMNV.
+      if (LMNB .lt. LMNV) then
         write (iunit_16,*) 'TERPSICHORE INPUT: LMNB=',LMNB,
-     &       ' must be at least LMNV+1=',LMNV+1
+     &       ' must be at least LMNV=',LMNV
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: LMNB=',LMNB,
-     &       ' must be at least LMNV+1=',LMNV+1
-        error stop 'TERPSICHORE Boozer table is too small'
+     &       ' must be at least LMNV=',LMNV
+        call tpr_input_error('Boozer table is too small')
+        return
       end if
 C... FORMERLY Variables in Common Block /TRIGGS/ ...
       allocate (MX(LMNV),NX(LMNV),ML(LMNB-1),NL(LMNB-1),
@@ -874,7 +890,7 @@ C
         do J = 1,NRHO
           do M = 0,MM
             do N = NMIN,NMAX
-              do L = 1,LMNV
+              do L = 1,LMNL
                 if (ML(L).eq.M .and. NL(L).eq.N*NPER) then
                   FVLI(L,J-1) = FLI(M,N,J)
                 end if
@@ -1084,13 +1100,15 @@ C     AUXILIARY TABLE OF MODES FOR LAMBDA CALCULATION
               write (6,*) 'TERPSICHORE ERROR: lambda difference ',
      &            mxdif,nxdif,' exceeds LFX bounds'
             end if
-            error stop 'TERPSICHORE lambda difference out of bounds'
+            call tpr_input_error('lambda difference out of bounds')
+            return
           end if
           if (lfx(mxdif,nxdif) .le. 0) then
             if (lss .ge. lssl) then
               write (iunit_16,1028) lssl,lss+1
               if (lscreen_trp) write (6,1028) lssl,lss+1
-              error stop 'TERPSICHORE lambda mode table is undersized'
+              call tpr_input_error('lambda mode table is undersized')
+              return
             end if
             lfx(mxdif,nxdif) = 1
             lss = lss + 1
@@ -1112,13 +1130,15 @@ C     AUXILIARY TABLE OF MODES FOR LAMBDA CALCULATION
               write (6,*) 'TERPSICHORE ERROR: lambda sum ',mxdif,nxdif,
      &            ' exceeds LFX bounds'
             end if
-            error stop 'TERPSICHORE lambda sum out of bounds'
+            call tpr_input_error('lambda sum out of bounds')
+            return
           end if
           if (lfx(mxdif,nxdif) .le. 0) then
             if (lss .ge. lssl) then
               write (iunit_16,1028) lssl,lss+1
               if (lscreen_trp) write (6,1028) lssl,lss+1
-              error stop 'TERPSICHORE lambda mode table is undersized'
+              call tpr_input_error('lambda mode table is undersized')
+              return
             end if
             lfx(mxdif,nxdif) = 1
             lss = lss + 1
@@ -1141,7 +1161,8 @@ C
       if (NI /= NSI) then
          write (iunit_16,1029)ni,nsi
          IF (lscreen_trp) write (6,1029)ni,nsi
-         error stop 'TERPSICHORE NI does not match equilibrium'
+         call tpr_input_error('NI does not match equilibrium')
+         return
       end if
 !      if (lmnb /= mlmnb) then
 !         IF (lscreen_trp)       write (6,1030)mlmnb,lmnb
@@ -1289,6 +1310,10 @@ C
 C     COSPOL: COMPUTES ANGLES AND TRIGONOMETRIC FUNCTIONS.
 C
 C-----------------------------------------------------------------------
+C     Guard: an EQINVM validation failure leaves the equilibrium tables
+C     unbuilt, so an embedding host that ignores lrun_error must not run
+C     this stage on them.
+      if (lrun_error) return
       call cospol(nper,nj,njk,lmnv,lss,lmap,tpi,dth,dph,mx,nx,msx,nsx,
      &            tor,pol,tsin,tcos,tsc)
 C-----------------------------------------------------------------------
@@ -1445,6 +1470,10 @@ C
 C     PERFORM MAPPING TO BOOZER COORDINATES.
 C
 C      do 10 i = 1,ni
+C     Guard: an EQINVM validation failure leaves the equilibrium tables
+C     unbuilt, so an embedding host that ignores lrun_error must not run
+C     this stage on them.
+      if (lrun_error) return
       call vmtobo(ni,njk,nj,lmnb,lmnl,nper,lmnb0,lvmtpr,tpi,dtdp,dph,
      &            dth,fpp,ftp,cjv,civ,mb,nb,ml,nl,tsin,tcos,vbp,vbt,
      &            vbsq,vjac,r,z,vl,phv,fvl,fr,fz,fphv,fphvt,fphvp,fbsq,
@@ -1706,12 +1735,14 @@ C
      &       EPSPAM,' must be finite and positive'
         error stop 'TERPSICHORE invalid EPSPAM'
       end if
-      if (IGREEN .ne. 0) then
+      if (ivac .eq. 0 .and. IGREEN .ne. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT: IGREEN=',IGREEN,
-     &       ' unsupported; only IGREEN=0 is implemented'
+     &       ' unsupported at IVAC=0; only IGREEN=0 is implemented',
+     &       ' (IGREEN is ignored when IVAC /= 0)'
         if (lscreen_trp) then
           write (6,*) 'TERPSICHORE INPUT: IGREEN=',IGREEN,
-     &       ' unsupported; only IGREEN=0 is implemented'
+     &       ' unsupported at IVAC=0; only IGREEN=0 is implemented',
+     &       ' (IGREEN is ignored when IVAC /= 0)'
         end if
         error stop 'TERPSICHORE Green vacuum operator is unavailable'
       end if
