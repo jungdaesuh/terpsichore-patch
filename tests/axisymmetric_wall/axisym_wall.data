@@ -1,0 +1,46 @@
+            axisym_wall
+C
+C        MM  NMIN  NMAX   MMS NSMIN NSMAX NPROCS INSOL
+         20     0     0    14     1     1     1     0
+C
+C        NJ    NK  IVAC  LSSL  LSSD MMAXDF NMAXDF
+        121    16    32 12000  4000    230     38
+C
+C     TABLE OF FOURIER COEFFIENTS FOR BOOZER COORDINATES
+C     EQUILIBRIUM SETTINGS ARE COMPUTED FROM FIT/VMEC
+C
+C M=  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6  N
+      1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0  0
+C
+      LLAMPR      LVMTPR      LMETPR      LFOUPR
+           0           0           0           0
+      LLHSPR      LRHSPR      LEIGPR      LEFCPR
+           0           0           1           1
+      LXYZPR      LIOTPL      LDW2PL      LEFCPL
+           0           1           1           1
+      LCURRF      LMESHP      LMESHV      LITERS
+           1           1           2           1
+      LXYZPL      LEFPLS      LEQVPL      LPRESS
+           1           1           0           0
+C
+C    PVAC        PARFAC      QONAX        QN         DSVAC       QVAC    NOWALL
+  1.6001e+00  0.0000e+00  1.0000e+00  0.0000e+00  2.5000e-01  1.6001e+00     -1
+
+C    AWALL       EWALL       DWALL       GWALL       DRWAL       DZWAL   NPWALL
+  1.2000e+00  0.0000e+00  0.0000e+00  0.0000e+00  0.0000e+00  0.0000e+00      0
+C
+C    RPLMIN       XPLO      DELTAJP      WCT        CURFAC
+  1.0000e-05  1.0000e-06  4.0000e-02  6.6667e-01  1.0000e+00  
+C
+C                                                             MODELK =      0
+C
+C     NUMBER OF EQUILIBRIUM FIELD PERIODS PER STABILITY PERIOD: NSTA =      1
+C
+C     TABLE OF FOURIER COEFFIENTS FOR STABILITY DISPLACEMENTS
+C
+C M=  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5  N
+      1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0  1
+C
+C   NEV NITMAX         AL0      EPSPAM IGREEN MPINIT
+      1   1500  -5.000E-01  1.0000E-06      0      0
+C

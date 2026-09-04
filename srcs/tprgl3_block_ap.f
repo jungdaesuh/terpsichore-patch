@@ -199,26 +199,24 @@ C      enddo
 !---CORRECT FOR TOROIDALLY MODULATED DISPLACEMENT OF CONDUCTING WALL
 !---THAT OCCURS IN SYSTEMS WITH HELICAL AXES.
 !       torwal = 0.5 * (rmxwal+rinwal-rmxpvi-rinpvi) * sqrt(awall)
-       torwal = 0.5 * (rmxwal+rinwal-rmxpvi-rinpvi) * awall ** wct
-       rmxwal = rmxwal - torwal
-       rinwal = rinwal - torwal
+!---THE AXIS IS HELICAL ONLY WHEN THE PVI CARRIES AN (m=0, |n|=NPER)
+!---HARMONIC; WITHOUT ONE (EVERY AXISYMMETRIC EQUILIBRIUM) THE
+!---MODULATION HAS NO ANCHOR AND NO PHYSICAL CONTENT, SO IT IS SKIPPED.
        lmnb1 = 0
        do l=1,ln0
          if (abs(nb(l)).eq.nper)then
            lmnb1=l
          end if
        end do
-       if (lmnb1.eq.0) then
-         if (lscreen_trp) write (6,206) nper
-         write (iunit_16,206) nper
-         lrun_error=.true.
-         return
+       if (lmnb1 .gt. 0) then
+         torwal = 0.5 * (rmxwal+rinwal-rmxpvi-rinpvi) * awall ** wct
+         rmxwal = rmxwal - torwal
+         rinwal = rinwal - torwal
+         do jk=1,njk
+           rwall(jk)  = rwall(jk)  - 0.5*torwal*(1.0+tcos(jk,lmnb1))
+           rpwall(jk) = rpwall(jk) - 0.5*torwal*nb(lmnb1)*tsin(jk,lmnb1)
+         end do
        end if
- 206   format('MISSING M=0 WALL HARMONIC WITH |N|=NPER:',i6)
-       do jk=1,njk
-         rwall(jk)  =  rwall(jk)  - 0.5*torwal*(1.0+tcos(jk,lmnb1))
-         rpwall(jk) =  rpwall(jk) - 0.5*torwal*nb(lmnb1)*tsin(jk,lmnb1)
-       end do
 C-- Fourier analysis of wall
         do l=1,lmnb
           FRW(l) = 0.

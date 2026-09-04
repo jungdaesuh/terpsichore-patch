@@ -330,8 +330,9 @@ printf '%-24s PASS (KO model, physical kinetic energy)\n' modelk_3_ko_physical
 # --- NOWALL: the three wall models the bundled deck never selects -----------
 #
 # NOWALL=-1 scales the m>0 harmonics of the plasma-vacuum interface by AWALL
-# (tprgl3_block_ap.f:142).  It is the path that needs the m=0, |n|=NPER anchor
-# whose absence tests/failure_paths pins as MISSING M=0 WALL HARMONIC, and one
+# (tprgl3_block_ap.f:142).  It is the path whose helical-axis wall term needs
+# the m=0, |n|=NPER anchor (skipped without one; tests/failure_paths covers
+# that as missing_wall_anchor), and one
 # of the two paths that write unit 19 and re-derive the wall spectrum file from
 # the PVI, so both extra products are compared here.  AWALL=2.0 keeps the
 # pseudo-vacuum surfaces from intersecting on this equilibrium.

@@ -77,6 +77,7 @@ tests/runner_outputs/run_output_close_regressions.sh
 tests/embedding/run_embedding_regressions.sh
 tests/determinism/run_determinism_regressions.sh
 tests/coverage/run_coverage_regressions.sh
+tests/axisymmetric_wall/run_axisymmetric_wall_regressions.sh
 ```
 
 The numerical suite exercises singular factorization, large mode-index products,
@@ -86,9 +87,13 @@ must be rejected nonzero at a named diagnostic and 2 that must still complete â€
 covering deck and equilibrium-header validation, angular/vacuum/radial bounds,
 integer-reciprocal field-period consistency and safe mode-index products,
 integral in-range equilibrium Fourier modes, mode-table capacity, vacuum
-failure propagation, iteration exhaustion, a missing wall harmonic, the
+failure propagation, iteration exhaustion, a wall deck whose helical-axis
+anchor harmonic is dropped (fails in the vacuum, not at the anchor), the
 `IGREEN` scoping, fixed-boundary operation, and rejection of `NEV /= 1` and
-`NITMAX = 1`. The converter suite builds both converter CLIs in
+`NITMAX = 1`. The axisymmetric-wall suite runs a bundled SPARC-class
+tokamak equilibrium with `NOWALL=-1`, which has no `(m=0, |n|=NPER)` harmonic,
+and requires the run to complete with the helical-axis wall term skipped and
+the eigenvalue within 1e-3 of its reference. The converter suite builds both converter CLIs in
 a disposable workspace, checks exact `fort.18` equality against the bundled
 reference for the bundled wout and for `NBSETS>0` and `NEXTCUR>0` variants of
 it, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode counts, and

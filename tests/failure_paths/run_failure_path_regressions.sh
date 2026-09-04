@@ -231,11 +231,20 @@ if grep -Eq 'RAYLEIGH QUOTIENT|PARVEC:' \
   exit 1
 fi
 
+# NOWALL=-1 with the (m=0, |n|=NPER) anchor dropped from this helical
+# equilibrium (deck row N=1 is n=NPER=3).  The helical-axis wall term is skipped
+# rather than rejected (F-26; the axisymmetric success case lives in
+# tests/axisymmetric_wall), and the run then fails for the real reason: without
+# its main helical harmonic the QAS3 boundary self-intersects in the vacuum.
 assert_fixture_line 24 '1 1 1 1 1 1'
 make_case missing_wall_anchor \
   -e '47s/     +1$/     -1/' \
   -e '24s/^[[:space:]]*1/      0/'
-require_failure missing_wall_anchor 'MISSING M=0 WALL HARMONIC'
+require_failure missing_wall_anchor 'VACUUM PSEUDO-SURFACES INTERSECT'
+if grep -Fq 'MISSING M=0 WALL HARMONIC' "$case_root/missing_wall_anchor/combined"; then
+  printf 'missing_wall_anchor was rejected for a skippable wall term\n' >&2
+  exit 1
+fi
 
 # The fixed-boundary eigenvalue sits close to marginal stability, so its
 # relative eigen-residual is about 340*EPSPAM (3.4e-2 at 1e-4, 3.3e-4 at
