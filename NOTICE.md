@@ -1,4 +1,4 @@
-\# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the "License")
+# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the "License")
 
 The SPC-EPFL TERPSICHORE code is an open source 3-D ideal-MHD stability code [see `LICENSE`](LICENSE)
 

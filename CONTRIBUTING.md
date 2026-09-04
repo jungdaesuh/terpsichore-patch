@@ -1,4 +1,4 @@
-\# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
+# Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
 
 # Contributing to TERPSICHORE
 
