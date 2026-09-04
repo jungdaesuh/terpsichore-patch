@@ -1,0 +1,275 @@
+! Copyright 2025 SPC-EPFL
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!----------------------------------------------------------------------
+!
+!     Embedding driver: three TERPSICHORE cases in ONE process, shaped
+!     like STELLOPT's host loop (STELLOPTV2/Sources/General/
+!     stellopt_kink.f90 on develop).
+!
+!     Per that file:
+!       :71-80   the host sets NI, MMAXDF, NMAXDF, MLMNV, MLMNB, IVAC,
+!                NVI, ND, ND1 and iunit_in once, before the case loop;
+!       :154-164 it sets NJ, NK, NJK, MLMNS, LSSL, LSSD, MD, MDY, NA and
+!                lscreen_trp per case, opens its own unit numbers, and
+!                REWINDs the equilibrium unit it keeps open across cases;
+!       :176-205 it calls TPRALLOC, EQINVM, VEQREC, MTASKB back to back
+!                with NO error test between them, tests lrun_error once
+!                after MTASKB (on failure: TPRDEALLOC and CYCLE), and
+!                otherwise runs STABIN, MTASKA, MTASKS_AP, TPRDEALLOC and
+!                reads wp/wk/omega/growth_global.
+!     This driver does exactly that, three times: good deck, a deck
+!     EQINVM rejects (QONAX=0), good deck again.
+!
+!     Two contracts are under test.  The lifecycle: without TPRDEALLOC
+!     the second EQINVM dies on "TERPSICHORE ALLOCATE FAILED: EQINVM
+!     LFRZ STAT=5014", libgfortran's already-allocated status.  The
+!     result contract: a rejected case must leave all four globals at
+!     tpr_result_unset (STELLOPT's bigno) so the host cannot mistake the
+!     previous case's eigenpair for this one's.
+!
+!     Deck note: this tree's EQINVM reads an "NJ NK IVAC LSSL LSSD
+!     MMAXDF NMAXDF" record (format 1017) that STELLOPT's shipped decks
+!     do not carry, so the assignments below are consistent with the
+!     bundled deck and are then re-read from it.  A host must supply
+!     that record; see README.
+!
+program test_inprocess_retry
+
+   use tpr_param
+
+   implicit none
+
+   character(len=*), parameter :: good_deck = 'accepted.data'
+   character(len=*), parameter :: bad_deck  = 'rejected.data'
+
+!  The eigenpair the bundled deck publishes, and the tolerances the QAS3
+!  oracle applies to these same four fields
+!  (tests/QAS3_fx_cur_bench_n1/check_QAS3_fx_cur_bench_n1.py:69-70:
+!  SIX_DIGIT_TOLERANCE = (2e-5, 1e-9) for WP and WK,
+!  HIGH_PRECISION_TOLERANCE = (2e-7, 2e-10) for the eigenvalue and the
+!  growth rate).
+   real, parameter :: ref_wp     = -9.94991E-05
+   real, parameter :: ref_wk     =  2.04284E+00
+   real, parameter :: ref_omega  = -4.87061836E-05
+   real, parameter :: ref_growth =  8.31507674E-03
+   real, parameter :: six_rel = 2.0E-05, six_abs = 1.0E-09
+   real, parameter :: high_rel = 2.0E-07, high_abs = 2.0E-10
+
+   integer :: icase
+   logical :: rejected
+
+   call host_dimensions
+
+!  The host opens the equilibrium once and REWINDs it per case.
+   open (unit=iunit_eq, file='fort.18', status='old', action='read',    &
+         form='formatted')
+
+   do icase = 1, 3
+
+      if (icase == 2) then
+         call run_case(icase, bad_deck, rejected)
+         if (.not. rejected) then
+            write (6,*) 'EMBEDDING FAILURE: rejected deck was accepted'
+            error stop 'embedding case 2 was not rejected'
+         end if
+         call require_sentinel(icase)
+         write (6,*) 'EMBEDDING CASE 2 REJECTED AS EXPECTED'
+      else
+         call run_case(icase, good_deck, rejected)
+         if (rejected) then
+            write (6,*) 'EMBEDDING FAILURE: good deck rejected, case', &
+                        icase
+            error stop 'embedding good case was rejected'
+         end if
+         call require_reference(icase)
+         write (6,*) 'EMBEDDING CASE COMPLETED, CASE', icase
+      end if
+
+   end do
+
+   close (iunit_eq)
+
+   write (6,*) 'EMBEDDING RETRY CONTRACT PASSED'
+
+contains
+
+!  stellopt_kink.f90:71-80 -- assigned once, before the case loop.
+   subroutine host_dimensions
+
+      NI     = 64
+      MMAXDF = 230
+      NMAXDF = 38
+      MLMNV  = 94
+      MLMNB  = 305
+      IVAC   = 16
+      NVI    = NI + IVAC
+      ND     = NVI
+      ND1    = ND + 1
+      iunit_in = 25
+
+!     Unit numbers deliberately away from their defaults: a write that
+!     still names a literal unit would land in fort.16/17/19/22/23,
+!     which the suite asserts are never created.
+      iunit_16 = 61
+      iunit_17 = 62
+      iunit_19 = 63
+      iunit_22 = 64
+      iunit_23 = 65
+
+   end subroutine host_dimensions
+
+!  stellopt_kink.f90:154-164 -- assigned per case.
+   subroutine per_case_dimensions
+
+      NJ    = 91
+      NK    = 73
+      NJK   = NJ * NK
+      MLMNS = 191
+      LSSL  = 4920
+      LSSD  = 1065
+      MD    = MLMNS
+      MDY   = MLMNS
+      NA    = (MD+MDY)*ND + MD
+      lscreen_trp = .true.
+
+   end subroutine per_case_dimensions
+
+!  One host case, stellopt_kink.f90:154-205.
+   subroutine run_case(icase, deck, case_rejected)
+
+      integer,          intent(in)  :: icase
+      character(len=*), intent(in)  :: deck
+      logical,          intent(out) :: case_rejected
+
+      external :: TPRALLOC, EQINVM, VEQREC, MTASKB, STABIN, MTASKA
+      external :: MTASKS_AP, TPRDEALLOC
+
+      call per_case_dimensions
+
+      rewind (iunit_eq)
+      open (unit=iunit_in, file=deck, status='old', action='read')
+      call open_case_unit(iunit_16, '16', icase, 'formatted')
+      call open_case_unit(iunit_17, '17', icase, 'formatted')
+      call open_case_unit(iunit_19, '19', icase, 'formatted')
+      call open_case_unit(iunit_22, '22', icase, 'formatted')
+      call open_case_unit(iunit_23, '23', icase, 'unformatted')
+
+      call TPRALLOC
+      call EQINVM
+      call VEQREC
+      call MTASKB
+
+      if (lrun_error) then
+         case_rejected = .true.
+      else
+         call STABIN
+         call MTASKA
+         call MTASKS_AP
+         case_rejected = lrun_error
+      end if
+
+      call TPRDEALLOC
+
+      close (iunit_in)
+      close (iunit_16)
+      close (iunit_17)
+      close (iunit_19)
+      close (iunit_22)
+      close (iunit_23)
+
+   end subroutine run_case
+
+   subroutine open_case_unit(unit_number, tag, icase, file_form)
+
+      integer,          intent(in) :: unit_number, icase
+      character(len=*), intent(in) :: tag, file_form
+
+      character(len=32) :: file_name
+
+      write (file_name,'(a,a,a,i0)') 'embed_', tag, '.case', icase
+      open (unit=unit_number, file=file_name, status='replace',         &
+            form=file_form)
+
+   end subroutine open_case_unit
+
+!  A completed case must publish the bundled deck's eigenpair.
+   subroutine require_reference(icase)
+
+      integer, intent(in) :: icase
+
+      call require_close('wp_global', wp_global, ref_wp,               &
+                         six_rel, six_abs, icase)
+      call require_close('wk_global', wk_global, ref_wk,               &
+                         six_rel, six_abs, icase)
+      call require_close('omega_global', omega_global, ref_omega,      &
+                         high_rel, high_abs, icase)
+      call require_close('growth_global', growth_global, ref_growth,   &
+                         high_rel, high_abs, icase)
+
+   end subroutine require_reference
+
+!  A rejected case must publish nothing.
+   subroutine require_sentinel(icase)
+
+      integer, intent(in) :: icase
+
+      call require_unset('wp_global', wp_global, icase)
+      call require_unset('wk_global', wk_global, icase)
+      call require_unset('omega_global', omega_global, icase)
+      call require_unset('growth_global', growth_global, icase)
+
+   end subroutine require_sentinel
+
+   subroutine require_unset(name, actual, icase)
+
+      character(len=*), intent(in) :: name
+      real,             intent(in) :: actual
+      integer,          intent(in) :: icase
+
+      if (actual /= tpr_result_unset) then
+         write (6,'(a,i0,a,a,a,1p1e16.8)')                             &
+            ' EMBEDDING FAILURE: case ', icase, ' left ', name,        &
+            ' off the sentinel: ', actual
+         error stop 'rejected case published a result'
+      end if
+      write (6,'(a,a,a,i0)') ' EMBEDDING SENTINEL OK ', name,          &
+                             ' CASE ', icase
+
+   end subroutine require_unset
+
+!  The oracle's rule: |a-e| <= max(abs_tol, rel_tol*max(|a|,|e|)).
+   subroutine require_close(name, actual, expected, rel_tol, abs_tol,  &
+                            icase)
+
+      character(len=*), intent(in) :: name
+      real,             intent(in) :: actual, expected, rel_tol, abs_tol
+      integer,          intent(in) :: icase
+
+      real :: tolerance
+
+      tolerance = max(abs_tol, rel_tol*max(abs(actual), abs(expected)))
+      if (abs(actual-expected) > tolerance) then
+         write (6,'(a,i0,a,a)') ' EMBEDDING FAILURE: case ', icase,    &
+            ' published a wrong ', name
+         write (6,'(a,1p1e16.8,a,1p1e16.8,a,1p1e16.8)')                &
+            ' actual ', actual, ' expected ', expected,                &
+            ' tolerance ', tolerance
+         error stop 'published result is outside the oracle tolerance'
+      end if
+      write (6,'(a,a,a,i0,a,1p1e16.8)') ' EMBEDDING RESULT OK ', name, &
+                                        ' CASE ', icase, ' = ', actual
+
+   end subroutine require_close
+
+end program test_inprocess_retry

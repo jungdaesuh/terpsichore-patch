@@ -51,6 +51,11 @@ C.. External Calls ..
       external FILTER, PAMERA, ENERGY, PARVEC
      &        , TPRALLOC_S
 C
+C     A REJECTED DECK MUST NOT REACH THE SOLVER: STABIN AND MTASKA now
+C     RETURN INSTEAD OF TERMINATING, SO THE HOST'S SEQUENCE RUNS THROUGH
+C     TO ITS CHECKPOINT WITH THE RESULT GLOBALS LEFT AT THE SENTINEL.
+      if (lrun_error) return
+C
 C..   SET DIMENSIONS FOR PAMERA
       MD  = LMNS
       MDY = LMNS
@@ -175,6 +180,11 @@ C
      &              NCASE)
 C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
 C
+C     PAMERA REPORTS NONCONVERGENCE AND A FAILED RESIDUAL GATE THROUGH
+C     lrun_error AND RETURNS.  STOPPING HERE IS WHAT KEEPS THE RESULT
+C     GLOBALS AT THE SENTINEL: ENERGY AND PARVEC BELOW WOULD OTHERWISE
+C     PUBLISH AN EIGENPAIR THAT DID NOT PASS ITS OWN GATE.
+        if (lrun_error) return
 C
 C-----------------------------------------------------------------------
 C
@@ -186,6 +196,13 @@ C-----------------------------------------------------------------------
         call ENERGY(NI,IVAC,LMNS,S,XI,ETA,BU,BL,AI,CC,DI,EI,FI,GI,
      &                  HI,WLK,BA,BB,BC,BD,BE,BF,BG,BH,WPSI,OMEGA2,WP,WK
      &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY)
+C
+C     PUBLISH THE RESULTS THE EMBEDDING HOST READS ONCE MTASKS_AP
+C     RETURNS (stellopt_kink.f90:203-206).  GROWTH IS PUBLISHED INSIDE
+C     ENERGY, WHERE IT IS COMPUTED.
+        wp_global    = WP
+        wk_global    = WK
+        omega_global = OMEGA2
 C-----------------------------------------------------------------------
 C
 C     PARVEC: COMPUTES FOURIER AMPLITUDES OF THE COMPONENT OF THE

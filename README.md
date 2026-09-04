@@ -68,6 +68,7 @@ tests/numerics/run_numerics.sh
 tests/failure_paths/run_failure_path_regressions.sh
 tests/converters/run_converter_regressions.sh
 tests/runner_signals/run_runner_signal_regressions.sh
+tests/embedding/run_embedding_regressions.sh
 ```
 
 The numerical suite exercises singular factorization, the Mercier denominator
@@ -82,7 +83,73 @@ counts, and a non-positive `NS` header dimension are each rejected without
 The signal-status suite terminates the two long-running regression entry points
 it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
+The embedding suite builds `libterpsichore.a`, links a STELLOPT-shaped driver
+against it, and runs three cases in one process to assert the contract below.
 Set `TMPDIR` to select the scratch filesystem.
+
+### Embedding / repeated in-process runs
+
+TERPSICHORE can be linked into a host that runs many cases in one process.
+`make -C srcs lib` builds `libterpsichore.a`, which is every object except the
+main program, so the host supplies its own.
+
+The sequence, and STELLOPT's `stellopt_kink.f90` on `develop` as the reference
+host, is:
+
+```
+call TPRALLOC          ! per-run reset
+call EQINVM            ! reads the deck on iunit_in and fort.18 on iunit_eq
+call VEQREC
+call MTASKB
+if (lrun_error) then   ! the host's single checkpoint
+   call TPRDEALLOC     ! and move to the next case
+else
+   call STABIN
+   call MTASKA
+   call MTASKS_AP
+   call TPRDEALLOC
+end if
+```
+
+`VEQREC`, `MTASKB`, `MTASKA` and `MTASKS_AP` each return immediately when
+`lrun_error` is set, so no stage between `EQINVM` and the checkpoint needs its
+own test, and no stage terminates the process on a rejected deck. The
+standalone `materp` runs the same sequence and terminates nonzero after
+`EQINVM`, after `STABIN` and after `MTASKS_AP`.
+
+**Lifecycle.** `TPRALLOC` (no arguments) clears `lrun_error` and arms the
+result globals; it allocates nothing, because the array extents come from the
+deck. The three array allocators therefore run where those extents exist:
+`TPRALLOC_B` at the tail of `EQINVM` (sized by `LMNB`/`LMNL`), `TPRALLOC_A` at
+the head of `MTASKA` and `TPRALLOC_S` at the head of `MTASKS_AP` (both sized by
+`LMNS`). `TPRDEALLOC` (no arguments) is their single inverse: it releases every
+module-scope allocatable in the tree, is guarded by `allocated()` so a
+partially built run is safe, and may be called twice. Call it on the rejected
+path as well as the completed one — without it the next `EQINVM` fails its
+`LFRZ` allocation.
+
+**Results.** After `MTASKS_AP` the host reads `wp_global`, `wk_global`,
+`omega_global` and `growth_global` from `tpr_param`. `TPRALLOC` arms all four
+with `tpr_result_unset = 1.0E+10`, which is STELLOPT's `bigno`
+(`LIBSTELL/Sources/STELLOPT/stellopt_globals.f90:22`), so a case that never
+reaches `ENERGY` — rejected, nonconverged, or failing the residual gate —
+leaves the sentinel in place rather than the previous case's eigenpair.
+
+**Units.** The host owns `iunit_in`, `iunit_16`, `iunit_17`, `iunit_19`,
+`iunit_22`, `iunit_23` and `iunit_eq` in `tpr_param` and may point them
+anywhere; `iunit_23` is unformatted. The two scratch files `tpr16_dat_pvi` and
+`tpr16_dat_wall` are written on hard-wired unit 89 under hard-wired names with
+`STATUS='REPLACE'`, so repeated cases in one working directory overwrite them
+instead of failing; a host that needs to keep them must copy them out between
+cases.
+
+**Deck record.** This tree's `EQINVM` reads an `NJ NK IVAC LSSL LSSD MMAXDF
+NMAXDF` record (format 1017, deck line 7 of the bundled deck) that STELLOPT's
+shipped decks do not carry. A host must add that record to each deck it writes;
+the values the host assigns to the same module variables before the call are
+overwritten by it. `MLMNV`, `MLMNB` and `MLMNS` are declared for the host's
+benefit and are not read by this tree, which derives `LMNV`, `LMNB` and `LMNS`
+from the deck.
 
 ## License
 The code is open source with Apache 2.0 license, see [`License`](LICENSE)

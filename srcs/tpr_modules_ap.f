@@ -50,7 +50,27 @@ C
       integer :: iunit_19 = 19
       integer :: iunit_22 = 22
       integer :: iunit_23 = 23
-!      real    :: wp_global, wk_global, omega_global, growth_global
+C
+C     Sentinel the result globals below carry until a run computes them.
+C     It is STELLOPT's bigno, declared in
+C     LIBSTELL/Sources/STELLOPT/stellopt_globals.f90:22 as
+C     "REAL(rprec), PARAMETER :: bigno = 1.0E+10" and re-exported through
+C     stellopt_runtime; stellopt_kink.f90 assigns exactly that value to
+C     wp_kink/wk_kink/omega_kink/growth_kink when a case is rejected.
+      real, parameter :: tpr_result_unset = 1.0E+10
+C
+C     Result globals.  MTASKS_AP publishes them after ENERGY; a run that
+C     never reaches ENERGY leaves them at the sentinel, which is how an
+C     embedding host tells a rejected case from a computed one.
+      real :: wp_global     = tpr_result_unset
+      real :: wk_global     = tpr_result_unset
+      real :: omega_global  = tpr_result_unset
+      real :: growth_global = tpr_result_unset
+C
+C     Host-assigned mode-count bounds (stellopt_kink.f90:74,75,157).
+C     Declared so the host can set them; this tree derives LMNV, LMNB
+C     and LMNS from the deck in EQINVM and STABIN and never reads these.
+      integer :: MLMNV, MLMNB, MLMNS
 
       contains
 

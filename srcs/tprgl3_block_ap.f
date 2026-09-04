@@ -65,7 +65,12 @@ C     CALCULATE R/Z/PHI EXPRESSIONS ON THE PLASMA-VACUUM INTERFACE
 C     AND THEIR DERIVATIVES SUCH THAT THE GEOMETRY CONTINUES SMOOTHLY.
       ln0 = 0
       ln1 = 1
-      open (89,file='tpr16_dat_pvi',status='new',form='formatted')
+C     STATUS='REPLACE', not 'NEW': the name is hard-wired, so an
+C     embedding host that runs many cases in one working directory
+C     would abort on the second one.  The unit is closed as soon as
+C     the spectrum is written, for the same reason.
+      open (89,file='tpr16_dat_pvi',status='replace',
+     &      form='formatted')
          rewind (89)
          write(89, *) lmnb, nper
       do l = 1,lmnb
@@ -373,7 +378,12 @@ C-- Print ot wall for plotting
        write(iunit_19,213) k, rwall(jk), zwall(jk), rpvi(jk), zpvi(jk)
       end do
 C.... PRINT WALL FOURIER SPECTRUM FROM EXTENDED PVI OR GATO PVI
-      open (89,file='tpr16_dat_wall',status='new',form='formatted')
+C     STATUS='REPLACE', not 'NEW': the name is hard-wired, so an
+C     embedding host that runs many cases in one working directory
+C     would abort on the second one.  The unit is closed as soon as
+C     the spectrum is written, for the same reason.
+      open (89,file='tpr16_dat_wall',status='replace',
+     &      form='formatted')
          rewind (89)
          write(89, *) lmnb, nper
 !          lmn=min(LMNB,lmn)

@@ -309,6 +309,408 @@ C... FORMERLY Variables in Common Block /EIGVEC/ ...
      &     'TPRALLOC_S EIGVEC',ierr_eigv)
 C
       end subroutine TPRALLOC_S
+CDIRD NOLIST
+!
+C-----------------------------------------------------------------------
+C  03.09.26        LAST MODIFICATION 03.09.26     UHS: tpralloc  DATA D
+C-----------------------------------------------------------------------
+C
+      subroutine TPRALLOC
+C
+C     PER-RUN RESET, CALLED BY THE HOST BEFORE EQINVM
+C     (stellopt_kink.f90: CALL TPRALLOC / CALL EQINVM / ...).  IT CLEARS
+C     THE ERROR FLAG AND ARMS THE RESULT GLOBALS WITH THE SENTINEL, SO A
+C     CASE THAT IS REJECTED BEFORE ENERGY CANNOT HAND THE HOST THE
+C     PREVIOUS CASE'S EIGENPAIR.
+C
+C     IT ALLOCATES NOTHING.  THE ARRAY ALLOCATORS CANNOT RUN HERE
+C     BECAUSE THEIR EXTENTS DO NOT EXIST YET: TPRALLOC_B IS SIZED BY
+C     LMNB/LMNL, WHICH EQINVM DERIVES FROM THE BOOZER TABLE, AND
+C     TPRALLOC_A/TPRALLOC_S ARE SIZED BY LMNS, WHICH STABIN DERIVES FROM
+C     THE STABILITY TABLE.  THEY THEREFORE RUN AT THE TAIL OF EQINVM,
+C     THE HEAD OF MTASKA AND THE HEAD OF MTASKS_AP RESPECTIVELY, AND
+C     TPRDEALLOC BELOW IS THE SINGLE INVERSE OF ALL THREE.
+C
+      use tpr_param
+C
+      implicit none
+C
+      lrun_error    = .false.
+      wp_global     = tpr_result_unset
+      wk_global     = tpr_result_unset
+      omega_global  = tpr_result_unset
+      growth_global = tpr_result_unset
+C
+      end subroutine TPRALLOC
+CDIRD NOLIST
+!
+C-----------------------------------------------------------------------
+C  02.09.26        LAST MODIFICATION 02.09.26     UHS: tprdealloc DATA D
+C-----------------------------------------------------------------------
+C
+C     RELEASE EVERY MODULE-SCOPE ALLOCATABLE THIS TREE OWNS, SO THAT A
+C     HOST PROCESS (STELLOPT: CALL TPRALLOC ... CALL TPRDEALLOC) CAN RUN
+C     A SECOND CASE WITHOUT HITTING 'ALREADY ALLOCATED'.  THIS IS THE
+C     SINGLE INVERSE OF EVERY MODULE-VARIABLE ALLOCATE IN THE TREE, AND
+C     THE GROUPS BELOW NAME THE ALLOCATOR THEY MIRROR:
+C       TPRALLOC_B / TPRALLOC_A / TPRALLOC_S (this file, above),
+C       EQINVM (LFRZ, THE MODE TABLES, THE RADIAL PROFILES, THE VMEC
+C       FORCE FOURIER SET AND THE PRESCRIBED WALL SPECTRUM) AND STABIN
+C       (THE STABILITY MODE TABLE, QL AND TSS).
+C     EVERY RELEASE IS GUARDED BY ALLOCATED(), BECAUSE A REJECTED RUN
+C     RETURNS FROM EQINVM PART WAY THROUGH ITS ALLOCATIONS AND A
+C     COMPLETED RUN HAS ALREADY FREED PART OF THE SET IN MTASKS_AP.
+C     ROUTINE-LOCAL ALLOCATABLES (FOURIN, PAMERA, THE EQINVM READ
+C     BUFFERS) ARE NOT LISTED: THEY ARE FREED WHERE THEY ARE CREATED.
+C
+      subroutine TPRDEALLOC
+C
+      use tpr_param
+C
+      use triggs
+      use vmcrsp
+      use lambda
+      use boomet
+      use bderiv
+      use mappin
+      use boofou
+      use boorsp
+      use colamn
+      use comerc
+      use vacfun
+      use cwalls
+      use auxsta
+      use stamat
+      use staxtr
+      use cotska
+      use pammat
+      use copmat
+      use vgreen
+      use recd2w
+      use eigvec
+      use radfct
+      use vmcfou
+      use walfou
+C
+      implicit none
+C
+C...  ALLOCATED IN TPRALLOC_B
+C...  /TRIGGS/
+      if (allocated(TCOS)) deallocate (TCOS)
+      if (allocated(TSIN)) deallocate (TSIN)
+      if (allocated(tsss)) deallocate (tsss)
+      if (allocated(POL)) deallocate (POL)
+      if (allocated(TOR)) deallocate (TOR)
+      if (allocated(TSC)) deallocate (TSC)
+C...  /VMCRSP/
+      if (allocated(RV)) deallocate (RV)
+      if (allocated(ZV)) deallocate (ZV)
+      if (allocated(RVT)) deallocate (RVT)
+      if (allocated(ZVT)) deallocate (ZVT)
+      if (allocated(RVP)) deallocate (RVP)
+      if (allocated(ZVP)) deallocate (ZVP)
+      if (allocated(RVQ)) deallocate (RVQ)
+      if (allocated(RVQT)) deallocate (RVQT)
+      if (allocated(GTTV)) deallocate (GTTV)
+      if (allocated(GTPV)) deallocate (GTPV)
+      if (allocated(GPPV)) deallocate (GPPV)
+      if (allocated(VJAC)) deallocate (VJAC)
+      if (allocated(VBT)) deallocate (VBT)
+      if (allocated(VBP)) deallocate (VBP)
+      if (allocated(VBSQ)) deallocate (VBSQ)
+      if (allocated(SIGMAV)) deallocate (SIGMAV)
+      if (allocated(TAUV)) deallocate (TAUV)
+      if (allocated(PARPV)) deallocate (PARPV)
+      if (allocated(PERPV)) deallocate (PERPV)
+C...  /LAMBDA/
+      if (allocated(VL)) deallocate (VL)
+      if (allocated(vlt)) deallocate (vlt)
+      if (allocated(vlp)) deallocate (vlp)
+      if (allocated(PSIVT)) deallocate (PSIVT)
+      if (allocated(PSIVP)) deallocate (PSIVP)
+      if (allocated(PGPPV)) deallocate (PGPPV)
+      if (allocated(PGTTV)) deallocate (PGTTV)
+      if (allocated(PGTPV)) deallocate (PGTPV)
+C...  /BOOMET/
+      if (allocated(BJAC)) deallocate (BJAC)
+      if (allocated(BJACS)) deallocate (BJACS)
+      if (allocated(GTTL)) deallocate (GTTL)
+      if (allocated(GTPL)) deallocate (GTPL)
+      if (allocated(GPPL)) deallocate (GPPL)
+      if (allocated(GSSL)) deallocate (GSSL)
+      if (allocated(GSTL)) deallocate (GSTL)
+      if (allocated(GSPL)) deallocate (GSPL)
+      if (allocated(GSsu)) deallocate (GSsu)
+C...  /BDERIV/
+      if (allocated(BT)) deallocate (BT)
+      if (allocated(BP)) deallocate (BP)
+      if (allocated(BSQ)) deallocate (BSQ)
+      if (allocated(SIGBS)) deallocate (SIGBS)
+C...  /MAPPIN/
+      if (allocated(VQ)) deallocate (VQ)
+      if (allocated(sqgbsq)) deallocate (sqgbsq)
+      if (allocated(VALF)) deallocate (VALF)
+      if (allocated(VGAM)) deallocate (VGAM)
+      if (allocated(THV)) deallocate (THV)
+      if (allocated(VALFT)) deallocate (VALFT)
+      if (allocated(VGAMT)) deallocate (VGAMT)
+      if (allocated(VJTOBJ)) deallocate (VJTOBJ)
+C...  /BOOFOU/
+      if (allocated(FRI)) deallocate (FRI)
+      if (allocated(FZI)) deallocate (FZI)
+      if (allocated(FR)) deallocate (FR)
+      if (allocated(FZ)) deallocate (FZ)
+      if (allocated(FPHV)) deallocate (FPHV)
+      if (allocated(FPHVT)) deallocate (FPHVT)
+      if (allocated(FPHVP)) deallocate (FPHVP)
+      if (allocated(fbsq)) deallocate (fbsq)
+      if (allocated(FBJAC)) deallocate (FBJAC)
+      if (allocated(FSIGMB)) deallocate (FSIGMB)
+      if (allocated(FTAUB)) deallocate (FTAUB)
+      if (allocated(FGPARP)) deallocate (FGPARP)
+      if (allocated(FGPERP)) deallocate (FGPERP)
+      if (allocated(FPHVI)) deallocate (FPHVI)
+      if (allocated(FSIGBS)) deallocate (FSIGBS)
+      if (allocated(FPARJP)) deallocate (FPARJP)
+      if (allocated(FPARK)) deallocate (FPARK)
+      if (allocated(FVGAM)) deallocate (FVGAM)
+      if (allocated(FVALF)) deallocate (FVALF)
+      if (allocated(FVB)) deallocate (FVB)
+      if (allocated(fvq)) deallocate (fvq)
+C...  /BOORSP/
+      if (allocated(R)) deallocate (R)
+      if (allocated(Z)) deallocate (Z)
+      if (allocated(phv)) deallocate (phv)
+      if (allocated(RI)) deallocate (RI)
+      if (allocated(ZI)) deallocate (ZI)
+      if (allocated(phvi)) deallocate (phvi)
+      if (allocated(RT)) deallocate (RT)
+      if (allocated(ZT)) deallocate (ZT)
+      if (allocated(rs)) deallocate (rs)
+      if (allocated(RP)) deallocate (RP)
+      if (allocated(ZP)) deallocate (ZP)
+      if (allocated(zs)) deallocate (zs)
+      if (allocated(RSq)) deallocate (RSq)
+      if (allocated(vkernl)) deallocate (vkernl)
+      if (allocated(SIGMAB)) deallocate (SIGMAB)
+      if (allocated(TAUB)) deallocate (TAUB)
+      if (allocated(GPARP)) deallocate (GPARP)
+      if (allocated(GPERP)) deallocate (GPERP)
+      if (allocated(PPHOTJ)) deallocate (PPHOTJ)
+      if (allocated(PARJP)) deallocate (PARJP)
+      if (allocated(PARKUR)) deallocate (PARKUR)
+      if (allocated(PHVP)) deallocate (PHVP)
+      if (allocated(PHVT)) deallocate (PHVT)
+C...  /COLAMN/
+      if (allocated(AL)) deallocate (AL)
+      if (allocated(gla)) deallocate (gla)
+      if (allocated(dna)) deallocate (dna)
+      if (allocated(dnb)) deallocate (dnb)
+C...  /COMERC/
+      if (allocated(BGRADG)) deallocate (BGRADG)
+C...  /VACFUN/
+      if (allocated(rpvi)) deallocate (rpvi)
+      if (allocated(rppvi)) deallocate (rppvi)
+      if (allocated(rstpvi)) deallocate (rstpvi)
+      if (allocated(vpvi)) deallocate (vpvi)
+      if (allocated(vppvi)) deallocate (vppvi)
+      if (allocated(vstpvi)) deallocate (vstpvi)
+      if (allocated(zpvi)) deallocate (zpvi)
+      if (allocated(zppvi)) deallocate (zppvi)
+      if (allocated(zstpvi)) deallocate (zstpvi)
+      if (allocated(rtpvi)) deallocate (rtpvi)
+      if (allocated(rspvi)) deallocate (rspvi)
+      if (allocated(rsppvi)) deallocate (rsppvi)
+      if (allocated(vtpvi)) deallocate (vtpvi)
+      if (allocated(vspvi)) deallocate (vspvi)
+      if (allocated(vsppvi)) deallocate (vsppvi)
+      if (allocated(ztpvi)) deallocate (ztpvi)
+      if (allocated(zspvi)) deallocate (zspvi)
+      if (allocated(zsppvi)) deallocate (zsppvi)
+      if (allocated(rvac)) deallocate (rvac)
+C...  /CWALLS/
+      if (allocated(rwall)) deallocate (rwall)
+      if (allocated(rtwall)) deallocate (rtwall)
+      if (allocated(rpwall)) deallocate (rpwall)
+      if (allocated(zwall)) deallocate (zwall)
+      if (allocated(ztwall)) deallocate (ztwall)
+      if (allocated(zpwall)) deallocate (zpwall)
+C
+C...  ALLOCATED IN TPRALLOC_A
+C...  /AUXSTA/
+      if (allocated(C0)) deallocate (C0)
+      if (allocated(C1)) deallocate (C1)
+      if (allocated(C2)) deallocate (C2)
+      if (allocated(C3)) deallocate (C3)
+      if (allocated(C4)) deallocate (C4)
+      if (allocated(C5)) deallocate (C5)
+      if (allocated(C6)) deallocate (C6)
+      if (allocated(C7)) deallocate (C7)
+      if (allocated(C8)) deallocate (C8)
+      if (allocated(C9)) deallocate (C9)
+      if (allocated(C10)) deallocate (C10)
+      if (allocated(C11)) deallocate (C11)
+C...  /STAMAT/
+      if (allocated(A)) deallocate (A)
+      if (allocated(B)) deallocate (B)
+      if (allocated(C)) deallocate (C)
+      if (allocated(D)) deallocate (D)
+      if (allocated(E)) deallocate (E)
+      if (allocated(F)) deallocate (F)
+      if (allocated(G)) deallocate (G)
+      if (allocated(H)) deallocate (H)
+      if (allocated(BA)) deallocate (BA)
+      if (allocated(BB)) deallocate (BB)
+      if (allocated(BC)) deallocate (BC)
+      if (allocated(BD)) deallocate (BD)
+      if (allocated(BE)) deallocate (BE)
+      if (allocated(BF)) deallocate (BF)
+      if (allocated(BG)) deallocate (BG)
+      if (allocated(BH)) deallocate (BH)
+      if (allocated(BL)) deallocate (BL)
+      if (allocated(BU)) deallocate (BU)
+C...  /STAXTR/
+      if (allocated(bBL)) deallocate (bBL)
+      if (allocated(bBU)) deallocate (bBU)
+C...  /COTSKA/
+      if (allocated(cna)) deallocate (cna)
+      if (allocated(cnb)) deallocate (cnb)
+C
+C...  ALLOCATED IN TPRALLOC_S
+C...  /PAMMAT/
+      if (allocated(BT1)) deallocate (BT1)
+      if (allocated(BT2)) deallocate (BT2)
+      if (allocated(BTY1)) deallocate (BTY1)
+      if (allocated(BTY2)) deallocate (BTY2)
+      if (allocated(CTE1)) deallocate (CTE1)
+      if (allocated(CTE2)) deallocate (CTE2)
+      if (allocated(CTY1)) deallocate (CTY1)
+      if (allocated(CTY2)) deallocate (CTY2)
+      if (allocated(DIX)) deallocate (DIX)
+      if (allocated(DIY)) deallocate (DIY)
+      if (allocated(DT1)) deallocate (DT1)
+      if (allocated(DT2)) deallocate (DT2)
+      if (allocated(DTT1)) deallocate (DTT1)
+      if (allocated(DTT2)) deallocate (DTT2)
+      if (allocated(DTTY1)) deallocate (DTTY1)
+      if (allocated(DTTY2)) deallocate (DTTY2)
+      if (allocated(DTY1)) deallocate (DTY1)
+      if (allocated(DTY2)) deallocate (DTY2)
+      if (allocated(DX)) deallocate (DX)
+      if (allocated(DY)) deallocate (DY)
+      if (allocated(RPM)) deallocate (RPM)
+      if (allocated(RY)) deallocate (RY)
+      if (allocated(SC1)) deallocate (SC1)
+      if (allocated(SC2)) deallocate (SC2)
+      if (allocated(SCY1)) deallocate (SCY1)
+      if (allocated(SCY2)) deallocate (SCY2)
+      if (allocated(W)) deallocate (W)
+      if (allocated(XPIVOT)) deallocate (XPIVOT)
+      if (allocated(YPIVOT)) deallocate (YPIVOT)
+C...  /COPMAT/
+      if (allocated(AI)) deallocate (AI)
+      if (allocated(BI)) deallocate (BI)
+      if (allocated(Cc)) deallocate (Cc)
+      if (allocated(DI)) deallocate (DI)
+      if (allocated(EI)) deallocate (EI)
+      if (allocated(FI)) deallocate (FI)
+      if (allocated(GI)) deallocate (GI)
+      if (allocated(HI)) deallocate (HI)
+C...  /VGREEN/
+      if (allocated(nsw)) deallocate (nsw)
+      if (allocated(nbw)) deallocate (nbw)
+      if (allocated(wvac)) deallocate (wvac)
+      if (allocated(frg)) deallocate (frg)
+      if (allocated(fzg)) deallocate (fzg)
+      if (allocated(fvg)) deallocate (fvg)
+C...  /RECD2W/
+      if (allocated(WLK)) deallocate (WLK)
+      if (allocated(WPSI)) deallocate (WPSI)
+C...  /EIGVEC/
+      if (allocated(XI)) deallocate (XI)
+      if (allocated(ETA)) deallocate (ETA)
+      if (allocated(XIO)) deallocate (XIO)
+      if (allocated(ETAO)) deallocate (ETAO)
+      if (allocated(RMU)) deallocate (RMU)
+      if (allocated(RMUO)) deallocate (RMUO)
+C
+C...  ALLOCATED IN EQINVM
+C...  /TRIGGS/
+      if (allocated(lfrz)) deallocate (lfrz)
+      if (allocated(MX)) deallocate (MX)
+      if (allocated(NX)) deallocate (NX)
+      if (allocated(ML)) deallocate (ML)
+      if (allocated(NL)) deallocate (NL)
+      if (allocated(MB)) deallocate (MB)
+      if (allocated(NB)) deallocate (NB)
+      if (allocated(lfx)) deallocate (lfx)
+      if (allocated(lsx)) deallocate (lsx)
+      if (allocated(msx)) deallocate (msx)
+      if (allocated(nsx)) deallocate (nsx)
+C...  /RADFCT/
+      if (allocated(AM)) deallocate (AM)
+      if (allocated(PTH)) deallocate (PTH)
+      if (allocated(PVP)) deallocate (PVP)
+      if (allocated(PVPI)) deallocate (PVPI)
+      if (allocated(FPP)) deallocate (FPP)
+      if (allocated(FTP)) deallocate (FTP)
+      if (allocated(PPI)) deallocate (PPI)
+      if (allocated(PP)) deallocate (PP)
+      if (allocated(FPPP)) deallocate (FPPP)
+      if (allocated(FTPP)) deallocate (FTPP)
+      if (allocated(AIOTA)) deallocate (AIOTA)
+      if (allocated(VVP)) deallocate (VVP)
+      if (allocated(f0)) deallocate (f0)
+      if (allocated(f1)) deallocate (f1)
+      if (allocated(f2)) deallocate (f2)
+      if (allocated(f3)) deallocate (f3)
+      if (allocated(fpppp)) deallocate (fpppp)
+      if (allocated(ftppp)) deallocate (ftppp)
+      if (allocated(WMAGV)) deallocate (WMAGV)
+      if (allocated(WMAG)) deallocate (WMAG)
+      if (allocated(CIV)) deallocate (CIV)
+      if (allocated(CJV)) deallocate (CJV)
+      if (allocated(CIVP)) deallocate (CIVP)
+      if (allocated(CJVP)) deallocate (CJVP)
+      if (allocated(CI)) deallocate (CI)
+      if (allocated(CJ)) deallocate (CJ)
+      if (allocated(CIP)) deallocate (CIP)
+      if (allocated(CJP)) deallocate (CJP)
+      if (allocated(CIPI)) deallocate (CIPI)
+      if (allocated(CJPI)) deallocate (CJPI)
+      if (allocated(ppp)) deallocate (ppp)
+      if (allocated(glm)) deallocate (glm)
+      if (allocated(VP)) deallocate (VP)
+      if (allocated(VPP)) deallocate (VPP)
+      if (allocated(EQUIV)) deallocate (EQUIV)
+      if (allocated(EQUI)) deallocate (EQUI)
+      if (allocated(PARPVI)) deallocate (PARPVI)
+      if (allocated(PARPAV)) deallocate (PARPAV)
+      if (allocated(s)) deallocate (s)
+C...  /VMCFOU/
+      if (allocated(FRV)) deallocate (FRV)
+      if (allocated(FZV)) deallocate (FZV)
+      if (allocated(FVL)) deallocate (FVL)
+      if (allocated(FVLI)) deallocate (FVLI)
+      if (allocated(FVJAC)) deallocate (FVJAC)
+      if (allocated(FSIGMV)) deallocate (FSIGMV)
+      if (allocated(FTAUV)) deallocate (FTAUV)
+      if (allocated(FPARPV)) deallocate (FPARPV)
+      if (allocated(FPERPV)) deallocate (FPERPV)
+C...  /WALFOU/
+      if (allocated(mwall)) deallocate (mwall)
+      if (allocated(nwall)) deallocate (nwall)
+      if (allocated(frwall)) deallocate (frwall)
+      if (allocated(fzwall)) deallocate (fzwall)
+C
+C...  ALLOCATED IN STABIN
+C...  /TRIGGS/
+      if (allocated(MS)) deallocate (MS)
+      if (allocated(NS)) deallocate (NS)
+      if (allocated(QL)) deallocate (QL)
+      if (allocated(TSS)) deallocate (TSS)
+C
+      end subroutine TPRDEALLOC
 C     DIRD NOLIST
 C-----------------------------------------------------------------------
 C /20.09/89/ UHS        LAST MODIFIED /14.06.16/ UHS: EQINVMF DATA D
@@ -1187,6 +1589,16 @@ C--THE CONDUCTING WALL MODES AND FOURIER AMPLITUDES FOR LHD MODEL.
       rinwal = 0.
       rmxpvi = 0.
       rinpvi = 0.
+C
+C     TPRALLOC_B: THE MAPPING AND VACUUM WORKSPACE.  IT BELONGS HERE
+C     RATHER THAN IN THE CALLER BECAUSE IT IS SIZED BY LMNB/LMNL, WHICH
+C     ONLY EXIST ONCE THE BOOZER TABLE ABOVE HAS BEEN READ.  THIS IS THE
+C     LAST POINT PAST EVERY lrun_error RETURN AND AHEAD OF BOTH REMAINING
+C     EXITS (THE OPTIONAL WALL-SPECTRUM BLOCK BELOW RETURNS EARLY WHEN
+C     IVAC=0 OR NOWALL<=0), SO EVERY ACCEPTED DECK ALLOCATES EXACTLY
+C     ONCE AND EVERY REJECTED ONE NOT AT ALL.
+      call TPRALLOC_B
+C
       if (ivac.eq.0 .or. nowall.le.0) return
 C
       do i = 1,13
@@ -1243,7 +1655,12 @@ C
 !      fzwall(5) = fzwall(5) + dzwal * awall
  1051 format ('  mwall  nwall      frwall      fzwall')
 !.... PRINT PRESCRIBED WALL FOURIER SPECTRUM
-       open (89,file='tpr16_dat_wall',status='new',form='formatted')
+C     STATUS='REPLACE', not 'NEW': the name is hard-wired, so an
+C     embedding host that runs many cases in one working directory
+C     would abort on the second one.  The unit is closed as soon as
+C     the spectrum is written, for the same reason.
+       open (89,file='tpr16_dat_wall',status='replace',
+     &       form='formatted')
           rewind (89)
           if (npwall == 0) then
           write(89, *) 13, npwall+1
@@ -1253,6 +1670,7 @@ C
            do 93 i=1,13
               write (89,1052) mwall(i), nwall(i), frwall(i), fzwall(i)
   93       end do
+         close (89)
 !      write (iunit_16,1051)
 !      do i = 1,13
 !        write (iunit_16,1052) mwall(i), nwall(i), frwall(i), fzwall(i)
@@ -1646,21 +2064,24 @@ C
      &       ' must be positive'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NSTA=',nsta,
      &       ' must be positive'
-        error stop 'TERPSICHORE invalid NSTA'
+        call tpr_input_error('invalid NSTA')
+        return
       end if
       if (mms .lt. 0 .or. mms .gt. LFRZ_STAB_MMAX) then
         write (iunit_16,*) 'TERPSICHORE INPUT: MMS=',mms,
      &       ' must be in [0,',LFRZ_STAB_MMAX,']'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: MMS=',mms,
      &       ' must be in [0,',LFRZ_STAB_MMAX,']'
-        error stop 'TERPSICHORE invalid stability mode bound'
+        call tpr_input_error('invalid stability mode bound')
+        return
       end if
       if (nsmin .gt. nsmax) then
         write (iunit_16,*) 'TERPSICHORE INPUT: NSMIN=',nsmin,
      &       ' exceeds NSMAX=',nsmax
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NSMIN=',nsmin,
      &       ' exceeds NSMAX=',nsmax
-        error stop 'TERPSICHORE invalid stability mode range'
+        call tpr_input_error('invalid stability mode range')
+        return
       end if
       if (nsmin .lt. -nmaxdf .or. nsmax .gt. nmaxdf) then
         write (iunit_16,*) 'TERPSICHORE INPUT: stability N range',
@@ -1669,7 +2090,8 @@ C
           write (6,*) 'TERPSICHORE INPUT: stability N range',
      &       nsmin,nsmax,' exceeds +/-NMAXDF=',nmaxdf
         end if
-        error stop 'TERPSICHORE stability N range exceeds table bounds'
+        call tpr_input_error('stability N range exceeds table bounds')
+        return
       end if
  999  format (///)
       read (iunit_in,999)
@@ -1715,7 +2137,8 @@ C
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NEV=',NEV,
      &       ' unsupported; the solver has no deflation, so every',
      &       ' extra pass republishes the same eigenpair'
-        error stop 'TERPSICHORE invalid NEV'
+        call tpr_input_error('invalid NEV')
+        return
       end if
       if (NITMAX .lt. 2) then
         write (iunit_16,*) 'TERPSICHORE INPUT: NITMAX=',NITMAX,
@@ -1725,7 +2148,8 @@ C
      &       NITMAX,
      &       ' must be at least 2; NITMAX=1 selects CONTROL',
      &       ' which publishes no eigenpair'
-        error stop 'TERPSICHORE invalid NITMAX'
+        call tpr_input_error('invalid NITMAX')
+        return
       end if
       if (.not. (EPSPAM .gt. 0.0 .and.
      &           EPSPAM .le. HUGE(EPSPAM))) then
@@ -1733,7 +2157,8 @@ C
      &       ' must be finite and positive'
         if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: EPSPAM=',
      &       EPSPAM,' must be finite and positive'
-        error stop 'TERPSICHORE invalid EPSPAM'
+        call tpr_input_error('invalid EPSPAM')
+        return
       end if
       if (ivac .eq. 0 .and. IGREEN .ne. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT: IGREEN=',IGREEN,
@@ -1744,7 +2169,8 @@ C
      &       ' unsupported at IVAC=0; only IGREEN=0 is implemented',
      &       ' (IGREEN is ignored when IVAC /= 0)'
         end if
-        error stop 'TERPSICHORE Green vacuum operator is unavailable'
+        call tpr_input_error('Green vacuum operator is unavailable')
+        return
       end if
 !
       if (MODELK ==3) then
@@ -1758,7 +2184,8 @@ C
       else
       IF (lscreen_trp) write (6,1015) MODELK
       write (iunit_16,1015) MODELK
-      error stop 'TERPSICHORE invalid MODELK'
+      call tpr_input_error('invalid MODELK')
+      return
       end if
  1007 format(/,4x,'FULLY INTERACTING FLUID KRUSKAL-OBERMAN MODEL
      & WITH PHYSICAL KINETIC ENERGY: modelk = ',i2)
@@ -1776,7 +2203,8 @@ C
      &  'INSTABILITY STRUCTURE PERIODICITY VIOLATED: CHANGE nsta')
         IF (lscreen_trp) write (6,991)
         write (iunit_16,991)
-        error stop 'TERPSICHORE NSTA violates field periodicity'
+        call tpr_input_error('NSTA violates field periodicity')
+        return
       end if
       do N = NSMIN,NSMAX
         do M = 0,MMS
@@ -1841,13 +2269,15 @@ C
                 write (6,*) 'TERPSICHORE ERROR: stability diff ',
      &              mxdif,nxdifr,' exceeds LFX bounds'
               end if
-              error stop 'TERPSICHORE stability diff out of bounds'
+              call tpr_input_error('stability diff out of bounds')
+              return
             end if
             if (lfx(mxdif,nxdifr) .le. 0) then
               if (lss .ge. lssd) then
                 write (iunit_16,1028) lssd,lss+1
                 if (lscreen_trp) write (6,1028) lssd,lss+1
-                error stop 'TERPSICHORE stability table undersized'
+                call tpr_input_error('stability table undersized')
+                return
               end if
               lfx(mxdif,nxdifr) = 1
               lss = lss + 1
@@ -1872,13 +2302,15 @@ C
                 write (6,*) 'TERPSICHORE ERROR: stability sum ',
      &              mxdif,nxdifr,' exceeds LFX bounds'
               end if
-              error stop 'TERPSICHORE stability sum out of bounds'
+              call tpr_input_error('stability sum out of bounds')
+              return
             end if
             if (lfx(mxdif,nxdifr) .le. 0) then
               if (lss .ge. lssd) then
                 write (iunit_16,1028) lssd,lss+1
                 if (lscreen_trp) write (6,1028) lssd,lss+1
-                error stop 'TERPSICHORE stability table undersized'
+                call tpr_input_error('stability table undersized')
+                return
               end if
               lfx(mxdif,nxdifr) = 1
               lss = lss + 1
@@ -1948,10 +2380,20 @@ C.. Local Scalars ..
       integer i,lc,lr
 C
 C.. External Calls ..
-      external FOURIN, LHSMAT, RHSMAT
+      external FOURIN, LHSMAT, RHSMAT, TPRALLOC_A
 !      include 'tprcom.inc'
 C
 C ... Executable Statements ...
+C
+C     A REJECTED DECK MUST NOT REACH THE MATRIX BUILD: STABIN NOW
+C     RETURNS ON A BAD STABILITY RECORD INSTEAD OF TERMINATING, SO THE
+C     HOST'S SEQUENCE RUNS THROUGH TO ITS CHECKPOINT.
+      if (lrun_error) return
+C
+C     TPRALLOC_A: THE STABILITY MATRICES, SIZED BY LMNS, WHICH STABIN
+C     DERIVES FROM THE STABILITY TABLE.  IT IS CALLED HERE, NOT IN THE
+C     CALLER, EXACTLY AS MTASKS_AP CALLS TPRALLOC_S.
+      call TPRALLOC_A
 C
 C
 Cpara      DO 500 NPR = 1,NPROCS
@@ -1999,7 +2441,7 @@ C     RECONSTRUCTION OF COMPONENTS OF THE POTENTIAL AND KINETIC ENERGY.
 C----------------------------------------------------------------------C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
+      USE tpr_param, ONLY: iunit_16, lscreen_trp, growth_global
       implicit none
 C
 C
@@ -2119,6 +2561,10 @@ C
       OMEGA2 = WP / WK
       sgn  =  omega2 / abs(omega2)
       growth = -sgn*sqrt(abs(omega2)/WALF)
+C     PUBLISH THE GROWTH RATE WHERE IT IS COMPUTED; MTASKS_AP PUBLISHES
+C     WP, WK AND OMEGA2 WHEN THIS ROUTINE RETURNS.  A RUN THAT NEVER
+C     GETS HERE LEAVES growth_global AT THE SENTINEL TPRALLOC ARMED.
+      growth_global = growth
  879  format (//1x,' WP = ',1p1e12.5,2x,' WK = ',1p1e12.5,2x,
      &'EIGENVALUE FROM WP / WK = ',1p1e16.8,/
      &10x,/' GROWTH RATE =',1p1e16.8,//)

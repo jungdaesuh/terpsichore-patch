@@ -113,7 +113,7 @@ C
       real :: tim(20)
 C.. External Calls ..
       external EQINVM, MTASKA, STABIN, mtaskb, second, veqrec,
-     &         MTASKS_AP, TPRALLOC_A, TPRALLOC_B
+     &         MTASKS_AP, TPRALLOC, TPRDEALLOC
 C
       do i=1,20
          tim(i) = 0.0
@@ -132,6 +132,14 @@ C                   COORDINATES (BC).
 C
 C-----------------------------------------------------------------------
 C
+C
+C    TPRALLOC:   PER-RUN RESET.  IT CLEARS lrun_error AND ARMS THE
+C                RESULT GLOBALS WITH THEIR SENTINEL.  THE ARRAY
+C                ALLOCATORS RUN LATER, INSIDE EQINVM, MTASKA AND
+C                MTASKS_AP, BECAUSE THEIR EXTENTS COME FROM THE DECK.
+C
+      call TPRALLOC
+C
       call EQINVM
       IF (lrun_error) THEN
          write (iunit_16,*) 'TERPSICHORE ERROR: equilibrium input ',
@@ -147,10 +155,8 @@ C     VEQREC: Vmec EQuilibrium REConstruction.
 C
 C-----------------------------------------------------------------------
 C
-C    TPRALLOC_B:   INITIALISE BY CALLING THE ALLOCATE ROUTINE FOR MTASKL
-C                           AND MTASKB
-C
-      call TPRALLOC_B
+C    THE MAPPING AND VACUUM WORKSPACE (FORMERLY TPRALLOC_B HERE) IS NOW
+C    ALLOCATED AT THE TAIL OF EQINVM, WHERE LMNB AND LMNL EXIST.
 C
 C-----------------------------------------------------------------------
       call veqrec
@@ -205,12 +211,17 @@ C             COMPUTES SIN/COS FUNCTIONS FOR THOSE.
 C
 C-----------------------------------------------------------------------
       call STABIN
+      IF (lrun_error) THEN
+         write (iunit_16,*) 'TERPSICHORE ERROR: stability input ',
+     &      'rejected'
+         IF (lscreen_trp) write (6,*)
+     &      'TERPSICHORE ERROR: stability input rejected'
+         error stop 'TERPSICHORE stability input rejected'
+      END IF
 C-----------------------------------------------------------------------
 C
-C    TPRALLOC_A:   INITIALISE BY CALLING THE ALLOCATE ROUTINE FOR MTASKA
-C
-C
-      call TPRALLOC_A
+C    THE STABILITY MATRICES (FORMERLY TPRALLOC_A HERE) ARE NOW ALLOCATED
+C    AT THE HEAD OF MTASKA, WHERE LMNS EXISTS.
 C
 C-----------------------------------------------------------------------
 C
@@ -254,6 +265,13 @@ C     RESTOR: RESTORE STABILITY MATRIX FOR NEW EIGENVALUE COMPUTATION
 C
 C-----------------------------------------------------------------------
         call MTASKS_AP
+        IF (lrun_error) THEN
+           write (iunit_16,*) 'TERPSICHORE ERROR: eigenvalue solve ',
+     &        'failed'
+           IF (lscreen_trp) write (6,*)
+     &        'TERPSICHORE ERROR: eigenvalue solve failed'
+           error stop 'TERPSICHORE eigenvalue solve failed'
+        END IF
         call second(tim(7))
 C-----------------------------------------------------------------------
 C
@@ -286,5 +304,21 @@ C       write (6,1029)tim(10)-tim(9)
 C       write (6,1030) tim(10)
         call second(tim(9))
       IF (lscreen_trp) write (6,1030) tim(9)
+C-----------------------------------------------------------------------
+C
+C     TPRDEALLOC: RELEASES EVERY MODULE-SCOPE ALLOCATABLE THAT
+C             TPRALLOC_B/TPRALLOC_A/TPRALLOC_S, EQINVM AND STABIN
+C             CREATED.  THE STANDALONE DRIVER STOPS ON THE NEXT LINE,
+C             SO THIS IS THE CONTRACT, NOT THE MEMORY, THAT MATTERS:
+C             THE NORMAL EXIT IS SYMMETRIC WITH THE ALLOCATORS AND AN
+C             EMBEDDING HOST CAN RUN THE SAME SEQUENCE AGAIN.
+C             THE TWO ERROR TERMINATORS ABOVE DO NOT CALL IT ON
+C             PURPOSE: THEY ERROR STOP AT ONCE, SO THE IMAGE IS TORN
+C             DOWN ANYWAY, AND A HOST THAT WANTS TO RETRY AFTER A
+C             REJECTED DECK CALLS TPRDEALLOC ITSELF INSTEAD OF
+C             TERMINATING.
+C
+C-----------------------------------------------------------------------
+      call TPRDEALLOC
       stop
       end program materp

@@ -19,7 +19,7 @@
 
 # F90 compiler
 #F90 = sxf90
-F90=gfortran
+F90 ?= gfortran
 
 # options to invalidate environment variable for F90
 #CLEARFLAGS = -clear
@@ -35,7 +35,7 @@ CLEARFLAGS =
 #FFLAGS = -w -r8 -i4 -O3 -xT
 #FFLAGS = -fdefault-real-8 -O3
 #FFLAGS = -fdefault-real-8 -O3 -fallow-argument-mismatch   #For MAC
-FFLAGS = -fdefault-real-8 -O3 -fbacktrace -fbounds-check #T1E
+FFLAGS ?= -fdefault-real-8 -O3 -fbacktrace -fbounds-check #T1E
 # linker
 LD = ${F90}
 
@@ -50,6 +50,12 @@ LDFLAGS = ${FFLAGS}
 ##float2 LIBRARY = -leispack -lblas
 
 EXEC = tpr_ap.x
+
+# Everything except the main program, for a host that links the solver in
+# (STELLOPT, and tests/embedding).  Keep it derived from OBJS so it cannot
+# drift from the executable's object list.
+LIB = libterpsichore.a
+LIBOBJS = $(filter-out materp_ap.o,$(OBJS))
 
 MODULES = tpr_modules_ap.f
 
@@ -78,6 +84,12 @@ OBJS = 	tpr_modules_ap.o \
 
 ${EXEC} : ${OBJS}
 	${LD} ${CLEARFLAGS} -o ${EXEC} ${LDFLAGS} ${OBJS} ${LIBRARY}
+
+${LIB} : ${LIBOBJS}
+	@rm -f $@
+	ar rcs $@ ${LIBOBJS}
+
+lib : ${LIB}
 
 # General rule
 .f.o :
@@ -120,12 +132,14 @@ blas3rf90.o: blas3rf90.f
 #gatvac.o: gatvac.f
 #	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
+.PHONY : lib newcase clean
+
 newcase:
 	@rm -f tpr_modules_ap.o tprgl0_block_ap.o blas3rf90.o
 	$(MAKE)
 
 clean :
-	@rm -f ${EXEC} ${OBJS} *.L *.mod
+	@rm -f ${EXEC} ${LIB} ${OBJS} *.L *.mod
 
 
 # Dependencies of FORTRAN source files

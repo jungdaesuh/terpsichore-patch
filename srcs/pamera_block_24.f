@@ -681,7 +681,11 @@ C
         write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
      &                    NXCOMP+NYCOMP
         lrun_error = .true.
-        error stop 1
+C       Return instead of terminating: the caller (MTASKS_AP) tests
+C       lrun_error before ENERGY, so the result globals stay at the
+C       sentinel and an embedding host reaches its own checkpoint.
+C       The standalone driver terminates nonzero in MATERP.
+        return
       end if
 
 C    14. RAYLEIGH QUOTIENT
@@ -710,7 +714,10 @@ C     generalized-B blocks BA..BH; reduced A/B work arrays are not used.
         write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
      &                     RNORM
         lrun_error = .true.
-        error stop 1
+C       Return instead of terminating, as above: an eigenpair that fails
+C       its own residual gate must not be published, and the caller
+C       stops the sequence on lrun_error.
+        return
       end if
 CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
 C
@@ -858,7 +865,7 @@ CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
 C
       use AUXINT
       use COMPAM
-      use tpr_param, only: tpr_allocation_failure
+      use tpr_param, only: tpr_allocation_failure, iunit_16
 C
 C
 C.. Implicits ..
@@ -912,7 +919,7 @@ C
  1000 format (' PAMERA INITIAL RANDOM SEED =',i10,
      &        ' RANDOM_SEED VECTOR SIZE =',i5,' POLICY = FIXED')
       write (6,1000) INIT_SEED,SEED_SIZE
-      write (16,1000) INIT_SEED,SEED_SIZE
+      write (iunit_16,1000) INIT_SEED,SEED_SIZE
 
       do K = 1,N+1
         do J = 1,M
@@ -2588,6 +2595,7 @@ C
       use COMPAM
 C
 C.. Implicits ..
+      use tpr_param, only: iunit_16
       implicit none
 C
 C.. Formal Arguments ..
@@ -2614,14 +2622,14 @@ C
 C
 C
       write (6,FMT = 100) XNORM, RNORM
-      write (16,100) XNORM, RNORM
+      write (iunit_16,100) XNORM, RNORM
  120  format (
      &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i5,//1x,
      &'NUMBER OF NEGATIVE X - PIVOTS  =',i5,//1x,
      &'NUMBER OF NEGATIVE Y - PIVOTS  =',i5)
 C
       write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
-      write (16,120) NEGEIG, NXPNEG, NYPNEG
+      write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
       end subroutine outels
 CUHS DECK OUTEIG
       subroutine OUTEIG(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
@@ -2637,6 +2645,7 @@ C
       use COMPAM
 C
 C.. Implicits ..
+      use tpr_param, only: iunit_16
       implicit none
 C
 C.. Formal Arguments ..
@@ -2670,36 +2679,36 @@ C
 C
 C
       write (6,FMT = 100) AL0, ALAM, ALNORM
-      write (16,100) AL0, ALAM, ALNORM
+      write (iunit_16,100) AL0, ALAM, ALNORM
  110  format (
      &//1x,'MAX. NUMBER OF ITERATIONS =',i5,//1x,
      &'ITERATIONS DONE           =',i5)
       write (6,FMT = 110) NITMAX, NIT
-      write (16,110) NITMAX, NIT
+      write (iunit_16,110) NITMAX, NIT
  120  format (
      &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i20,//1x,
      &'NUMBER OF NEGATIVE X - PIVOTS  =',i20,//1x,
      &'NUMBER OF NEGATIVE Y - PIVOTS  =',i20)
       write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
-      write (16,120) NEGEIG, NXPNEG, NYPNEG
+      write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
  130  format (
      &//1x,'NUMBER OF NON CONVERGED X COMPONENTS =',i5,//1x,
      &'NUMBER OF NON CONVERGED Y COMPONENTS =',i5)
       write (6,FMT = 130) NXCOMP, NYCOMP
-      write (16,130) NXCOMP, NYCOMP
+      write (iunit_16,130) NXCOMP, NYCOMP
  140  format (
      &//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5,
      &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
       write (6,FMT = 140) EPSPAM,RNORM
-      write (16,140) EPSPAM,RNORM
+      write (iunit_16,140) EPSPAM,RNORM
  145  format (
      &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe13.5,
      &' PUBLICATION GATE SQRT(EPSPAM) = ',1pe13.5)
       write (6,FMT = 145) RELRESID,RELGATE
-      write (16,145) RELRESID,RELGATE
+      write (iunit_16,145) RELRESID,RELGATE
  150  format ('1')
       write (6,FMT = 150)
-      write (16,150)
+      write (iunit_16,150)
       end subroutine outeig
 CUHS DECK EIGEN                            LAST MODIFIED /12.12.88/
       subroutine EIGEN(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
@@ -3284,6 +3293,7 @@ C--sh-000829      REAL A(NDM,1),D(1),DET,EPS,T1,TEMP,TEMP1
 C--sh+000829>>>>>>>>>>
 C
 C.. Implicits ..
+      use tpr_param, only: iunit_16
       implicit none
 C
 C.. Formal Arguments ..
@@ -3652,7 +3662,8 @@ C        CALL SGER4M(A(1,K-3),A(1,N+1),A(K-3,N+1),NDM,K-4,M)
         end do
         return
       end if
- 2000 write (16,*) 'SCILIB 010: MIND CALLED WITH PARTIAL DET <= EPS.'
+ 2000 write (iunit_16,*)
+     &      'SCILIB 010: MIND CALLED WITH PARTIAL DET <= EPS.'
       end subroutine fmnsol
 C--sh-000831      SUBROUTINE FMNIND(A,D,NAR,LDA,SCRATCH,DET,EPS,M,MODE)
 C--sh+000831>>>>>>>>>>
