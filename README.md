@@ -73,26 +73,32 @@ tests/numerics/run_numerics.sh
 tests/failure_paths/run_failure_path_regressions.sh
 tests/converters/run_converter_regressions.sh
 tests/runner_signals/run_runner_signal_regressions.sh
+tests/runner_outputs/run_output_close_regressions.sh
 tests/embedding/run_embedding_regressions.sh
 tests/determinism/run_determinism_regressions.sh
 tests/coverage/run_coverage_regressions.sh
 ```
 
-The numerical suite exercises singular factorization, the Mercier denominator
-clamps, and scale-safe generalized eigen-residuals. The failure-path suite
-builds once in a disposable workspace, then runs 19 deck mutations — 17 that
+The numerical suite exercises singular factorization, large mode-index products,
+the Mercier denominator clamps, and scale-safe generalized eigen-residuals. The failure-path suite
+builds once in a disposable workspace, then runs 28 mutations — 26 that
 must be rejected nonzero at a named diagnostic and 2 that must still complete —
-covering header and physics-parameter validation, mode-table capacity, vacuum
+covering deck and equilibrium-header validation, angular/vacuum/radial bounds,
+integer-reciprocal field-period consistency and safe mode-index products,
+integral in-range equilibrium Fourier modes, mode-table capacity, vacuum
 failure propagation, iteration exhaustion, a missing wall harmonic, the
 `IGREEN` scoping, fixed-boundary operation, and rejection of `NEV /= 1` and
 `NITMAX = 1`. The converter suite builds both converter CLIs in
 a disposable workspace, checks exact `fort.18` equality against the bundled
 reference for the bundled wout and for `NBSETS>0` and `NEXTCUR>0` variants of
 it, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode counts, and
-a non-positive `NS` header dimension are each rejected without `fort.18`.
+invalid `NFP`, `NS`, `MPNT`, or `MPNTF` dimensions are rejected without
+`fort.18`.
 The signal-status suite terminates the two long-running regression entry points
 it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
+The output-close suite links the production close routine, directs a buffered
+standalone output to `/dev/full`, and requires a nonzero writeback failure.
 The embedding suite builds `libterpsichore.a`, links a STELLOPT-shaped driver
 against it, and runs five cases in one process to assert the contract below:
 the bundled deck, a deck the solver rejects, the bundled deck again, a
@@ -111,11 +117,15 @@ time off their bundled values — `MODELK` 1, 2 and 3, `NOWALL` -1, -2 and 0,
 publish the eigenpair receipts, keep its published relative eigen-residual at
 or under the printed `sqrt(EPSPAM)` publication gate with a finite negative
 eigenvalue, and produce byte-identical output under the two `MALLOC_PERTURB_`
-fills.
+fills. Each compared pair is discarded before the next selector runs, bounding
+scratch use to one pair instead of retaining all eight pairs until exit.
 Set `TMPDIR` to select the scratch filesystem; point it at a disk-backed
 directory when `/tmp` is a tmpfs under memory pressure, since a tmpfs that
 fills mid-run truncates the solver's output files and shows up as a spurious
-determinism failure.
+determinism failure. The standalone driver explicitly flushes and closes units
+16, 17, 19, 22, and 23, checks each descriptor with POSIX `fsync`, and
+terminates nonzero if buffered output cannot be written back;
+embedding hosts continue to own and close their reassigned units.
 
 ### Embedding / repeated in-process runs
 

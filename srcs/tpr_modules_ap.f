@@ -14,6 +14,15 @@
 !----------------------------------------------------------------------
 
       module tpr_param
+      use iso_c_binding, only: c_int
+      interface
+        function tpr_fsync(file_descriptor) bind(C,name='fsync')
+     &    result(sync_status)
+          import c_int
+          integer(c_int), value :: file_descriptor
+          integer(c_int) :: sync_status
+        end function tpr_fsync
+      end interface
 C
 !      integer, parameter :: NI=100  !!119  !!256  !!84  !!108  !!160  !!144  !!192  !!72  !!96   !!128    !!!64 !!
 !      integer, parameter :: NJ=173 !!541  !!331     !!421     !!
@@ -124,6 +133,52 @@ C     apart from the comment banner that would follow it.
      &                     marker .eq. 'c' .or. marker .eq. '!' .or.
      &                     marker .eq. '*' .or. marker .eq. '#'
       end function tpr_deck_comment
+
+C     Form mode-index products in solver precision.  Multiplying two
+C     default INTEGER values first can overflow before Fortran converts
+C     the result for a REAL matrix expression.
+      pure real function tpr_mode_product(left_mode,right_mode)
+        implicit none
+        integer, intent(in) :: left_mode,right_mode
+
+        tpr_mode_product = REAL(left_mode)*REAL(right_mode)
+      end function tpr_mode_product
+
+C     Flush and close the standalone program's output units explicitly.
+C     Embedding hosts own their reassigned units and do not call this routine.
+      subroutine tpr_close_standalone_outputs
+        implicit none
+        logical :: output_failed
+
+        output_failed = .false.
+        call tpr_flush_close(iunit_16,output_failed)
+        call tpr_flush_close(iunit_17,output_failed)
+        call tpr_flush_close(iunit_19,output_failed)
+        call tpr_flush_close(iunit_22,output_failed)
+        call tpr_flush_close(iunit_23,output_failed)
+        if (output_failed) then
+          write (6,1020)
+ 1020     format ('TERPSICHORE ERROR: output writeback failed')
+          error stop 'TERPSICHORE output writeback failed'
+        end if
+      end subroutine tpr_close_standalone_outputs
+
+      subroutine tpr_flush_close(output_unit,output_failed)
+        implicit none
+        integer, intent(in) :: output_unit
+        logical, intent(inout) :: output_failed
+        integer :: close_status,flush_status
+        integer(c_int) :: sync_status
+        logical :: unit_open
+
+        inquire (unit=output_unit,opened=unit_open)
+        if (.not.unit_open) return
+        flush (output_unit,iostat=flush_status)
+        sync_status = tpr_fsync(fnum(output_unit))
+        close (output_unit,iostat=close_status)
+        if (flush_status.ne.0 .or. sync_status.ne.0 .or.
+     &      close_status.ne.0) output_failed = .true.
+      end subroutine tpr_flush_close
 
       end module tpr_param
 C

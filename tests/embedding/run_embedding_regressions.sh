@@ -90,8 +90,11 @@ fi
 
 driver="$scratch_dir/test_inprocess_retry.x"
 # shellcheck disable=SC2086
-"$f90" $fflags -I"$build_dir" -J"$build_dir" -o "$driver" \
-  "$driver_source" "$library"
+(
+  cd "$build_dir"
+  "$f90" $fflags -I"$build_dir" -J"$build_dir" -o "$driver" \
+    "$driver_source" "$library"
+)
 test -x "$driver"
 
 assert_fixture_line() {

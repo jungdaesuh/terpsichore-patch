@@ -79,6 +79,36 @@ CPKM------------------------------------------------------------------
 !        read (8,*) pt1
         read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf,  it2, it3, iasym
      &            ,it4, it5
+!       Validate dimensions before using NFP for OFP or sizing any array.
+        if (nfp .lt. 1) then
+          write (6,*)
+     &      'VMECV92TERPS requires NFP >= 1 in wout header',nfp
+          stop 1
+        endif
+        if (ns .lt. 4) then
+          write (6,*) 'VMECV92TERPS requires NS >= 4 in wout header',ns
+          stop 1
+        endif
+        if (mpnt .lt. 1) then
+          write (6,*)
+     &      'VMECV92TERPS requires MPNT >= 1 in wout header',mpnt
+          stop 1
+        endif
+        if (mpntf .lt. 1) then
+          write (6,*)
+     &      'VMECV92TERPS requires MPNTF >= 1 in the wout header',mpntf
+          stop 1
+        endif
+        if (mpol .lt. 1) then
+          write (6,*) 'VMECV92TERPS requires MPOL >= 1 in wout header'
+     &              ,mpol
+          stop 1
+        endif
+        if (ntor .lt. 0) then
+          write (6,*) 'VMECV92TERPS requires NTOR >= 0 in wout header'
+     &              ,ntor
+          stop 1
+        endif
         if (iasym .ne. 0) then
           write (6,*) 'VMECV92TERPS does not support LASYM=T', iasym
           stop 1
@@ -108,32 +138,6 @@ CPKM------------------------------------------------------------------
         ofp  = 1./REAL(NFP)
 !        NPERIODS = NFP
 CPKME-----------------------------------------------------------------
-!     REJECT NON-POSITIVE HEADER DIMENSIONS BEFORE ANY ALLOCATION
-      if (ns .lt. 1) then
-         write (6,*) 'VMECV92TERPS requires NS >= 1 in the wout header'
-     &              ,ns
-         stop 1
-      endif
-      if (mpnt .lt. 1) then
-         write (6,*) 'VMECV92TERPS requires MPNT >= 1 in wout header'
-     &              ,mpnt
-         stop 1
-      endif
-      if (mpntf .lt. 1) then
-         write (6,*)
-     &      'VMECV92TERPS requires MPNTF >= 1 in the wout header',mpntf
-         stop 1
-      endif
-      if (mpol .lt. 1) then
-         write (6,*) 'VMECV92TERPS requires MPOL >= 1 in wout header'
-     &              ,mpol
-         stop 1
-      endif
-      if (ntor .lt. 0) then
-         write (6,*) 'VMECV92TERPS requires NTOR >= 0 in wout header'
-     &              ,ntor
-         stop 1
-      endif
 !     DYNAMICALLY ALLOCATE ARRAYS
       allocate (ixm(mpntf),ixn(mpntf) ,jxm(mpnt),jxn(mpnt), stat=ierr10)
       if (ierr10 .ne. 0) then

@@ -106,18 +106,50 @@ mutated_mpntf=$(awk 'NR == 3 { print $6; exit }' "$unequal_mode_input")
 printf 'fixture: bundled MPNT/MPNTF=%s/%s -> bounded-rejection probe %s/%s\n' \
     "$original_mpnt" "$original_mpntf" "$mutated_mpnt" "$mutated_mpntf"
 
-nonpositive_ns_input="$scratch_dir/wout_nonpositive_ns.txt"
+below_minimum_ns_input="$scratch_dir/wout_below_minimum_ns.txt"
 original_ns=$(awk 'NR == 3 { print $2; exit }' "$wout_input")
-[[ "$original_ns" -ge 1 ]] || \
-    fail "bundled wout header field 2 is not a positive NS (got $original_ns)"
-awk 'NR == 3 { $2 = 0 } { print }' "$wout_input" > "$nonpositive_ns_input"
-mutated_ns=$(awk 'NR == 3 { print $2; exit }' "$nonpositive_ns_input")
-[[ "$mutated_ns" == 0 ]] || \
-    fail "non-positive-NS fixture did not set header field 2 to 0"
-[[ "$(wc -l < "$nonpositive_ns_input")" == "$(wc -l < "$wout_input")" ]] || \
-    fail "non-positive-NS fixture changed the input line count"
-printf 'fixture: bundled wout NS=%s -> non-positive-NS probe NS=%s\n' \
+[[ "$original_ns" -ge 4 ]] || \
+    fail "bundled wout header field 2 is below NS=4 (got $original_ns)"
+awk 'NR == 3 { $2 = 3 } { print }' "$wout_input" > "$below_minimum_ns_input"
+mutated_ns=$(awk 'NR == 3 { print $2; exit }' "$below_minimum_ns_input")
+[[ "$mutated_ns" == 3 ]] || \
+    fail "below-minimum-NS fixture did not set header field 2 to 3"
+[[ "$(wc -l < "$below_minimum_ns_input")" == "$(wc -l < "$wout_input")" ]] || \
+    fail "below-minimum-NS fixture changed the input line count"
+printf 'fixture: bundled wout NS=%s -> below-minimum-NS probe NS=%s\n' \
     "$original_ns" "$mutated_ns"
+
+make_header_fixture() {
+    local destination=$1
+    local field=$2
+    local invalid_value=$3
+    local label=$4
+    local original_value
+    local mutated_value
+
+    original_value=$(awk -v header_field="$field" \
+        'NR == 3 { print $header_field; exit }' "$wout_input")
+    [[ "$original_value" =~ ^-?[0-9]+$ ]] || \
+        fail "bundled wout header field $field is not integral ($original_value)"
+    awk -v header_field="$field" -v invalid_value="$invalid_value" \
+        'NR == 3 { $header_field = invalid_value } { print }' \
+        "$wout_input" > "$destination"
+    mutated_value=$(awk -v header_field="$field" \
+        'NR == 3 { print $header_field; exit }' "$destination")
+    [[ "$mutated_value" == "$invalid_value" ]] || \
+        fail "$label fixture did not set header field $field to $invalid_value"
+    [[ "$(wc -l < "$destination")" == "$(wc -l < "$wout_input")" ]] || \
+        fail "$label fixture changed the input line count"
+    printf 'fixture: bundled wout %s=%s -> invalid probe %s=%s\n' \
+        "$label" "$original_value" "$label" "$mutated_value"
+}
+
+nonpositive_nfp_input="$scratch_dir/wout_nonpositive_nfp.txt"
+nonpositive_mpnt_input="$scratch_dir/wout_nonpositive_mpnt.txt"
+nonpositive_mpntf_input="$scratch_dir/wout_nonpositive_mpntf.txt"
+make_header_fixture "$nonpositive_nfp_input" 1 0 NFP
+make_header_fixture "$nonpositive_mpnt_input" 5 0 MPNT
+make_header_fixture "$nonpositive_mpntf_input" 6 0 MPNTF
 
 nbsets_input="$scratch_dir/wout_nbsets.txt"
 nextcur_input="$scratch_dir/wout_nextcur.txt"
@@ -231,30 +263,35 @@ run_unequal_mode_count_rejection() {
         "$status"
 }
 
-run_nonpositive_ns_rejection() {
-    local run_dir="$scratch_dir/vmecv92terps-nonpositive-ns"
+run_header_rejection() {
+    local name=$1
+    local converter=$2
+    local input=$3
+    local diagnostic=$4
+    local label=$5
+    local run_dir="$scratch_dir/$name-${label// /-}"
     local status
 
     mkdir -- "$run_dir"
-    cp -- "$nonpositive_ns_input" "$run_dir/fort.8"
+    cp -- "$input" "$run_dir/fort.8"
     set +e
     (
         cd -- "$run_dir"
-        "$vmecv92terps" > stdout.txt 2> stderr.txt
+        "$converter" > stdout.txt 2> stderr.txt
     )
     status=$?
     set -e
     [[ "$status" != 0 ]] || \
-        fail "vmecv92terps NS < 1 input unexpectedly succeeded"
+        fail "$name $label input unexpectedly succeeded"
     [[ ! -e "$run_dir/fort.18" ]] || \
-        fail "vmecv92terps NS < 1 input created fort.18 despite rejection"
-    if ! grep -Fq 'requires NS >= 1' "$run_dir/stdout.txt" \
-        && ! grep -Fq 'requires NS >= 1' "$run_dir/stderr.txt"; then
+        fail "$name $label input created fort.18 despite rejection"
+    if ! grep -Fq "$diagnostic" "$run_dir/stdout.txt" \
+        && ! grep -Fq "$diagnostic" "$run_dir/stderr.txt"; then
         cat "$run_dir/stdout.txt" "$run_dir/stderr.txt" >&2
-        fail "vmecv92terps NS < 1 rejection omitted its diagnostic"
+        fail "$name $label rejection omitted its diagnostic"
     fi
-    printf 'convert: vmecv92terps NS < 1 rejection PASS (status %s, no fort.18)\n' \
-        "$status"
+    printf 'convert: %s %s rejection PASS (status %s, no fort.18)\n' \
+        "$name" "$label" "$status"
 }
 
 run_success vmecv92terps "$vmecv92terps"
@@ -266,6 +303,19 @@ run_success vmec2terps "$vmec2terps" "$nextcur_input" "NEXTCUR>0 input"
 run_lasym_rejection vmecv92terps "$vmecv92terps"
 run_lasym_rejection vmec2terps "$vmec2terps"
 run_unequal_mode_count_rejection
-run_nonpositive_ns_rejection
+run_header_rejection vmecv92terps "$vmecv92terps" \
+    "$nonpositive_nfp_input" 'requires NFP >= 1' 'NFP=0'
+run_header_rejection vmec2terps "$vmec2terps" \
+    "$nonpositive_nfp_input" 'requires NFP >= 1' 'NFP=0'
+run_header_rejection vmecv92terps "$vmecv92terps" \
+    "$below_minimum_ns_input" 'requires NS >= 4' 'NS=3'
+run_header_rejection vmec2terps "$vmec2terps" \
+    "$below_minimum_ns_input" 'requires NS >= 4' 'NS=3'
+run_header_rejection vmecv92terps "$vmecv92terps" \
+    "$nonpositive_mpnt_input" 'requires MPNT >= 1' 'MPNT=0'
+run_header_rejection vmec2terps "$vmec2terps" \
+    "$nonpositive_mpnt_input" 'requires MPNT >= 1' 'MPNT=0'
+run_header_rejection vmecv92terps "$vmecv92terps" \
+    "$nonpositive_mpntf_input" 'requires MPNTF >= 1' 'MPNTF=0'
 
 printf 'converter regressions: PASS\n'

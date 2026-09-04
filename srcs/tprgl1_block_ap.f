@@ -484,7 +484,7 @@ C-----------------------------------------------------------------------
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16
+      USE tpr_param, ONLY: iunit_16,tpr_mode_product
       implicit none
 C
 C.. Formal Arguments ..
@@ -563,10 +563,13 @@ C
         do lr = 1,lmnl
           ld = lsx(ml(lc)-ml(lr),(nl(lc)-nl(lr))/nper,0)
           lp = lsx(ml(lc)+ml(lr),(nl(lc)+nl(lr))/nper,0)
-          dna(lc,1,lr) = ml(lc) * ml(lr) * (gla(1,ld)+gla(1,lp))
-          dna(lc,2,lr) = -ml(lc)*nl(lr)*(gla(2,ld)+gla(2,lp))
+          dna(lc,1,lr) = tpr_mode_product(ml(lc),ml(lr)) *
+     &                   (gla(1,ld)+gla(1,lp))
+          dna(lc,2,lr) = -tpr_mode_product(ml(lc),nl(lr)) *
+     &                   (gla(2,ld)+gla(2,lp))
           dnb(lr,1,lc) = dna(lc,2,lr)
-          dnb(lc,2,lr) = nl(lc) * nl(lr) * (gla(3,ld)+gla(3,lp))
+          dnb(lc,2,lr) = tpr_mode_product(nl(lc),nl(lr)) *
+     &                   (gla(3,ld)+gla(3,lp))
         end do
       end do
 C

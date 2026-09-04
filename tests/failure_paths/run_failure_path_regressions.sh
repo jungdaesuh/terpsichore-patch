@@ -41,6 +41,20 @@ make_case() {
   cp "$source_equilibrium" "$case_dir/fort.18"
 }
 
+make_equilibrium_case() {
+  local case_name=$1
+  shift
+  local case_dir="$case_root/$case_name"
+  mkdir "$case_dir"
+  cp "$source_deck" "$case_dir/input.data"
+  sed "$@" "$source_equilibrium" >"$case_dir/fort.18"
+  if cmp -s "$source_equilibrium" "$case_dir/fort.18"; then
+    printf 'equilibrium mutation for %s did not change the fixture\n' \
+      "$case_name" >&2
+    exit 1
+  fi
+}
+
 run_solver() {
   local case_name=$1
   local case_dir="$case_root/$case_name"
@@ -104,6 +118,40 @@ require_failure nk_zero 'invalid angular grid dimensions'
 make_case ivac_negative -e '7s/    16  4920/    -1  4920/'
 require_failure ivac_negative 'invalid vacuum grid size'
 
+make_equilibrium_case nrho_three \
+  -e '1s/  94  65   9/  94   3   9/'
+require_failure nrho_three 'invalid equilibrium radial dimension'
+
+make_equilibrium_case enm1_zero \
+  -e '1s/3.33333E-01/0.00000E+00/'
+require_failure enm1_zero 'invalid equilibrium field period'
+
+make_equilibrium_case enm1_nonreciprocal \
+  -e '1s/3.33333E-01/6.00000E-01/'
+require_failure enm1_nonreciprocal 'nonreciprocal equilibrium field period'
+
+make_equilibrium_case nper_mode_overflow \
+  -e '1s/3.33333E-01/1.00000E-08/' \
+  -e '4s/3.00000000000000E+00/3.00000000000000E+09/'
+require_failure nper_mode_overflow \
+  'equilibrium field period overflows mode indices'
+
+make_equilibrium_case xm_out_of_range \
+  -e '2s/0.00000000000000E+00/3.70000000000000E+01/'
+require_failure xm_out_of_range 'invalid equilibrium Fourier M mode'
+
+make_equilibrium_case xm_nonintegral \
+  -e '2s/0.00000000000000E+00/5.00000000000000E-01/'
+require_failure xm_nonintegral 'nonintegral equilibrium Fourier M'
+
+make_equilibrium_case xn_out_of_range \
+  -e '4s/3.00000000000000E+00/9.90000000000000E+01/'
+require_failure xn_out_of_range 'invalid equilibrium Fourier N mode'
+
+make_equilibrium_case xn_nonintegral \
+  -e '4s/3.00000000000000E+00/1.00000000000000E+00/'
+require_failure xn_nonintegral 'nonintegral equilibrium Fourier N'
+
 make_case qonax_zero -e '47s/0.6500e-00/0.0000e+00/'
 require_failure qonax_zero 'invalid QONAX'
 
@@ -158,6 +206,13 @@ if grep -Fq 'Boozer table lacks the axis mode' \
   printf 'boozer_table_too_small tripped the axis-mode check instead\n' >&2
   exit 1
 fi
+
+assert_fixture_line 62 '0 1 1 1 1 1'
+assert_fixture_line 90 '1 1 1 1 1 1'
+zero_stability_flags=$(printf ' 0%.0s' {1..56})
+make_case stability_table_empty \
+  -e "62,90s/^\(.\{5\}\).\{112\}/\1$zero_stability_flags/"
+require_failure stability_table_empty 'stability mode table is empty'
 
 make_case wall_intersection -e '50s/6.5000e+00/0.5000e+00/'
 require_failure wall_intersection 'vacuum stage failed'

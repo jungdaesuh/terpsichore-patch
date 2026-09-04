@@ -28,7 +28,8 @@ C
 C
 C.. nowall = -2; CONDUCTING WALL MODEL PROPOSED BY A. TURNBULL
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, iunit_19, lscreen_trp, lrun_error
+      USE tpr_param, ONLY: iunit_16, iunit_19, lscreen_trp, lrun_error,
+     &                    tpr_mode_product
       implicit none
 C
 C.. Formal Arguments ..
@@ -256,8 +257,10 @@ C--Initialise
 C--Helical excursion of PVI at each toroidal plane
        do l=1,ln0
         do k=1,NK
-          RN0(k) = RN0(k) + fri(l,ni)*cos(-nb(l)*(k-1)*DPH)
-          ZN0(k) = ZN0(k) + fzi(l,ni)*sin(-nb(l)*(k-1)*DPH)
+          RN0(k) = RN0(k) + fri(l,ni)*
+     &             cos(-tpr_mode_product(nb(l),k-1)*DPH)
+          ZN0(k) = ZN0(k) + fzi(l,ni)*
+     &             sin(-tpr_mode_product(nb(l),k-1)*DPH)
         end do
        end do
 C--Diameter and height of each cross section
@@ -273,9 +276,11 @@ C--Diameter and height of each cross section
        do l=1,lmnb
         do k=1,NK
           RN1(k) = RN1(k) + 0.5 * fri(l,ni) *
-     &             (cos(-nb(l)*(k-1)*DPH)-cos(mb(l)*pi-nb(l)*(k-1)*DPH))
+     &             (cos(-tpr_mode_product(nb(l),k-1)*DPH)-
+     &              cos(mb(l)*pi-tpr_mode_product(nb(l),k-1)*DPH))
           ZN1(k) = ZN1(k) + 0.5 * fzi(l,ni) *
-     &             (sin(-nb(l)*(k-1)*DPH)-sin(mb(l)*pi-nb(l)*(k-1)*DPH))
+     &             (sin(-tpr_mode_product(nb(l),k-1)*DPH)-
+     &              sin(mb(l)*pi-tpr_mode_product(nb(l),k-1)*DPH))
         end do
        end do
 C--WALL SCALE FACTOR

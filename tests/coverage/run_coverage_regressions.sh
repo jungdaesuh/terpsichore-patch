@@ -236,7 +236,7 @@ strip_timing() {
   grep -v -e 'Timing in ' -e 'Total running time' "$1" >"$2" || true
 }
 
-require_deterministic() {
+require_deterministic_and_discard() {
   local case_name=$1
   shift
   local dir_a="$case_root/$case_name.$perturb_a"
@@ -264,6 +264,10 @@ require_deterministic() {
     diff "$dir_a/stdout.untimed" "$dir_b/stdout.untimed" | head -10 >&2 || true
     exit 1
   fi
+  # fort.23 is about 76 MB per run.  All callers invoke this helper only after
+  # their last assertion, so discard each successful pair immediately instead
+  # of retaining roughly 1.2 GB until the EXIT trap.
+  rm -rf -- "$dir_a" "$dir_b"
 }
 
 # Every completing case publishes these; together they are what makes an
@@ -305,14 +309,14 @@ require_receipt modelk_1_ko_reduced \
   'FULLY INTERACTING FLUID KRUSKAL-OBERMAN MODEL'
 require_receipt modelk_1_ko_reduced 'modelk =  1'
 require_eigenpair_receipts modelk_1_ko_reduced
-require_deterministic modelk_1_ko_reduced fort.16 fort.22 fort.23
+require_deterministic_and_discard modelk_1_ko_reduced fort.16 fort.22 fort.23
 printf '%-24s PASS (KO model, reduced kinetic energy)\n' modelk_1_ko_reduced
 
 run_case modelk_2_ni_physical -e '55s/MODELK =      0/MODELK =      2/'
 require_receipt modelk_2_ni_physical 'NON-INTERACTING ENERGETIC PARTICLE MODEL'
 require_receipt modelk_2_ni_physical 'modelk =  2'
 require_eigenpair_receipts modelk_2_ni_physical
-require_deterministic modelk_2_ni_physical fort.16 fort.22 fort.23
+require_deterministic_and_discard modelk_2_ni_physical fort.16 fort.22 fort.23
 printf '%-24s PASS (NI model, physical kinetic energy)\n' modelk_2_ni_physical
 
 run_case modelk_3_ko_physical -e '55s/MODELK =      0/MODELK =      3/'
@@ -320,7 +324,7 @@ require_receipt modelk_3_ko_physical \
   'FULLY INTERACTING FLUID KRUSKAL-OBERMAN MODEL'
 require_receipt modelk_3_ko_physical 'modelk =  3'
 require_eigenpair_receipts modelk_3_ko_physical
-require_deterministic modelk_3_ko_physical fort.16 fort.22 fort.23
+require_deterministic_and_discard modelk_3_ko_physical fort.16 fort.22 fort.23
 printf '%-24s PASS (KO model, physical kinetic energy)\n' modelk_3_ko_physical
 
 # --- NOWALL: the three wall models the bundled deck never selects -----------
@@ -338,7 +342,7 @@ run_case nowall_m1_scaled_pvi \
 require_receipt nowall_m1_scaled_pvi \
   'PLASMA-VACUUM INTERFACE AND WALL MIDPLANE POSITIONS'
 require_eigenpair_receipts nowall_m1_scaled_pvi
-require_deterministic nowall_m1_scaled_pvi \
+require_deterministic_and_discard nowall_m1_scaled_pvi \
   fort.16 fort.22 fort.23 fort.19 tpr16_dat_wall tpr16_dat_pvi
 printf '%-24s PASS (wall scaled from PVI shape)\n' nowall_m1_scaled_pvi
 
@@ -357,7 +361,7 @@ run_case nowall_m2_turnbull \
 require_receipt nowall_m2_turnbull \
   'PLASMA-VACUUM INTERFACE AND WALL MIDPLANE POSITIONS'
 require_eigenpair_receipts nowall_m2_turnbull
-require_deterministic nowall_m2_turnbull \
+require_deterministic_and_discard nowall_m2_turnbull \
   fort.16 fort.22 fort.23 fort.19 tpr16_dat_wall tpr16_dat_pvi
 printf '%-24s PASS (Turnbull normal-offset wall)\n' nowall_m2_turnbull
 
@@ -379,7 +383,7 @@ run_case nowall_0_extrapolated \
 require_receipt nowall_0_extrapolated \
   'PLASMA-VACUUM INTERFACE AND WALL MIDPLANE POSITIONS'
 require_eigenpair_receipts nowall_0_extrapolated
-require_deterministic nowall_0_extrapolated \
+require_deterministic_and_discard nowall_0_extrapolated \
   fort.16 fort.22 fort.23 tpr16_dat_pvi
 printf '%-24s PASS (wall extrapolated from PVI)\n' nowall_0_extrapolated
 
@@ -393,7 +397,7 @@ run_case lcurrf_9_geometric -e '42s/^           1/           9/'
 require_receipt lcurrf_9_geometric \
   'PARALLEL CURRENT COMPUTED FROM GEOMETRY :: LCURRF=9'
 require_eigenpair_receipts lcurrf_9_geometric
-require_deterministic lcurrf_9_geometric fort.16 fort.22 fort.23
+require_deterministic_and_discard lcurrf_9_geometric fort.16 fort.22 fort.23
 printf '%-24s PASS (parallel current from geometry)\n' lcurrf_9_geometric
 
 # --- IVAC: the fixed-boundary run with no vacuum region at all --------------
@@ -418,7 +422,7 @@ require_receipt ivac_0_fixed_boundary '    64     0    91    73'
 require_absent ivac_0_fixed_boundary \
   'PLASMA-VACUUM INTERFACE AND WALL MIDPLANE POSITIONS'
 require_eigenpair_receipts ivac_0_fixed_boundary
-require_deterministic ivac_0_fixed_boundary fort.16 fort.22 fort.23
+require_deterministic_and_discard ivac_0_fixed_boundary fort.16 fort.22 fort.23
 printf '%-24s PASS (fixed boundary, no vacuum region)\n' ivac_0_fixed_boundary
 
 printf '%s\n' 'Coverage regressions passed'

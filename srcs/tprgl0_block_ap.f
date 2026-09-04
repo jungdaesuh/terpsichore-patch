@@ -743,11 +743,15 @@ C     told from the comment banner before it is decoded.
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
-     &    ,SMNC,TMNC,PBMNC,PPMNC
+     &    ,SMNC,TMNC,PBMNC,PPMNC,XNMODE
 C
 C.. Local Arrays ..
       integer IP_997, IP_36, IP_30, IP_999
       parameter( IP_997=997, IP_36=36, IP_30=30, IP_999=999 )
+      real ENM1_RECIP_TOL
+C     ENM1 is serialized by converter format 1PE12.5 (six significant
+C     digits).  Allow its maximum relative rounding error plus margin.
+      parameter( ENM1_RECIP_TOL=5.1E-6 )
 C.. External Calls ..
       external fdate
 C
@@ -1034,7 +1038,43 @@ C
 !       WRITE (16,40)VOLI,GAM,ENM1,alpha  ,MPNT,NRHO,MPOL,
 !     &  NTOR,NTOR0,MN0,NIT,IFSQ,KPRES
 C ....   ALPHA .NE. 0  CORRESPONDS ONLY TO HELICAL SYMMETRY.
+      if (.not. (ENM1 .ge. 1.0/REAL(HUGE(NPERIODS)) .and.
+     &           ENM1 .le. 1.0)) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: ENM1=',ENM1,
+     &       ' must be finite and in [1/HUGE(INTEGER),1]'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: ENM1=',ENM1,
+     &       ' must be finite and in [1/HUGE(INTEGER),1]'
+        call tpr_input_error('invalid equilibrium field period')
+        return
+      end if
+      if (NRHO .lt. 4 .or. NRHO .gt. IP_997) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NRHO=',NRHO,
+     &       ' must be in [4,',IP_997,']'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NRHO=',NRHO,
+     &       ' must be in [4,',IP_997,']'
+        call tpr_input_error('invalid equilibrium radial dimension')
+        return
+      end if
       NPERIODS = NINT(1/ENM1)
+      if (ABS(ENM1*REAL(NPERIODS)-1.0) .gt. ENM1_RECIP_TOL) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: ENM1=',ENM1,
+     &       ' is inconsistent with integer NPER=',NPERIODS
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: ENM1=',ENM1,
+     &       ' is inconsistent with integer NPER=',NPERIODS
+        call tpr_input_error('nonreciprocal equilibrium field period')
+        return
+      end if
+      if (NPERIODS .gt. HUGE(NPERIODS)/2/
+     &    MAX(IP_30,NMAXDF)) then
+        write (iunit_16,*) 'TERPSICHORE INPUT: NPER=',NPERIODS,
+     &       ' overflows mode-index sums/products for NMAXDF=',NMAXDF
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT: NPER=',
+     &       NPERIODS,' overflows mode-index sums/products for NMAXDF=',
+     &       NMAXDF
+        call tpr_input_error(
+     &       'equilibrium field period overflows mode indices')
+        return
+      end if
       NPER = NPERIODS
       NSIN = NRHO - 1
       NSI = NSIN
@@ -1044,16 +1084,6 @@ C ....   ALPHA .NE. 0  CORRESPONDS ONLY TO HELICAL SYMMETRY.
       dth = 1. / nj
       dph = 1. / nk
       dtdp = dth * dph
-      if (NRHO>IP_997) then
-         write (iunit_16,*) 'TERPSICHORE INPUT: grid exceeds bounds',
-     &      ' NRHO=',nrho
-         if (lscreen_trp) then
-           write (6,*) 'TERPSICHORE INPUT: grid exceeds bounds',
-     &       ' NRHO=',nrho
-         end if
-         call tpr_input_error('grid dimensions exceed bounds')
-         return
-      end if
 C       call fdate(zdat(1))
 CNEC-SX4      call fdate(zdat1)
       call fdate(zdat1)
@@ -1293,8 +1323,45 @@ C       IF ( J.LE.2.OR.J.GE.NRHO-2)
 C    $  WRITE(16,50)  XM, XN, XRC, XZC, GMN*VFVM, J
 C    $  WRITE( 6,50)  XRC, XZC, XLC, XM, XN, J
 C--sh-000831        NXM = XN/ NPER
-            NRZ = nINT(XN/NPER)
-            MRZ = nINT(XM)
+            if (.not. (XM .ge. 0.0 .and. XM .le. REAL(IP_36))) then
+              write (iunit_16,*) 'TERPSICHORE INPUT: XM=',XM,
+     &             ' must be in [0,',IP_36,']'
+              if (lscreen_trp) write (6,*)
+     &             'TERPSICHORE INPUT: XM=',XM,
+     &             ' must be in [0,',IP_36,']'
+              call tpr_input_error('invalid equilibrium Fourier M mode')
+              return
+            end if
+            MRZ = NINT(XM)
+            if (XM .ne. REAL(MRZ)) then
+              write (iunit_16,*) 'TERPSICHORE INPUT: XM=',XM,
+     &             ' must be integral'
+              if (lscreen_trp) write (6,*)
+     &             'TERPSICHORE INPUT: XM=',XM,' must be integral'
+              call tpr_input_error('nonintegral equilibrium Fourier M')
+              return
+            end if
+            XNMODE = XN/REAL(NPER)
+            if (.not. (XNMODE .ge. -REAL(IP_30) .and.
+     &                 XNMODE .le. REAL(IP_30))) then
+              write (iunit_16,*) 'TERPSICHORE INPUT: XN/NPER=',XNMODE,
+     &             ' must be in [-',IP_30,',',IP_30,']'
+              if (lscreen_trp) write (6,*)
+     &             'TERPSICHORE INPUT: XN/NPER=',XNMODE,
+     &             ' must be in [-',IP_30,',',IP_30,']'
+              call tpr_input_error('invalid equilibrium Fourier N mode')
+              return
+            end if
+            NRZ = NINT(XNMODE)
+            if (XNMODE .ne. REAL(NRZ)) then
+              write (iunit_16,*) 'TERPSICHORE INPUT: XN/NPER=',XNMODE,
+     &             ' must be integral'
+              if (lscreen_trp) write (6,*)
+     &             'TERPSICHORE INPUT: XN/NPER=',XNMODE,
+     &             ' must be integral'
+              call tpr_input_error('nonintegral equilibrium Fourier N')
+              return
+            end if
 C
 C     PRESET INDIRECT INDEX ARRAYS FOR EQ. COOR.
 C
@@ -2313,6 +2380,14 @@ C        WRITE(16,*)M,N,LMNS,LFRZ(M,N)
           end if
         end do
       end do
+      if (LMNS .le. 0) then
+        write (iunit_16,*)
+     &       'TERPSICHORE INPUT: stability mode table is empty'
+        if (lscreen_trp) write (6,*)
+     &       'TERPSICHORE INPUT: stability mode table is empty'
+        call tpr_input_error('stability mode table is empty')
+        return
+      end if
        allocate (MS(LMNS),NS(LMNS),stat=ierr_msns)
        if (ierr_msns .ne. 0) call tpr_allocation_failure(
      &     'STABIN STABILITY MODE TABLE',ierr_msns)

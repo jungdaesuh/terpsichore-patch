@@ -39,7 +39,8 @@ C-----------------------------------------------------------------------
 C
       program MATERP
 C
-      USE tpr_param, ONLY: iunit_16, lscreen_trp, lrun_error
+      USE tpr_param, ONLY: iunit_16, lscreen_trp, lrun_error,
+     &                    tpr_close_standalone_outputs
 C.. Implicits ..
       implicit none
 C
@@ -320,5 +321,6 @@ C             TERMINATING.
 C
 C-----------------------------------------------------------------------
       call TPRDEALLOC
+      call tpr_close_standalone_outputs
       stop
       end program materp

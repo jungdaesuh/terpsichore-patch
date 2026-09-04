@@ -69,6 +69,20 @@ CPKM------------------------------------------------------------------
         read (8,*) wb, wp, gamma, pt1, pt2, pt3, pt4
         read (8,*) nfp, ns, mpol, ntor, mpnt, mpntf, it2, it3, iasym,
      1              it4, it5
+!       Validate dimensions before deriving OFP or writing EQINVM data.
+        if (nfp .lt. 1) then
+          write (6,*) 'VMEC2TERPS requires NFP >= 1 in wout header',nfp
+          stop 1
+        endif
+        if (ns .lt. 4) then
+          write (6,*) 'VMEC2TERPS requires NS >= 4 in wout header',ns
+          stop 1
+        endif
+        if (mpnt .lt. 1) then
+          write (6,*)
+     &      'VMEC2TERPS requires MPNT >= 1 in wout header',mpnt
+          stop 1
+        endif
         if (iasym .ne. 0) then
           write (6,*) 'VMEC2TERPS does not support LASYM=T', iasym
           stop 1

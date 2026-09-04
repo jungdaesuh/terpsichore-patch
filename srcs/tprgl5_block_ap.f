@@ -60,7 +60,7 @@ C----------------------------------------------------------------------C
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16
+      USE tpr_param, ONLY: iunit_16,tpr_mode_product
       implicit none
 C
 C.. Formal Arguments ..
@@ -155,8 +155,10 @@ C
               g(lc,lr,i) = 0.5 * (-f(lr,lc,i)+h(lr,lc,i)) * dsvar
               g(lr,lc,i) = 0.5 * (-f(lc,lr,i)+h(lc,lr,i)) * dsvar
               d(lc,lr,i) =
-     &          (ms(lc)*ms(lr)*c1(lc,lr,i)+ns(lc)*ns(lr)*c6(lc,lr,i)+
-     &           (ms(lc)*ns(lr)+ms(lr)*ns(lc))*c2(lc,lr,i)) * dsvar
+     &          (tpr_mode_product(ms(lc),ms(lr))*c1(lc,lr,i)+
+     &           tpr_mode_product(ns(lc),ns(lr))*c6(lc,lr,i)+
+     &          (tpr_mode_product(ms(lc),ns(lr))+
+     &           tpr_mode_product(ms(lr),ns(lc)))*c2(lc,lr,i)) * dsvar
               d(lr,lc,i) = d(lc,lr,i)
               f(lc,lr,i) = e(lr,lc,i)
               f(lr,lc,i) = e(lc,lr,i)

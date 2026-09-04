@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/terpsichore-numerics.XXXXXX")
 trap 'rm -rf -- "$scratch_dir"' EXIT
+cd "$scratch_dir"
 
 gfortran -fdefault-real-8 -O0 -std=legacy \
   -c "$repo_root/srcs/blas3rf90.f" -o "$scratch_dir/blas3rf90.o"
@@ -38,6 +39,10 @@ printf '%s\n' 'XMINV singular factorization stops before solve/inversion: PASS'
 gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
   -c "$repo_root/srcs/tpr_modules_ap.f" \
   -J"$scratch_dir" -o "$scratch_dir/tpr_modules_ap.o"
+gfortran -fdefault-real-8 -O0 -std=legacy \
+  -I"$scratch_dir" "$repo_root/tests/numerics/test_mode_product.f90" \
+  "$scratch_dir/tpr_modules_ap.o" -o "$scratch_dir/test_mode_product"
+"$scratch_dir/test_mode_product"
 gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
   -I"$scratch_dir" -c "$repo_root/srcs/tprgl2_block_ap.f" \
   -o "$scratch_dir/tprgl2_block_ap.o"
