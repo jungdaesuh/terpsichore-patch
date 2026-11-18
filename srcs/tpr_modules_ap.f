@@ -15,6 +15,7 @@
 
       module tpr_param
       use iso_c_binding, only: c_int
+      use iso_fortran_env, only: int64, iostat_end
       interface
         function tpr_fsync(file_descriptor) bind(C,name='fsync')
      &    result(sync_status)
@@ -58,6 +59,10 @@ C     M=0:55.  The shared storage uses the wider stability extent.
       integer, parameter :: LFRZ_STAB_MMAX = 55
 C
 !     Added by S. Lazerson for STELLOPT
+C     Record lengths are retained only to verify standalone delivery;
+C     embedded hosts keep their units open and their positions untouched.
+      integer(int64) :: output_record_lengths(7)
+      integer :: output_record_count = 0
       logical :: lrun_error = .false.
       logical :: lscreen_trp = .true.
       integer :: iunit_in = 5
@@ -76,9 +81,8 @@ C     stellopt_runtime; stellopt_kink.f90 assigns exactly that value to
 C     wp_kink/wk_kink/omega_kink/growth_kink when a case is rejected.
       real, parameter :: tpr_result_unset = 1.0E+10
 C
-C     Result globals.  MTASKS_AP publishes them after ENERGY; a run that
-C     never reaches ENERGY leaves them at the sentinel, which is how an
-C     embedding host tells a rejected case from a computed one.
+C     MTASKS_AP publishes these only after ENERGY and PARVEC succeed.
+C     Embedding hosts recognize rejected cases by the unset values.
       real :: wp_global     = tpr_result_unset
       real :: wk_global     = tpr_result_unset
       real :: omega_global  = tpr_result_unset
@@ -117,6 +121,22 @@ C     be able to recover; the standalone driver terminates in MATERP.
         lrun_error = .true.
       end subroutine tpr_input_error
 
+C     At most the leading two modes in each direction are printed.
+      subroutine tpr_print_matrix(matrix,surface,index_format)
+        implicit none
+        real, intent(in) :: matrix(:,:)
+        integer, intent(in) :: surface
+        character(*), intent(in) :: index_format
+
+        if (min(size(matrix,1),size(matrix,2)) == 1) then
+          write (iunit_16,'(1x,1pe14.6,'//index_format//')')
+     &      matrix(1,1),surface
+        else
+          write (iunit_16,'(1x,1p4e14.6,'//index_format//')')
+     &      matrix(1,1),matrix(1,2),matrix(2,1),matrix(2,2),surface
+        end if
+      end subroutine tpr_print_matrix
+
 C     True for a deck line that carries no input data.  TERPSICHORE decks
 C     separate their records with fixed-form comment lines (a marker in
 C     column 1) and blank lines, and every data line in the header block
@@ -144,6 +164,82 @@ C     the result for a REAL matrix expression.
         tpr_mode_product = REAL(left_mode)*REAL(right_mode)
       end function tpr_mode_product
 
+C     Check each record before later I/O can clear a runtime write error.
+C     Embedded callers receive failure status and unset scientific results.
+      logical function tpr_output_ok(write_status,record_length)
+        implicit none
+        integer, intent(in) :: write_status
+        integer(int64), intent(in), optional :: record_length
+        tpr_output_ok = write_status.eq.0
+        if (tpr_output_ok .and. present(record_length)) then
+          if (output_record_count.eq.size(output_record_lengths)) then
+            tpr_output_ok = .false.
+          else
+            output_record_count = output_record_count+1
+            output_record_lengths(output_record_count) = record_length
+          end if
+        end if
+        if (tpr_output_ok) return
+        lrun_error = .true.
+        wp_global = tpr_result_unset
+        wk_global = tpr_result_unset
+        omega_global = tpr_result_unset
+        growth_global = tpr_result_unset
+        if (lscreen_trp) write (6,*)
+     &    'TERPSICHORE ERROR: output write failed'
+      end function tpr_output_ok
+C
+C     Called at the same per-run boundary as the public result reset.
+      subroutine tpr_reset_output_records
+        implicit none
+        output_record_count = 0
+      end subroutine tpr_reset_output_records
+C
+C     Independently read the required payload of every record and require
+C     EOF immediately afterwards.  This catches lost bytes even when the
+C     runtime reports successful WRITE/FLUSH/fsync/CLOSE.  Native unformatted
+C     reads preserve the compiler's record-marker and subrecord conventions.
+      subroutine tpr_verify_output_records(output_name,output_failed)
+        implicit none
+        character(len=*), intent(in) :: output_name
+        logical, intent(inout) :: output_failed
+        character, allocatable :: payload(:)
+        character :: extra_byte
+        integer :: check_unit,io_status,record,close_status
+        integer(int64) :: file_bytes,physical_position
+        if (output_record_count.eq.0) return
+        open(newunit=check_unit,file=trim(output_name),status='old',
+     &    form='unformatted',action='read',iostat=io_status)
+        if (io_status.ne.0) then
+          output_failed = .true.
+          return
+        end if
+        inquire(unit=check_unit,size=file_bytes)
+        allocate(payload(maxval(
+     &    output_record_lengths(1:output_record_count))))
+        do record=1,output_record_count
+          read(check_unit,iostat=io_status)
+     &      payload(1:output_record_lengths(record))
+          if (io_status.ne.0) exit
+C         GNU sequential reads may seek across an absent trailing marker;
+C         their physical position must still lie inside the actual file.
+          call ftell(check_unit,physical_position)
+          if (physical_position.lt.0 .or.
+     &        physical_position.gt.file_bytes) then
+            io_status = 1
+            exit
+          end if
+        end do
+        if (io_status.eq.0) then
+          read(check_unit,iostat=io_status) extra_byte
+          if (io_status.ne.iostat_end) output_failed = .true.
+        else
+          output_failed = .true.
+        end if
+        close(check_unit,iostat=close_status)
+        if (close_status.ne.0) output_failed = .true.
+      end subroutine tpr_verify_output_records
+C
 C     Flush and close the standalone program's output units explicitly.
 C     Embedding hosts own their reassigned units and do not call this routine.
       subroutine tpr_close_standalone_outputs
@@ -167,17 +263,32 @@ C     Embedding hosts own their reassigned units and do not call this routine.
         implicit none
         integer, intent(in) :: output_unit
         logical, intent(inout) :: output_failed
-        integer :: close_status,flush_status
+        integer :: close_status,flush_status,inquiry_status
+        character(len=4096) :: output_name
+        integer(int64) :: expected_bytes,actual_bytes
         integer(c_int) :: sync_status
         logical :: unit_open
 
         inquire (unit=output_unit,opened=unit_open)
         if (.not.unit_open) return
+        inquire(unit=output_unit,name=output_name,iostat=inquiry_status)
+        if (inquiry_status.ne.0) output_failed = .true.
+C       FTELL includes buffered bytes and native record delimiters.  A
+C       separate post-close size inquiry detects lost ordinary-file bytes
+C       even when the runtime forgets a previous write error.
+        call ftell(output_unit,expected_bytes)
+        if (expected_bytes.lt.0) output_failed = .true.
         flush (output_unit,iostat=flush_status)
         sync_status = tpr_fsync(fnum(output_unit))
         close (output_unit,iostat=close_status)
         if (flush_status.ne.0 .or. sync_status.ne.0 .or.
      &      close_status.ne.0) output_failed = .true.
+        inquire(file=trim(output_name),size=actual_bytes,
+     &    iostat=inquiry_status)
+        if (inquiry_status.ne.0 .or. actual_bytes.ne.expected_bytes)
+     &    output_failed = .true.
+        if (output_unit.eq.iunit_23 .and. .not.output_failed)
+     &    call tpr_verify_output_records(output_name,output_failed)
       end subroutine tpr_flush_close
 
       end module tpr_param

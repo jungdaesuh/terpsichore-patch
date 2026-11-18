@@ -45,7 +45,7 @@ C-----------------------------------------------------------------------
 C.. Local Scalars ..
       integer i,j
       integer IEF,NCASE
-      real ALAM,ALNORM,RNORM,XNORM,WP,WK
+      real ALAM,ALNORM,RNORM,XNORM,WP,WK,growth
 !
 C.. External Calls ..
       external FILTER, PAMERA, ENERGY, PARVEC
@@ -195,14 +195,8 @@ C
 C-----------------------------------------------------------------------
         call ENERGY(NI,IVAC,LMNS,S,XI,ETA,BU,BL,AI,CC,DI,EI,FI,GI,
      &                  HI,WLK,BA,BB,BC,BD,BE,BF,BG,BH,WPSI,OMEGA2,WP,WK
-     &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY)
-C
-C     PUBLISH THE RESULTS THE EMBEDDING HOST READS ONCE MTASKS_AP
-C     RETURNS (stellopt_kink.f90:203-206).  GROWTH IS PUBLISHED INSIDE
-C     ENERGY, WHERE IT IS COMPUTED.
-        wp_global    = WP
-        wk_global    = WK
-        omega_global = OMEGA2
+     &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY,growth)
+        if (lrun_error) return
 C-----------------------------------------------------------------------
 C
 C     PARVEC: COMPUTES FOURIER AMPLITUDES OF THE COMPONENT OF THE
@@ -215,6 +209,18 @@ C-----------------------------------------------------------------------
      &        parity,s,fpp,cj,ci,pp,r,z,phv,rs,zs,rt,zt,rp,zp,bjac,
      &        sigbs,bjacs,gparp,gperp,sigmab,taub,parkur,parjp,curfac,
      &        gssl,gstl,gttl,fbjac,ftpp,fppp,cip,cjp,WP,WK,modelk)
+        if (lrun_error) return
+C
+C     Publish the completed eigenpair after reconstructing its output.
+        wp_global    = WP
+        wk_global    = WK
+        omega_global = OMEGA2
+        growth_global = growth
+ 879    format (//1x,' WP = ',1p1e12.5,2x,' WK = ',1p1e12.5,2x,
+     &    'EIGENVALUE FROM WP / WK = ',1p1e16.8,/
+     &    10x,/' GROWTH RATE =',1p1e16.8,//)
+        if (lscreen_trp) write (6,879) WP,WK,OMEGA2,growth
+        write (iunit_16,879) WP,WK,OMEGA2,growth
 C
 C-----------------------------------------------------------------------
 C

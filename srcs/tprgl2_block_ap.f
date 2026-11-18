@@ -629,11 +629,11 @@ C
 C.. Intrinsic Functions ..
       intrinsic ABS, MAX
 C
-      data djpboo /1.0e-16/
 !
 C ... Executable Statements ...
 C
-      djpboo = max(djp,djpboo)
+C     Regularization belongs to this case, not an earlier host call.
+      djpboo = max(djp,1.0e-16)
 C
 C     THE HALF MESH RUNS OVER I = 1 ... NI, SO THE I = 0 SLOT OF BJACS
 C     AND SIGBS AND THE I = NI+1 SLOT OF FTPP AND FPPP ARE PADDING THAT

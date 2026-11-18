@@ -24,6 +24,15 @@ mkdir -p "$build_dir" "$case_dir"
 cp -R "$repo_root/srcs/." "$build_dir/"
 make -C "$build_dir" clean >/dev/null
 make -C "$build_dir" >/dev/null
+make -C "$build_dir" lib >/dev/null
+read -r -a test_fflags <<< "${FFLAGS:--fdefault-real-8 -O3 -fbacktrace -fbounds-check}"
+"${F90:-gfortran}" "${test_fflags[@]}" -I"$build_dir" \
+  "$fixture_dir/test_wall_geometry.f90" "$build_dir/libterpsichore.a" \
+  -o "$scratch_dir/test_wall_geometry"
+cp "$fixture_dir/qas3_pvi.data" "$case_dir/"
+(cd "$case_dir" && "$scratch_dir/test_wall_geometry")
+"${F90:-gfortran}" "${test_fflags[@]}" \
+  "$fixture_dir/check_vacuum_output.f90" -o "$scratch_dir/check_vacuum_output"
 solver="$build_dir/tpr_ap.x"
 test -x "$solver"
 
@@ -67,3 +76,21 @@ if ! awk -v got="$eigenvalue" -v want="$reference_eigenvalue" -v tol="$relative_
   exit 1
 fi
 printf '%-24s PASS (eigenvalue %s, reference %s)\n' axisym_nowall_m1 "$eigenvalue" "$reference_eigenvalue"
+
+(cd "$case_dir" && "$scratch_dir/check_vacuum_output" 32)
+
+# Unequal exponents must retain a full toroidal turn and axisymmetric metrics.
+# QVAC=1.65 formerly failed with crossing vacuum surfaces on this real deck.
+unequal_dir="$scratch_dir/unequal"
+mkdir -p "$unequal_dir"
+cp "$fixture_dir/fort.18" "$unequal_dir/"
+awk '/PARFAC/ { print; getline; printf "%s%12.4e%s\n", substr($0,1,60), 1.65, substr($0,73); next } {print}' \
+  "$fixture_dir/axisym_wall.data" > "$unequal_dir/axisym_wall.data"
+(cd "$unequal_dir" && "$solver" <axisym_wall.data >stdout 2>stderr)
+if ! grep -Fq 'EIGENVALUE FROM WP / WK =' "$unequal_dir/stdout"; then
+  printf 'unequal-exponent vacuum deck lacked eigenvalue receipt\n' >&2
+  tail -40 "$unequal_dir/stdout" >&2
+  exit 1
+fi
+(cd "$unequal_dir" && "$scratch_dir/check_vacuum_output" 32)
+printf '%-24s PASS\n' axisym_unequal_pvac_qvac

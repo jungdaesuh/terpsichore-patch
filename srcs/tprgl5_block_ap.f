@@ -60,7 +60,7 @@ C----------------------------------------------------------------------C
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16,tpr_mode_product
+      USE tpr_param, ONLY: iunit_16,tpr_mode_product,tpr_print_matrix
       implicit none
 C
 C.. Formal Arguments ..
@@ -196,19 +196,16 @@ Cpara 1000 FORMAT(/'   LHSMAT:       B,A,C,D,E,F,G,H,BL,BU',/)
 Cpara      I = 0
 Cpara      WRITE (16,1001)   B(1,1,0),B(1,2,0),B(2,1,0),B(2,2,0),I
 Cpara      WRITE (16,1002)
- 1001       format (1x,1p4e14.6,i6)
 C
-            write (iunit_16,1001) A(1,1,I), A(1,2,I), A(2,1,I), A(2,2,I), I
-            write (iunit_16,1001) C(1,1,I), C(1,2,I), C(2,1,I), C(2,2,I), I
-            write (iunit_16,1001) D(1,1,I), D(1,2,I), D(2,1,I), D(2,2,I), I
-            write (iunit_16,1001) E(1,1,I), E(1,2,I), E(2,1,I), E(2,2,I), I
-            write (iunit_16,1001) F(1,1,I), F(1,2,I), F(2,1,I), F(2,2,I), I
-            write (iunit_16,1001) G(1,1,I), G(1,2,I), G(2,1,I), G(2,2,I), I
-            write (iunit_16,1001) H(1,1,I), H(1,2,I), H(2,1,I), H(2,2,I), I
-            write (iunit_16,1001)
-     &            BL(1,1,I), BL(1,2,I), BL(2,1,I), BL(2,2,I), I
-            write (iunit_16,1001)
-     &            BU(1,1,I), BU(1,2,I), BU(2,1,I), BU(2,2,I), I
+            call tpr_print_matrix(A(:,:,i),i,'i6')
+            call tpr_print_matrix(C(:,:,i),i,'i6')
+            call tpr_print_matrix(D(:,:,i),i,'i6')
+            call tpr_print_matrix(E(:,:,i),i,'i6')
+            call tpr_print_matrix(F(:,:,i),i,'i6')
+            call tpr_print_matrix(G(:,:,i),i,'i6')
+            call tpr_print_matrix(H(:,:,i),i,'i6')
+            call tpr_print_matrix(BL(:,:,i),i,'i6')
+            call tpr_print_matrix(BU(:,:,i),i,'i6')
 C
 C--sh-000831 400  continue
  1002       format (/)
@@ -433,17 +430,15 @@ C
 Cpara      DO 400 I = 1,NI
 C
 Cpara      WRITE (16,1001)  B(1,1,I), B(1,2,I), B(2,1,I), B(2,2,I),I
-            write(iunit_16,1001)A(1,1,I), A(1,2,I), A(2,1,I), A(2,2,I),I
-            write(iunit_16,1001)C(1,1,I), C(1,2,I), C(2,1,I), C(2,2,I),I
-            write(iunit_16,1001)D(1,1,I), D(1,2,I), D(2,1,I), D(2,2,I),I
-            write(iunit_16,1001)E(1,1,I), E(1,2,I), E(2,1,I), E(2,2,I),I
-            write(iunit_16,1001)F(1,1,I), F(1,2,I), F(2,1,I), F(2,2,I),I
-            write(iunit_16,1001)G(1,1,I), G(1,2,I), G(2,1,I), G(2,2,I),I
-            write(iunit_16,1001)H(1,1,I), H(1,2,I), H(2,1,I), H(2,2,I),I
-            write(iunit_16,1001)
-     &            BL(1,1,I), BL(1,2,I), BL(2,1,I), BL(2,2,I), I
-            write (iunit_16,1001)
-     &            BU(1,1,I), BU(1,2,I), BU(2,1,I), BU(2,2,I), I
+            call tpr_print_matrix(A(:,:,i),i,'i6')
+            call tpr_print_matrix(C(:,:,i),i,'i6')
+            call tpr_print_matrix(D(:,:,i),i,'i6')
+            call tpr_print_matrix(E(:,:,i),i,'i6')
+            call tpr_print_matrix(F(:,:,i),i,'i6')
+            call tpr_print_matrix(G(:,:,i),i,'i6')
+            call tpr_print_matrix(H(:,:,i),i,'i6')
+            call tpr_print_matrix(BL(:,:,i),i,'i6')
+            call tpr_print_matrix(BU(:,:,i),i,'i6')
 C      SG(I) = (I-0.5)*DS      * G(1,1,I)
 C      SB(I) =((I-0.5)*DS)**2 * BL(1,1,I)
 C
@@ -470,7 +465,7 @@ C----------------------------------------------------------------------C
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16
+      USE tpr_param, ONLY: iunit_16,tpr_print_matrix
       implicit none
 C
 C.. Formal Arguments ..
@@ -497,7 +492,7 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer I,jk,lc,ld,lmd,lmp,lp,lr,ndd,ndp,niv,npr,nprocs
-      real PMN,RMN,SI,T0,T2,T3,T4,T8
+      real PMN,RMN,SI,T0,T2,T3,T4,T7,T8
       REAL :: SIGTAU ,PGRADT  ,GSPLM  ,SQGBSQ
 C
 C.. Intrinsic Functions ..
@@ -599,19 +594,12 @@ C
 C
           if (LLHSPR .eq. 9) then
 C--sh-000831  300 CONTINUE
- 1001       format (1x,1p4e14.6,i6)
-            write (iunit_16,1001)
-     &            C1(1,1,I), C1(1,2,I), C1(2,1,I), C1(2,2,I), I
-            write (iunit_16,1001)
-     &            C2(1,1,I), C2(1,2,I), C2(2,1,I), C2(2,2,I), I
-            write (iunit_16,1001)
-     &            C3(1,1,I), C3(1,2,I), C3(2,1,I), C3(2,2,I), I
-            write (iunit_16,1001)
-     &            C4(1,1,I), C4(1,2,I), C4(2,1,I), C4(2,2,I), I
-            write (iunit_16,1001)
-     &            C5(1,1,I), C5(1,2,I), C5(2,1,I), C5(2,2,I), I
-            write (iunit_16,1001)
-     &            C6(1,1,I), C6(1,2,I), C6(2,1,I), C6(2,2,I), I
+            call tpr_print_matrix(C1(:,:,i),i,'i6')
+            call tpr_print_matrix(C2(:,:,i),i,'i6')
+            call tpr_print_matrix(C3(:,:,i),i,'i6')
+            call tpr_print_matrix(C4(:,:,i),i,'i6')
+            call tpr_print_matrix(C5(:,:,i),i,'i6')
+            call tpr_print_matrix(C6(:,:,i),i,'i6')
  1002       format (//)
             write (iunit_16,1002)
           end if
@@ -673,7 +661,7 @@ C      SI = (I-.5) * DS
          A4(JK) = CI(I) * GSTL(JK,I) + CJ(I) * GSPLM
          A5(JK) = PARJP(JK,I)
          A6(JK) = GSSU(JK,I) / SIGMAB(JK,I)
-         A7(JK) = PP(I) * BJAC(JK,I) * BJACS(JK,I)
+         A7(JK) = BJAC(JK,I) * BJACS(JK,I)
        END DO
       ELSE IF (MODELK == 3) THEN    ! KO MODEL WITH PHYSICAL KINETIC ENERGY
        DO JK=1,NJK
@@ -708,7 +696,7 @@ C      SI = (I-.5) * DS
          A4(JK) = CI(I) * GSTL(JK,I) + CJ(I) * GSPLM
          A5(JK) = PARJP(JK,I)
          A6(JK) = GSSU(JK,I) / SIGMAB(JK,I)
-         A7(JK) = PP(I) * BJAC(JK,I) * BJACS(JK,I)
+         A7(JK) = BJAC(JK,I) * BJACS(JK,I)
          A8(JK) = BJAC(JK,I) * BJAC(JK,I) * GSSL(JK,I)
          A10(JK) = BJAC(JK,I) * BJAC(JK,I) * A6(JK) / SQGBSQ
          A11(JK)= - BJAC(JK,I) * BJAC(JK,I) *
@@ -852,7 +840,12 @@ C
             do LC = 1,LMNS
               PMN = MS(LC)*FPP(I) - NS(LC)*FTP(I)
 C
-              C9(LC,LR,I) = C7(LC,LR,I) + T0 * C5(LC,LR,I)
+C     NI MODELS STORE THE PRESSURE-INDEPENDENT C7/PP IN C7.
+C     RESTORE PP HERE FOR THE FORCE OPERATOR, RETAINING ITS FINITE
+C     FLAT-PRESSURE LIMIT FOR THE LATER PARALLEL RECONSTRUCTION.
+              T7 = C7(LC,LR,I)
+              IF (MODELK == 0 .OR. MODELK == 2) T7 = PP(I)*T7
+              C9(LC,LR,I) = T7 + T0 * C5(LC,LR,I)
      &                     + T3 * C6(LC,LR,I)
      &        + (T4-QL(LC)/SI)*(T4-QL(LR)/SI)*SQGBSQ * C0(LC,LR,I)
      &                     + (T4 - (QL(LC)+QL(LR))/SI) * C2(LC,LR,I)
@@ -864,26 +857,18 @@ C
           end do
 C
           if (LLHSPR .eq. 9) then
-            write (iunit_16,1001)
-     &            C0(1,1,I), C0(1,2,I), C0(2,1,I), C0(2,2,I), I
-            write (iunit_16,1001)
-     &            C1(1,1,I), C1(1,2,I), C1(2,1,I), C1(2,2,I), I
-            write (iunit_16,1001)
-     &            C2(1,1,I), C2(1,2,I), C2(2,1,I), C2(2,2,I), I
-            write (iunit_16,1001)
-     &            C3(1,1,I), C3(1,2,I), C3(2,1,I), C3(2,2,I), I
-            write (iunit_16,1001)
-     &            C4(1,1,I), C4(1,2,I), C4(2,1,I), C4(2,2,I), I
-            write (iunit_16,1001)
-     &            C5(1,1,I), C5(1,2,I), C5(2,1,I), C5(2,2,I), I
-            write (iunit_16,1001)
-     &            C6(1,1,I), C6(1,2,I), C6(2,1,I), C6(2,2,I), I
-            write (iunit_16,1001)
-     &            C7(1,1,I), C7(1,2,I), C7(2,1,I), C7(2,2,I), I
-            write (iunit_16,1001)
-     &            C8(1,1,I), C8(1,2,I), C8(2,1,I), C8(2,2,I), I
-            write (iunit_16,1001)
-     &            C9(1,1,I), C9(1,2,I), C9(2,1,I), C9(2,2,I), I
+            call tpr_print_matrix(C0(:,:,i),i,'i6')
+            call tpr_print_matrix(C1(:,:,i),i,'i6')
+            call tpr_print_matrix(C2(:,:,i),i,'i6')
+            call tpr_print_matrix(C3(:,:,i),i,'i6')
+            call tpr_print_matrix(C4(:,:,i),i,'i6')
+            call tpr_print_matrix(C5(:,:,i),i,'i6')
+            call tpr_print_matrix(C6(:,:,i),i,'i6')
+            call tpr_print_matrix(
+     &        C7(:min(2,lmns),:min(2,lmns),i) *
+     &        merge(pp(i),1.,modelk==0.or.modelk==2),i,'i6')
+            call tpr_print_matrix(C8(:,:,i),i,'i6')
+            call tpr_print_matrix(C9(:,:,i),i,'i6')
             write (iunit_16,1002)
           end if
         end if
@@ -934,7 +919,7 @@ C----------------------------------------------------------------------C
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16
+      USE tpr_param, ONLY: iunit_16,tpr_print_matrix
       implicit none
 C
 C.. Formal Arguments ..
@@ -1071,19 +1056,18 @@ C--sh+000831<<<<<<<<<<
 C      I = 0
 C      WRITE(16,1001)   BB(1,1,0),BB(1,2,0),BB(2,1,0),BB(2,2,0),I
         write (iunit_16,1002)
- 1001   format (1x,1p4e14.6,i6)
 C
         DO  I = 1,NI
 C      WRITE (16,1000)
 C
-        write (iunit_16,1001)BB(1,1,I),BB(1,2,I),BB(2,1,I), BB(2,2,I), I
-        write (iunit_16,1001)BA(1,1,I),BA(1,2,I),BA(2,1,I), BA(2,2,I), I
-        write (iunit_16,1001)BC(1,1,I),BC(1,2,I),BC(2,1,I), BC(2,2,I), I
-        write (iunit_16,1001)BD(1,1,I),BD(1,2,I),BD(2,1,I), BD(2,2,I), I
-        write (iunit_16,1001)BE(1,1,I),BE(1,2,I),BE(2,1,I), BE(2,2,I), I
-        write (iunit_16,1001)BF(1,1,I),BF(1,2,I),BF(2,1,I), BF(2,2,I), I
-        write (iunit_16,1001)BG(1,1,I),BG(1,2,I),BG(2,1,I), BG(2,2,I), I
-        write (iunit_16,1001)BH(1,1,I),BH(1,2,I),BH(2,1,I), BH(2,2,I), I
+        call tpr_print_matrix(BB(:,:,i),i,'i6')
+        call tpr_print_matrix(BA(:,:,i),i,'i6')
+        call tpr_print_matrix(BC(:,:,i),i,'i6')
+        call tpr_print_matrix(BD(:,:,i),i,'i6')
+        call tpr_print_matrix(BE(:,:,i),i,'i6')
+        call tpr_print_matrix(BF(:,:,i),i,'i6')
+        call tpr_print_matrix(BG(:,:,i),i,'i6')
+        call tpr_print_matrix(BH(:,:,i),i,'i6')
 C--sh-000831  400 WRITE (16,1002)
 C--sh+000831>>>>>>>>>>
         write (iunit_16,1002)

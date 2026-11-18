@@ -78,6 +78,8 @@ tests/embedding/run_embedding_regressions.sh
 tests/determinism/run_determinism_regressions.sh
 tests/coverage/run_coverage_regressions.sh
 tests/axisymmetric_wall/run_axisymmetric_wall_regressions.sh
+tests/geometry_inputs/run_geometry_input_regressions.sh
+tests/profile_outputs/run_profile_regressions.sh
 ```
 
 The numerical suite exercises singular factorization, large mode-index products,
@@ -93,7 +95,9 @@ anchor harmonic is dropped (fails in the vacuum, not at the anchor), the
 `NITMAX = 1`. The axisymmetric-wall suite runs a bundled SPARC-class
 tokamak equilibrium with `NOWALL=-1`, which has no `(m=0, |n|=NPER)` harmonic,
 and requires the run to complete with the helical-axis wall term skipped and
-the eigenvalue within 1e-3 of its reference. The converter suite builds both converter CLIs in
+the eigenvalue within 1e-3 of its reference. It also checks invariance under
+adding empty harmonics and toroidal periodicity for unequal vacuum exponents.
+The converter suite builds both converter CLIs in
 a disposable workspace, checks exact `fort.18` equality against the bundled
 reference for the bundled wout and for `NBSETS>0` and `NEXTCUR>0` variants of
 it, and verifies that asymmetric input, unequal `MPNT`/`MPNTF` mode counts, and
@@ -102,21 +106,22 @@ invalid `NFP`, `NS`, `MPNT`, or `MPNTF` dimensions are rejected without
 The signal-status suite terminates the two long-running regression entry points
 it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
-The output-close suite links the production close routine, directs a buffered
-standalone output to `/dev/full`, and requires a nonzero writeback failure.
-The embedding suite builds `libterpsichore.a`, links a STELLOPT-shaped driver
-against it, and runs five cases in one process to assert the contract below:
-the bundled deck, a deck the solver rejects, the bundled deck again, a
-record-less deck of the shape STELLOPT ships, and that same deck with the
-host's dimensions cleared.
+The output suite checks write failures on full devices and truncated regular
+files. The embedding suite runs a host linked to `libterpsichore.a`. It checks
+the result after a change in current regularization, recovery after malformed
+deck and equilibrium files, and rejection of nonfinite results by its oracle.
+The geometry suite compares retained input harmonics to the source file and
+both analytic equilibria to their closed-form geometry. The profile suite
+checks the exported parallel displacement at flat pressure and exercises
+rejection and recovery for invalid plasma volume.
 The determinism suite checks that the solver serializes nothing it did not
 compute. It runs the bundled deck twice in a disposable workspace under two
 different `MALLOC_PERTURB_` values — glibc fills freshly allocated bytes with
 the complement of that byte, so an allocated-but-never-assigned slot reads back
 differently on the two runs — and requires `fort.16`, `fort.22`, `fort.23` and
 stdout excluding the wall-clock timing lines to be byte-identical.
-The coverage suite carries the same determinism check onto the branches the
-bundled deck never enters: it walks the four selectors the deck pins one at a
+The coverage suite checks verbose single-mode matrix output. It also checks
+determinism on branches the bundled deck never enters. It walks the four selectors the deck pins one at a
 time off their bundled values — `MODELK` 1, 2 and 3, `NOWALL` -1, -2 and 0,
 `LCURRF=9`, and `IVAC=0` — and requires each of the eight cases to exit zero,
 publish the eigenpair receipts, keep its published relative eigen-residual at
@@ -177,9 +182,9 @@ path as well as the completed one — without it the next `EQINVM` fails its
 **Results.** After `MTASKS_AP` the host reads `wp_global`, `wk_global`,
 `omega_global` and `growth_global` from `tpr_param`. `TPRALLOC` arms all four
 with `tpr_result_unset = 1.0E+10`, which is STELLOPT's `bigno`
-(`LIBSTELL/Sources/STELLOPT/stellopt_globals.f90:22`), so a case that never
-reaches `ENERGY` — rejected, nonconverged, or failing the residual gate —
-leaves the sentinel in place rather than the previous case's eigenpair.
+(`LIBSTELL/Sources/STELLOPT/stellopt_globals.f90:22`), so the host can identify a
+rejected case. The solver publishes all four values together after the energy
+checks and displacement reconstruction succeed.
 
 **Units.** The host owns `iunit_in`, `iunit_16`, `iunit_17`, `iunit_19`,
 `iunit_22`, `iunit_23` and `iunit_eq` in `tpr_param` and may point them

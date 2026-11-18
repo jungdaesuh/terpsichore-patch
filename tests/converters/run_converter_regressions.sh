@@ -294,6 +294,49 @@ run_header_rejection() {
         "$name" "$label" "$status"
 }
 
+# Exercise both the equilibrium and auxiliary spline products.  A failed
+# WRITE may be forgotten by a later successful FLUSH/fsync/CLOSE.
+run_output_failure() {
+    local name=$1 converter=$2 output=$3 mode=$4
+    local run_dir="$scratch_dir/$name-output-$output-$mode"
+    local status
+    mkdir -- "$run_dir"
+    cp -- "$wout_input" "$run_dir/fort.8"
+    if [[ "$mode" == full ]]; then
+        ln -s /dev/full "$run_dir/fort.$output"
+    fi
+    set +e
+    (
+        cd -- "$run_dir"
+        if [[ "$mode" == limit ]]; then
+            # Blocking SIGXFSZ makes the file limit an ordinary EFBIG
+            # WRITE failure rather than a signal-termination test.
+            python3 - "$converter" <<'LIMIT'
+import os
+import resource
+import signal
+import sys
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGXFSZ})
+resource.setrlimit(resource.RLIMIT_FSIZE, (1048576, 1048576))
+os.execv(sys.argv[1], [sys.argv[1]])
+LIMIT
+        elif [[ "$mode" == short ]]; then
+            strace -yy -e trace=write,fsync \
+                -e inject=write:retval=1:when=1 -o trace "$converter"
+        else
+            "$converter"
+        fi
+    ) > "$run_dir/stdout.txt" 2> "$run_dir/stderr.txt"
+    status=$?
+    set -e
+    [[ "$status" != 0 ]] || fail "$name output failure unexpectedly succeeded"
+    grep -Fq 'VMEC converter output writeback failed' \
+        "$run_dir/stdout.txt" "$run_dir/stderr.txt" || \
+        fail "$name output failure omitted its diagnostic"
+    printf 'convert: %s fort.%s %s failure PASS (status %s)\n' \
+        "$name" "$output" "$mode" "$status"
+}
+
 run_success vmecv92terps "$vmecv92terps"
 run_success vmec2terps "$vmec2terps"
 run_success vmecv92terps "$vmecv92terps" "$nbsets_input" "NBSETS>0 input"
@@ -317,5 +360,20 @@ run_header_rejection vmec2terps "$vmec2terps" \
     "$nonpositive_mpnt_input" 'requires MPNT >= 1' 'MPNT=0'
 run_header_rejection vmecv92terps "$vmecv92terps" \
     "$nonpositive_mpntf_input" 'requires MPNTF >= 1' 'MPNTF=0'
+
+for converter in "$vmecv92terps" "$vmec2terps"; do
+    converter_name=$(basename "$converter" .x)
+    run_output_failure "$converter_name" "$converter" 18 full
+    run_output_failure "$converter_name" "$converter" 73 full
+    run_output_failure "$converter_name" "$converter" 18 limit
+    if command -v strace >/dev/null; then
+        run_output_failure "$converter_name" "$converter" 18 short
+        short_trace="$scratch_dir/$converter_name-output-18-short/trace"
+        grep -Eq 'write\(.*fort.18>.*INJECTED' "$short_trace" || \
+            fail "$converter_name short-write probe missed fort.18"
+        grep -Eq 'fsync\(.*fort.18>\) += 0' "$short_trace" || \
+            fail "$converter_name short-write probe lacked successful fsync"
+    fi
+done
 
 printf 'converter regressions: PASS\n'

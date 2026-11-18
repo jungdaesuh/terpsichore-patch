@@ -16,9 +16,9 @@
 #
 # Embedding regressions: prove this tree links into a STELLOPT-shaped
 # host loop and survives repeated in-process runs.  The driver mirrors
-# STELLOPTV2/Sources/General/stellopt_kink.f90 (develop) three times in
-# one image -- good deck, a deck EQINVM rejects, good deck again -- and
-# checks the four result globals, not printed text.
+# STELLOPTV2/Sources/General/stellopt_kink.f90 (develop) in one image.
+# It checks the four result globals, regularization reset, and recovery
+# from malformed/truncated deck and equilibrium records.
 #
 # Two failures this guards.  Before TPRDEALLOC existed, the second
 # EQINVM died on "TERPSICHORE ALLOCATE FAILED: EQINVM LFRZ STAT=5014"
@@ -116,6 +116,7 @@ assert_fixture_line 6 'NJ    NK  IVAC  LSSL  LSSD MMAXDF NMAXDF'
 assert_fixture_line 7 '91    73    16  4920  1065    230     38'
 assert_fixture_line 8 'C'
 assert_fixture_line 47 '0.6500e-00'
+assert_fixture_line 53 '4.0000e-02'
 
 cp "$source_deck" "$run_dir/accepted.data"
 sed -e '47s/0.6500e-00/0.0000e+00/' "$source_deck" >"$run_dir/rejected.data"
@@ -183,6 +184,35 @@ if grep -Fq 'MMAXDF' "$stellopt_deck"; then
   exit 1
 fi
 cp "$source_equilibrium" "$run_dir/fort.18"
+sed '53s/4.0000e-02/2.0000e-01/' "$source_deck" >"$run_dir/high_regularization.data"
+head -3 "$source_deck" >"$run_dir/truncated_header.data"
+sed '4s/./X/6' "$source_deck" >"$run_dir/malformed_header.data"
+head -50 "$source_deck" >"$run_dir/truncated_parameters.data"
+head -54 "$source_deck" >"$run_dir/truncated_stability.data"
+sed '93s/./X/7' "$source_deck" >"$run_dir/malformed_eigenvalue.data"
+printf ' malformed header\n' >"$run_dir/malformed_equilibrium.data"
+head -2 "$source_equilibrium" >"$run_dir/truncated_geometry.data"
+# Drop the radial-profile block, preserving all Fourier records. The
+# equilibrium header stores MPNT and NRHO in its first two integer fields.
+python3 - "$source_equilibrium" "$run_dir/truncated_profiles.data" <<'PY_PROFILE'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text().splitlines(keepends=True)
+mpnt, nrho = int(source[0][60:64]), int(source[0][64:68])
+assert mpnt > 0 and nrho > 0
+Path(sys.argv[2]).write_text(''.join(source[:1 + 2 * mpnt * nrho]))
+PY_PROFILE
+
+for probe in nan infinity; do
+  if "$driver" "$probe" >"$run_dir/oracle_$probe.log" 2>&1; then
+    printf 'oracle accepted %s\n' "$probe" >&2
+    exit 1
+  fi
+  if ! grep -Fq 'published result is not finite' "$run_dir/oracle_$probe.log"; then
+    cat "$run_dir/oracle_$probe.log" >&2
+    exit 1
+  fi
+done
 
 set +e
 (
@@ -213,21 +243,29 @@ require_marker 'EMBEDDING CASE COMPLETED, CASE           3'
 require_marker 'EMBEDDING CASE COMPLETED, CASE           4'
 require_marker 'EMBEDDING CASE 5 REJECTED AS EXPECTED'
 require_marker 'EMBEDDING RETRY CONTRACT PASSED'
+require_marker 'EMBEDDING REGULARIZATION 0.04/0.20/0.04 PASSED'
+require_marker 'EMBEDDING INPUT FAILURE RECOVERY PASSED'
+for case_number in {8..15}; do
+  require_marker "EMBEDDING CASE $case_number REJECTED AS EXPECTED"
+done
+require_marker 'malformed or truncated equilibrium input deck'
+require_marker 'malformed or truncated stability input deck'
+require_marker 'malformed or truncated equilibrium data'
 
 # Each rejection has to be the validated one, not an incidental failure.
 require_marker 'TERPSICHORE INPUT ERROR: invalid QONAX'
 require_marker 'TERPSICHORE INPUT ERROR: missing dimension record'
 
 # Every result assertion the driver makes must have actually run: four
-# reference checks per completed case (1, 3 and 4), four sentinel checks
-# per rejected one (2 and 5).
+# reference checks per baseline case, one high-regularization check,
+# and four sentinel checks per rejected case.
 count_lines() {
   grep -Fc "$1" "$run_dir/stdout" || true
 }
 result_ok=$(count_lines 'EMBEDDING RESULT OK')
 sentinel_ok=$(count_lines 'EMBEDDING SENTINEL OK')
-if [[ "$result_ok" != 12 || "$sentinel_ok" != 8 ]]; then
-  printf 'expected 12 result and 8 sentinel assertions, got %s and %s\n' \
+if [[ "$result_ok" != 21 || "$sentinel_ok" != 40 ]]; then
+  printf 'expected 21 result and 40 sentinel assertions, got %s and %s\n' \
     "$result_ok" "$sentinel_ok" >&2
   exit 1
 fi
@@ -253,7 +291,7 @@ done
 
 # Both completed cases must have written their unit-16 receipt through
 # iunit_16, and the rejected case must have published none.
-for case_number in 1 3 4; do
+for case_number in 1 3 4 7 16; do
   if ! grep -Fq "$expected_receipt" "$run_dir/embed_16.case$case_number"
   then
     printf 'case %s unit-16 stream lacked %q\n' \
@@ -261,7 +299,7 @@ for case_number in 1 3 4; do
     exit 1
   fi
 done
-for case_number in 2 5; do
+for case_number in 2 5 {8..15}; do
   if grep -Fq 'EIGENVALUE FROM WP / WK' \
       "$run_dir/embed_16.case$case_number"; then
     printf 'rejected case %s published an eigenvalue on unit 16\n' \
@@ -279,5 +317,8 @@ for artifact in tpr16_dat_pvi tpr16_dat_wall; do
   fi
 done
 
-printf '%-24s PASS\n' 'inprocess_retry'
+printf '%-24s PASS (%s result, %s sentinel assertions; NaN/Inf rejected)\n' \
+  'inprocess_retry' "$result_ok" "$sentinel_ok"
+grep -F 'EMBEDDING REGULARIZATION 0.04/0.20/0.04 PASSED' "$run_dir/stdout"
+grep -F 'EMBEDDING INPUT FAILURE RECOVERY PASSED' "$run_dir/stdout"
 printf '%s\n' 'Embedding regressions passed'

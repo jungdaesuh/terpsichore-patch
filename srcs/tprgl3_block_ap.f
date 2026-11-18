@@ -49,7 +49,7 @@ C
 C.. Local Scalars ..
       integer jk,l,ln0,msign,lmnb1, ln1, k, j, NJ
       real rmnpri,tsie,tsif,vmnpri,walrat,zmnpri,r00,twopi,pi,dxwlmn
-     &    ,DSW   ,DPH ,two,  torwal
+     &    ,DSW   ,DPH ,two,  torwal, axis_tol, axis_amp
 C
 C.. Local Arrays
       real, dimension (NK) :: RN0, ZN0, RN1, ZN1, DXWL
@@ -199,13 +199,21 @@ C      enddo
 !---CORRECT FOR TOROIDALLY MODULATED DISPLACEMENT OF CONDUCTING WALL
 !---THAT OCCURS IN SYSTEMS WITH HELICAL AXES.
 !       torwal = 0.5 * (rmxwal+rinwal-rmxpvi-rinpvi) * sqrt(awall)
-!---THE AXIS IS HELICAL ONLY WHEN THE PVI CARRIES AN (m=0, |n|=NPER)
-!---HARMONIC; WITHOUT ONE (EVERY AXISYMMETRIC EQUILIBRIUM) THE
-!---MODULATION HAS NO ANCHOR AND NO PHYSICAL CONTENT, SO IT IS SKIPPED.
+!---AN AVAILABLE BASIS HARMONIC IS NOT EVIDENCE OF A HELICAL AXIS.
+!---REQUIRE RESOLVED R OR Z GEOMETRY AT (m=0, |n|=NPER).
+!---NJK*EPSILON*GEOMETRY SCALE IS THE ROUND-OFF SCALE OF THE DIRECT
+!---ANGULAR FOURIER SUM; SMALLER COEFFICIENTS CANNOT ANCHOR THIS FINITE
+!---DISPLACEMENT.  USE THE LARGEST AMPLITUDE IF BOTH SIGNS ARE PRESENT.
+       axis_tol = real(njk)*epsilon(1.0)*
+     &            max(maxval(abs(rpvi)),maxval(abs(zpvi)))
+       axis_amp = axis_tol
        lmnb1 = 0
        do l=1,ln0
          if (abs(nb(l)).eq.nper)then
-           lmnb1=l
+           if (max(abs(fri(l,ni)),abs(fzi(l,ni))).gt.axis_amp)then
+             axis_amp=max(abs(fri(l,ni)),abs(fzi(l,ni)))
+             lmnb1=l
+           end if
          end if
        end do
        if (lmnb1 .gt. 0) then
@@ -523,13 +531,18 @@ C      svach = 1. + dsvac * ((i - 0.5) / max0(ivac,1))**lmeshv
 C
 C..TOROIDAL VACUUM REGION.
           do jk = 1,njk
-            vwall = merge(tor(jk),vpvi(jk),nowall>=0)
-            vpwall = merge(1.0,vppvi(jk),nowall>=0)
+C--PHI = TOR + A PERIODIC DISPLACEMENT.  INTERPOLATE ONLY THE
+C--DISPLACEMENT: INTERPOLATING THE UNWRAPPED ANGLE SCALES A FULL TURN
+C--BY SVAC1+SVAC3 WHEN PVAC /= QVAC AND MAKES METRICS NONPERIODIC.
+C--THE TOROIDAL DERIVATIVE RETAINS ITS IDENTITY TERM EXACTLY.
+            vwall = merge(0.0,vpvi(jk)-tor(jk),nowall>=0)
+            vpwall = merge(0.0,vppvi(jk)-1.0,nowall>=0)
             vtwall = merge(0.0,vtpvi(jk),nowall>=0)
             rvac(jk) =
      &        svac1*rpvi(jk) + svac3*rwall(jk) + svac2*rspvi(jk)
             rsvac = svac4*rpvi(jk) + svac6*rwall(jk) + svac5*rspvi(jk)
-            vsvac = svac4*vpvi(jk) + svac6*vwall + svac5*vspvi(jk)
+            vsvac = svac4*(vpvi(jk)-tor(jk)) + svac6*vwall +
+     &              svac5*vspvi(jk)
             zsvac = svac4*zpvi(jk) + svac6*zwall(jk) + svac5*zspvi(jk)
             rtvac = svac1*rtpvi(jk) + svac3*rtwall(jk) +
      &              svac2*rstpvi(jk)
@@ -538,7 +551,8 @@ C..TOROIDAL VACUUM REGION.
      &              svac2*zstpvi(jk)
             rpvac = svac1*rppvi(jk) + svac3*rpwall(jk) +
      &              svac2*rsppvi(jk)
-            vpvac = svac1*vppvi(jk) + svac3*vpwall + svac2*vsppvi(jk)
+            vpvac = 1.0 + svac1*(vppvi(jk)-1.0) + svac3*vpwall +
+     &              svac2*vsppvi(jk)
             zpvac = svac1*zppvi(jk) + svac3*zpwall(jk) +
      &              svac2*zsppvi(jk)
             bjac(jk,ni+i) =

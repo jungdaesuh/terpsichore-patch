@@ -335,6 +335,7 @@ C
 C
       implicit none
 C
+      call tpr_reset_output_records
       lrun_error    = .false.
       wp_global     = tpr_result_unset
       wk_global     = tpr_result_unset
@@ -731,6 +732,7 @@ C.. Implicits ..
       implicit none
 C
 C.. Local Scalars ..
+      logical equilibrium_open
       integer i,IFSQ,insol,J,K,KPRES,L,lc,LCL,LCX,lr,M0,MN,MN0,MPNT,
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
@@ -847,9 +849,10 @@ C
       nprocs = 1
  1000 format (15x,a8,//)
 C      READ (5,1000) zdat(3)
-      read (iunit_in,1000) zdat3
+      read (iunit_in,1000,err=9000,end=9000) zdat3
 ! 1008 format (5x,8i6,/////)
-      read (iunit_in,1008) mm, nmin, nmax, mms, nsmin,nsmax,nprocs,insol
+      read (iunit_in,1008,err=9000,end=9000)
+     &     mm, nmin, nmax, mms, nsmin,nsmax,nprocs,insol
  1008 format (5x,8i6,//)
 C     The dimension record is optional, and its presence is decided by
 C     looking at the next line rather than by a flag the host would have
@@ -993,6 +996,11 @@ C     Validate index ranges before allocating or indexing a mode table.
         call tpr_input_error('invalid mode-table capacity')
         return
       end if
+C     Only the documented radial coordinate selectors are implemented.
+      if (INSOL .lt. 0 .or. INSOL .gt. 2) then
+        call tpr_input_error('INSOL must be 0, 1 or 2')
+        return
+      end if
 C     INPUT FOR SOLOV'EV EQUILIBRIA
 C--sh-000831      QONAX  = 0.35
       if (INSOL .gt. 0) then
@@ -1003,7 +1011,8 @@ C--sh-000831      QONAX  = 0.35
         end if
         if (insol .eq. 2) then
  1011     format (
-     &    5x,'Solov ev Equilibria with radial variable as volume')
+     &    5x,'Solov ev Equilibria with radial variable ',
+     &    'as squared radius')
           IF (lscreen_trp) write (6,1011)
         end if
 !        NRHO = NI + 1
@@ -1020,8 +1029,15 @@ C--sh-000831      QONAX  = 0.35
         wct = 0.0001
       end if
 C
-      rewind (iunit_eq)
       if (INSOL .eq. 0) then
+C       Standalone input may be read-only; an implicit OPEN requests
+C       read/write access. Embedding hosts keep their own connection.
+        inquire (unit=iunit_eq,opened=equilibrium_open)
+        if (.not. equilibrium_open) then
+          open (unit=iunit_eq,status='old',form='formatted',
+     &          action='read',err=9001)
+        end if
+        rewind (iunit_eq,err=9001)
 C
 C--sh-000831      IF (LIOTPL.EQ.1) THEN
 C--sh-000831      DO 37 J=1,NSIN
@@ -1031,7 +1047,7 @@ C--sh-000831      ENDIF
 C
  40     format (1x,1pe22.12,1x,1p3e12.5,8i4,i1)
         IF (lscreen_trp) write(6,*) 'READING VMEC EQUILIBRIUM'
-        read (iunit_eq,40)
+        read (iunit_eq,40,err=9001,end=9001)
      &       VOLI, GAM, ENM1, alpha, MPNT, NRHO, MPOL, NTOR, NTOR0, MN0,
      &       NIT, IFSQ, KPRES
       end if
@@ -1122,7 +1138,8 @@ C
 C
  1003   format (5x,37i2,i3)
 C
-        read (iunit_in,1003) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX)
+        read (iunit_in,1003,err=9000,end=9000)
+     &     (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX)
  1004   format (6x,37i2,i3)
         write (iunit_16,1004) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
         IF (lscreen_trp) write (6,1004)
@@ -1135,7 +1152,7 @@ C
 C
 C     PAPRPL: PRINT & PLOT SWITCHES
 C
-      read (iunit_in,1006)
+      read (iunit_in,1006,err=9000,end=9000)
      &     LLAMPR, LVMTPR, LMETPR, LFOUPR, LLHSPR, LRHSPR, LEIGPR,
      &     LEFCPR, LXYZPR, LIOTPL, LDW2PL, LEFCPL, LCURRF, LMESHP,
      &     LMESHV, LITERS, LXYZPL, LEFPLS, LEQVPL, LPRESS
@@ -1160,10 +1177,13 @@ C
         ELSE
        IF (lscreen_trp) write (6,1020)
       END IF
-      read (iunit_in,1007) pvac, parfac, qonax, qn, dsvac, qvac, nowall
-      read (iunit_in,1007) awall, ewall, dwall, gwall,drwal,dzwal,npwall
+      read (iunit_in,1007,err=9000,end=9000)
+     &     pvac, parfac, qonax, qn, dsvac, qvac, nowall
+      read (iunit_in,1007,err=9000,end=9000)
+     &     awall, ewall, dwall, gwall,drwal,dzwal,npwall
  1015 format (//,1p5e12.4)
-      read (iunit_in,1015) rplmin, xplo, djp, wct, curfac
+      read (iunit_in,1015,err=9000,end=9000)
+     &     rplmin, xplo, djp, wct, curfac
       if (qonax .eq. 0.) then
         write (iunit_16,*) 'TERPSICHORE INPUT: QONAX must be nonzero; ',
      &       'QONAX=',qonax
@@ -1208,6 +1228,9 @@ C
       write (iunit_16,1019) rplmin, xplo, djp, wct ,curfac
 C
       LMNV = MPNT
+C     The analytic geometry has its own source spectrum, independent of
+C     the selected mapping modes.  Size every source array before use.
+      if (INSOL .gt. 0) LMNV = MSOLOV + 1
       LMNB = 0
       LMNL = 0
 C.. COMPUTE NUMBER OF BOOZER MODES FROM INPUT TABLE
@@ -1317,8 +1340,9 @@ C--sh-000831 51     FORMAT(1X,1P2E10.2,1P2E22.14)
  52         format (1x,1p5e22.14)
  53         format (1x,1p4e22.14)
 ! 52         format (1x,1p5e14.6)
-            read (iunit_eq,52) XM, XN, XRC, XZC, GMN
-            read (iunit_eq,53) SMNC, TMNC, PBMNC, PPMNC
+            read (iunit_eq,52,err=9002,end=9002) XM, XN, XRC, XZC, GMN
+            read (iunit_eq,53,err=9003,end=9003)
+     &     SMNC, TMNC, PBMNC, PPMNC
 C       IF ( J.LE.2.OR.J.GE.NRHO-2)
 C    $  WRITE(16,50)  XM, XN, XRC, XZC, GMN*VFVM, J
 C    $  WRITE( 6,50)  XRC, XZC, XLC, XM, XN, J
@@ -1400,25 +1424,23 @@ CBC     LMNL = MPNT - 1
 C
         EPS = 1. / RF(0,0,NRHO)
         EL = TPI / EPS * ENM1
+C     COSPOL evaluates MX/NX directly; the mapping table limits only
+C     the later Boozer expansion.  Preserve every input source mode.
         do J = 1,NRHO
-          do M = 0,MM
-            do N = NMIN,NMAX
-              do L = 1,LMNV
-                if (MX(L).eq.M .and. NX(L).eq.N*NPER) then
-                  FRV(L,J-1) = RF(M,N,J)
-                  FZV(L,J-1) = signz * ZF(M,N,J)
-                  FVJAC(L,J-1) = signz * VJB(M,N,J)
-                  FSIGMV(L,J-1) = SMNF(M,N,J)
-                  FTAUV(L,J-1)  = TMNF(M,N,J)
-                  FPARPV(L,J-1) = PBMNF(M,N,J)
-                  FPERPV(L,J-1) = PPMNF(M,N,J)
-                end if
-                if (MX(L).gt.0 .and. J.eq.1) then
-                  FRV(L,0) = 0.
-                  FZV(L,0) = 0.
-                end if
-              end do
-            end do
+          do L = 1,LMNV
+            M = MX(L)
+            N = NX(L) / NPER
+            FRV(L,J-1) = RF(M,N,J)
+            FZV(L,J-1) = signz * ZF(M,N,J)
+            FVJAC(L,J-1) = signz * VJB(M,N,J)
+            FSIGMV(L,J-1) = SMNF(M,N,J)
+            FTAUV(L,J-1)  = TMNF(M,N,J)
+            FPARPV(L,J-1) = PBMNF(M,N,J)
+            FPERPV(L,J-1) = PPMNF(M,N,J)
+            if (M.gt.0 .and. J.eq.1) then
+              FRV(L,0) = 0.
+              FZV(L,0) = 0.
+            end if
           end do
         end do
 C
@@ -1479,6 +1501,16 @@ C
 C
 C      FOURIER AMPLITUDES OF LAMBDA ON HALF-INTEGER GRID (SOLOV'EV).
 C
+C     The analytic equilibrium is isotropic (the converter uses the
+C     same sigma=tau=1 and zero anisotropy source convention).
+        FSIGMV = 0.
+        FTAUV = 0.
+        FPARPV = 0.
+        FPERPV = 0.
+        FSIGMV(1,:) = 1.
+        FTAUV(1,:) = 1.
+        FVJAC = 0.
+        FVLI = 0.
         FLAMP = -ELONG*AR*AR*BTOR0/nthsol
         if (insol .eq. 1) then
           flamp = 2. * flamp
@@ -1488,22 +1520,31 @@ C
           if (insol .eq. 2) then
             rho = ep2 * sqrt((j-0.5)/REAL(nsi))
           end if
-          FVJAC(1,J) = 0.
-          do M = 1,LMNL
-            FVJAC(M+1,J) = 0.
-            FVLI(M,J) = 0.
-            two = flamp / ml(m)
-            if (insol .eq. 1) then
-              TWO = two * (J-0.5) / REAL(nsi)
-            end if
+C         The Jacobian is consumed in the MX/NX source basis, whereas
+C         lambda uses ML/NL.  Their ordinal indices need not coincide.
+          do M = 1,MSOLOV
+            TWO = FLAMP * FRV(1,0) / BTOR0
+            if (insol .eq. 1) TWO = TWO * (J-0.5)/REAL(NSI)
             do K = 1,NTHSOL
               THETA = TPI * (K-1) / NTHSOL
               RSOL = 1.0 / SQRT(1.0+RHO*COS(THETA))
-              FVJAC(M+1,J) = FVJAC(M+1,J) + RSOL*COS(ML(M)*THETA)
-              FVLI(M,J) = FVLI(M,J) + RSOL*RSOL*RSOL*COS(ML(M)*THETA)
+              FVJAC(M+1,J) = FVJAC(M+1,J)
+     &                        + TWO*RSOL*COS(M*THETA)
             end do
-            FVJAC(M+1,J) = ML(M) * FRV(1,0) * TWO * FVJAC(M+1,J) / BTOR0
-            FVLI(M,J) = TWO * FVLI(M,J)
+          end do
+          do L = 1,LMNL
+C           Toroidal mapping modes have exactly zero analytic lambda.
+C           In particular ML=0,NL/=0 must never divide by zero.
+            if (NL(L).eq.0 .and. ML(L).gt.0) then
+              TWO = FLAMP / ML(L)
+              if (insol.eq.1) TWO = TWO * (J-0.5)/REAL(NSI)
+              do K = 1,NTHSOL
+                THETA = TPI * (K-1) / NTHSOL
+                RSOL = 1.0 / SQRT(1.0+RHO*COS(THETA))
+                FVLI(L,J) = FVLI(L,J)
+     &                     + TWO*RSOL**3*COS(ML(L)*THETA)
+              end do
+            end if
           end do
         end do
       end if
@@ -1519,7 +1560,7 @@ C
 C--sh-000831        IF ( N0 .LE. 1 )  N0 = 2
 C--sh-000831 1111   FORMAT(4I3,1P5E12.4)
       if (INSOL .eq. 0) then
-        read (iunit_eq,52)
+        read (iunit_eq,52,err=9004,end=9004)
      &       (AIOTAH(J), AMASS(J), PRES(J), PHIP1(J), VOL(J), J = 1,NRHO
      &       )
       end if
@@ -1583,6 +1624,10 @@ C          WRITE(16,60) J, FTP(J), FPP( J)
           end if
           FVJAC(1,J) = -VPMOM(J)
         end do
+C
+C       VPMOM is the positive surface-averaged volume Jacobian.
+C       Integrate on the same half mesh used by the flux profiles.
+        WALF = TPI*TPI*SUM(VPMOM(1:NSI))/REAL(NSI)
 C
         PSIB = -0.5*ELONG*AR*AR*BTOR0*AIOTAX
         PRAX = 2. * (1.+ELONG*ELONG) * PSIB * PSIB /
@@ -1836,6 +1881,22 @@ C
         rinwal = frwall(1) - frwall(5)
       end if
 C
+      return
+ 9000 call tpr_input_error(
+     &     'malformed or truncated equilibrium input deck')
+      return
+ 9001 call tpr_input_error(
+     &     'malformed or truncated equilibrium data (header)')
+      return
+ 9002 call tpr_input_error(
+     &     'malformed or truncated equilibrium data (geometry)')
+      return
+ 9003 call tpr_input_error(
+     &     'malformed or truncated equilibrium data (forces)')
+      return
+ 9004 call tpr_input_error(
+     &     'malformed or truncated equilibrium data (profiles)')
+      return
       end subroutine eqinvm
 C-----------------------------------------------------------------------
 C  15.12.89        LAST MODIFICATION 14.06.16     UHS: cospol DATA D
@@ -2001,6 +2062,7 @@ C-----------------------------------------------------------------------
 C
       subroutine mtaskb
 C
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use tpr_param
       use physeq
       use radfct
@@ -2174,7 +2236,17 @@ c-- of radians/sec (otherwise v_alfven / distance is in units of Hz)
 c-- Choose distance = sqrt(Volume/2pi R_0) or R_0.
          IF (lscreen_trp)        write (6,1001) WALF
  1001   format  (/,20x,'PLASMA VOLUME  = ', 1p1e15.6,'  m^3')
+      if (.not.ieee_is_finite(WALF) .or. WALF <= 0.) then
+        call tpr_input_error(
+     &       'plasma volume must be finite and positive')
+        return
+      end if
        WALF  = TPI * TPI * TPI * FR(lmnb0,NI)*FBSQ(lmnb0,NI) / WALF
+      if (.not.ieee_is_finite(WALF) .or. WALF <= 0.) then
+        call tpr_input_error(
+     &       'Alfven normalization must be finite and positive')
+        return
+      end if
          IF (lscreen_trp)        write (6,1002) WALF
  1002   format  (/,20x,'AFVEN FREQUENCY SQUARED x MU_0 x MASS DENSITY
      &  = ',        1p1e15.6)
@@ -2219,10 +2291,10 @@ C     PI = 3.1415926535898  D0
       PARITY = PARFAC * PI
       cospar = cos(2.*parity)
       cospr2 = 2. * cospar
-      read (iunit_in,998) MODELK
+      read (iunit_in,998,err=9000,end=9000) MODELK
  998  format (/,71x,i6)
 C
-      read (iunit_in,998) nsta
+      read (iunit_in,998,err=9000,end=9000) nsta
       if (nsta .le. 0) then
         write (iunit_16,*) 'TERPSICHORE INPUT: NSTA=',nsta,
      &       ' must be positive'
@@ -2258,7 +2330,7 @@ C
         return
       end if
  999  format (///)
-      read (iunit_in,999)
+      read (iunit_in,999,err=9000,end=9000)
  1001 format (
      &'1'//1x,
      &'####### TERPSICHORE ########  STABIN  ####### TERPSICHORE ####',
@@ -2279,7 +2351,8 @@ C
 C
  1003   format (5x,56i2)
 C
-        read (iunit_in,1003) (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX)
+        read (iunit_in,1003,err=9000,end=9000)
+     &     (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX)
  1004   format (6x,56i2,i3)
         write (iunit_16,1004) (LFRZ(M,N), M = 0,LFRZ_STAB_MMAX), N
         IF (lscreen_trp) write (6,1004)
@@ -2287,7 +2360,8 @@ C
       end do
  1005 format (//,2i7,1p2e12.3,2i7)
 C
-      read (iunit_in,1005) NEV, NITMAX, AL0, EPSPAM, IGREEN, MPINIT
+      read (iunit_in,1005,err=9000,end=9000)
+     &     NEV, NITMAX, AL0, EPSPAM, IGREEN, MPINIT
  1006 format (
      &/,4x,'NEV NITMAX',9x,'AL0',6x,'EPSPAM IGREEN MPINIT'/,2i7,1p2e12.3
      &,2i7)
@@ -2520,6 +2594,9 @@ C
       return
 C--sh-000831      RETURN
 C
+ 9000 call tpr_input_error(
+     &     'malformed or truncated stability input deck')
+      return
       end subroutine stabin
 CDIRD NOLIST
 C----------------------------------------------------------------------C
@@ -2606,19 +2683,22 @@ C----------------------------------------------------------------------C
 C
       subroutine ENERGY(NI,IVAC,LMNS,S,XI,ETA,BU,BL,AI,CC,DI,EI,FI,GI,
      &                  HI,WLK,BA,BB,BC,BD,BE,BF,BG,BH,WPSI,OMEGA2,WP,WK
-     &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY)
+     &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY,growth)
 C
 C----------------------------------------------------------------------C
 C     RECONSTRUCTION OF COMPONENTS OF THE POTENTIAL AND KINETIC ENERGY.
 C----------------------------------------------------------------------C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp, growth_global
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      USE tpr_param, ONLY: iunit_16, lscreen_trp, tpr_print_matrix,
+     &                     tpr_input_error
       implicit none
 C
 C
 C.. Formal Arguments
       integer :: ni, ivac, lmns, lrhspr, MD, ND, ND1, MDY
+      real, intent(out) :: growth
       real :: OMEGA2,WK,WP, WALF
       real, dimension(0:ND) :: s
       real, dimension(ND) :: wpsi
@@ -2633,7 +2713,7 @@ C.. Formal Arguments
       real, dimension(MDY,MDY,ND)   :: DI, BD
 C.. Local Scalars ..
       integer :: I,LC,LR
-      real :: dsvar,gmer,gmerc,gmerni,gmecni,qedge,qsurf,growth,sgn
+      real :: dsvar,gmer,gmerc,gmerni,gmecni,qedge,qsurf,sgn
 C
 C.. Intrinsic Functions ..
       intrinsic abs, sqrt
@@ -2730,21 +2810,22 @@ C
         WP = WP + WPSI(I)*dsvar
       end do
 C
+      if (.not.ieee_is_finite(WP) .or.
+     &    .not.ieee_is_finite(WK) .or. WK <= 0. .or.
+     &    .not.ieee_is_finite(WALF) .or. WALF <= 0.) then
+        call tpr_input_error(
+     &       'energy and normalization must be finite with WK,WALF>0')
+        return
+      end if
       OMEGA2 = WP / WK
-      sgn  =  omega2 / abs(omega2)
+      sgn = sign(1.,omega2)
       growth = -sgn*sqrt(abs(omega2)/WALF)
-C     PUBLISH THE GROWTH RATE WHERE IT IS COMPUTED; MTASKS_AP PUBLISHES
-C     WP, WK AND OMEGA2 WHEN THIS ROUTINE RETURNS.  A RUN THAT NEVER
-C     GETS HERE LEAVES growth_global AT THE SENTINEL TPRALLOC ARMED.
-      growth_global = growth
- 879  format (//1x,' WP = ',1p1e12.5,2x,' WK = ',1p1e12.5,2x,
-     &'EIGENVALUE FROM WP / WK = ',1p1e16.8,/
-     &10x,/' GROWTH RATE =',1p1e16.8,//)
-C
-C     PRINT OUTPUT.
-C
-      IF (lscreen_trp) write (6,879) WP, WK,OMEGA2, growth
-      write (iunit_16,879) WP, WK,OMEGA2, growth
+      if (.not.ieee_is_finite(OMEGA2) .or.
+     &    .not.ieee_is_finite(growth)) then
+        call tpr_input_error(
+     &       'eigenvalue and growth rate must be finite')
+        return
+      end if
       if (LRHSPR .eq. 9) then
         do I = 1,NI+ivac
 C--sh-000823 1000 FORMAT(/'  lHSMAT1: AI,CC,DI,EI,FI,GI,HI,BL,BU'/)
@@ -2756,30 +2837,29 @@ C--sh+000823<<<<<<<
 C      I = 0
 C      WRITE(16,1001)   BB(1,1,0),BB(1,2,0),BB(2,1,0),BB(2,2,0),I
           write (iunit_16,1002)
- 1001     format (1x,1p4e14.6,i4)
 C
-          write (iunit_16,1001)Ai(1,1,I),Ai(1,2,I),Ai(2,1,I),Ai(2,2,I),I
-          write (iunit_16,1001)Cc(1,1,I),Cc(1,2,I),Cc(2,1,I),Cc(2,2,I),I
-          write (iunit_16,1001)Di(1,1,I),Di(1,2,I),Di(2,1,I),Di(2,2,I),I
-          write (iunit_16,1001)Ei(1,1,I),Ei(1,2,I),Ei(2,1,I),Ei(2,2,I),I
-          write (iunit_16,1001)Fi(1,1,I),Fi(1,2,I),Fi(2,1,I),Fi(2,2,I),I
-          write (iunit_16,1001)Gi(1,1,I),Gi(1,2,I),Gi(2,1,I),Gi(2,2,I),I
-          write (iunit_16,1001)Hi(1,1,I),Hi(1,2,I),Hi(2,1,I),Hi(2,2,I),I
-          write (iunit_16,1001)BL(1,1,I),BL(1,2,I),BL(2,1,I),BL(2,2,I),I
-          write (iunit_16,1001)BU(1,1,I),BU(1,2,I),BU(2,1,I),BU(2,2,I),I
+          call tpr_print_matrix(Ai(:,:,i),i,'i4')
+          call tpr_print_matrix(Cc(:,:,i),i,'i4')
+          call tpr_print_matrix(Di(:,:,i),i,'i4')
+          call tpr_print_matrix(Ei(:,:,i),i,'i4')
+          call tpr_print_matrix(Fi(:,:,i),i,'i4')
+          call tpr_print_matrix(Gi(:,:,i),i,'i4')
+          call tpr_print_matrix(Hi(:,:,i),i,'i4')
+          call tpr_print_matrix(BL(:,:,i),i,'i4')
+          call tpr_print_matrix(BU(:,:,i),i,'i4')
  1003     format (/'  RHSMAT1: BB,BA,BC,BD,BE,BF,BG,BH'/)
 C
 C
           write (iunit_16,1003)
 C
-          write (iunit_16,1001)BB(1,1,I),BB(1,2,I),BB(2,1,I),BB(2,2,I),I
-          write (iunit_16,1001)BA(1,1,I),BA(1,2,I),BA(2,1,I),BA(2,2,I),I
-          write (iunit_16,1001)BC(1,1,I),BC(1,2,I),BC(2,1,I),BC(2,2,I),I
-          write (iunit_16,1001)BD(1,1,I),BD(1,2,I),BD(2,1,I),BD(2,2,I),I
-          write (iunit_16,1001)BE(1,1,I),BE(1,2,I),BE(2,1,I),BE(2,2,I),I
-          write (iunit_16,1001)BF(1,1,I),BF(1,2,I),BF(2,1,I),BF(2,2,I),I
-          write (iunit_16,1001)BG(1,1,I),BG(1,2,I),BG(2,1,I),BG(2,2,I),I
-          write (iunit_16,1001)BH(1,1,I),BH(1,2,I),BH(2,1,I),BH(2,2,I),I
+          call tpr_print_matrix(BB(:,:,i),i,'i4')
+          call tpr_print_matrix(BA(:,:,i),i,'i4')
+          call tpr_print_matrix(BC(:,:,i),i,'i4')
+          call tpr_print_matrix(BD(:,:,i),i,'i4')
+          call tpr_print_matrix(BE(:,:,i),i,'i4')
+          call tpr_print_matrix(BF(:,:,i),i,'i4')
+          call tpr_print_matrix(BG(:,:,i),i,'i4')
+          call tpr_print_matrix(BH(:,:,i),i,'i4')
           write (iunit_16,1002)
         end do
       end if
@@ -2833,8 +2913,11 @@ C
      &        gssl,gstl,gttl,fbjac,ftpp,fppp,cip,cjp,WP,WK,modelk)
 C
 C.. Implicits ..
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       USE tpr_param, ONLY: LFRZ_STAB_MMAX, iunit_16, iunit_22,
-     &                     iunit_23, lscreen_trp
+     &                     iunit_23, lscreen_trp, tpr_output_ok,
+     &                     tpr_input_error
+      use iso_fortran_env, only: int64
       implicit none
 C
 C----------------------------------------------------------------------C
@@ -2867,8 +2950,9 @@ C.. Formal Arguments
       real, dimension(lmns,lmns,ni) :: c7,c8,c10
 C
 C.. Local Scalars ..
-      integer I,LC,LR,mstab,m,n
-      real CMN,ETAMAX,SI,T2DS,XIMAX
+      integer I,LC,LR,mstab,m,n,write_status
+      integer(int64) :: record_length
+      real CMN,ETAMAX,SI,T2DS,XIMAX,C7P
 C
 C.. Intrinsic Functions ..
       intrinsic ABS, MAX, MERGE
@@ -2900,11 +2984,22 @@ C
            CMN=MERGE(CMN,1.0e-12,ABS(CMN)>=1.0e-12)
           RMU(LC,I) = 0.
           do LR = 1,LMNS
+C     FOURIN FACTORS PP OUT OF C7 FOR NI MODELS 0/2.  KO MODEL 3
+C     ALSO CONTAINS ANISOTROPIC GRADIENTS WITHOUT THAT FACTOR.
+            C7P = C7(LC,LR,I)
+            if (MODELK == 3) then
+              if (PP(I) == 0.) then
+                call tpr_input_error(
+     &            'zero pressure gradient in KO parallel displacement')
+                return
+              end if
+              C7P = C7P / PP(I)
+            end if
             RMU(LC,I) =
      &        RMU(LC,I) -
      &        0.5/SI**QL(LR)*
-     &     ((C7(LC,LR,I)/PP(I)-(T2DS+QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I-1)+
-     &      (C7(LC,LR,I)/PP(I)+(T2DS-QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I))
+     &     ((C7P-(T2DS+QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I-1)+
+     &      (C7P+(T2DS-QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I))
      &     +    MS(LC)*C10(LC,LR,I)*ETA(LR,I)/FTP(I)
           end do
           RMU(LC,I) = RMU(LC,I) / CMN
@@ -2912,6 +3007,11 @@ C
       end do
       end if
 C
+      if (.not.all(ieee_is_finite(RMU))) then
+        call tpr_input_error(
+     &       'parallel displacement must be finite')
+        return
+      end if
  1002 format (2i3,1p1e13.5)
 C
       write (iunit_22,1002) ni, lmns, omega2
@@ -2993,17 +3093,40 @@ C
      &       (lfrz(m,n), m = 0,LFRZ_STAB_MMAX), n
       end do
 C
-      write (iunit_23) ni, nj, nk, nsta, nper, lmns
-      write (iunit_23) s, pth, fpp, ftp, cj, ci, pp, parity
-      write (iunit_23) ms, ns, ql, xi, eta, rmu
-      write (iunit_23) r, z, phv, rs, zs, rt, zt, rp, zp
+      inquire (iolength=record_length) ni, nj, nk, nsta, nper, lmns
+      write (iunit_23,iostat=write_status) ni, nj, nk, nsta, nper, lmns
+      if (.not.tpr_output_ok(write_status,record_length)) return
+      inquire (iolength=record_length)
+     & s, pth, fpp, ftp, cj, ci, pp, parity
+      write (iunit_23,iostat=write_status)
+     & s, pth, fpp, ftp, cj, ci, pp, parity
+      if (.not.tpr_output_ok(write_status,record_length)) return
+      inquire (iolength=record_length) ms, ns, ql, xi, eta, rmu
+      write (iunit_23,iostat=write_status) ms, ns, ql, xi, eta, rmu
+      if (.not.tpr_output_ok(write_status,record_length)) return
+      inquire (iolength=record_length)
+     & r, z, phv, rs, zs, rt, zt, rp, zp
+      write (iunit_23,iostat=write_status)
+     & r, z, phv, rs, zs, rt, zt, rp, zp
+      if (.not.tpr_output_ok(write_status,record_length)) return
 C
-      write (iunit_23) bjac, sigbs, gssl, gstl, gttl
+      inquire (iolength=record_length) bjac, sigbs, gssl, gstl, gttl
+      write (iunit_23,iostat=write_status) bjac, sigbs, gssl, gstl, gttl
+      if (.not.tpr_output_ok(write_status,record_length)) return
 !
-      write (iunit_23) lmnb,mb,nb,fbjac,bjacs,ftpp,fppp,cip,cjp,WP,WK
+      inquire (iolength=record_length)
+     & lmnb,mb,nb,fbjac,bjacs,ftpp,fppp,cip,cjp,WP,WK
+      write (iunit_23,iostat=write_status)
+     & lmnb,mb,nb,fbjac,bjacs,ftpp,fppp,cip,cjp,WP,WK
+      if (.not.tpr_output_ok(write_status,record_length)) return
 !
-      write (iunit_23) gparp ,gperp ,sigmab,taub ,parkur ,parjp ,curfac,
+      inquire (iolength=record_length)
+     & gparp ,gperp ,sigmab,taub ,parkur ,parjp ,curfac,
      &                 modelk
+      write (iunit_23,iostat=write_status)
+     & gparp ,gperp ,sigmab,taub ,parkur ,parjp ,curfac,
+     &                 modelk
+      if (.not.tpr_output_ok(write_status,record_length)) return
       end subroutine parvec
 CDIRD NOLIST
 C-----------------------------------------------------------------------

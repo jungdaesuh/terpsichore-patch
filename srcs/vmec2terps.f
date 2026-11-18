@@ -14,6 +14,7 @@
 !----------------------------------------------------------------------
 
       PROGRAM VMEC2TERPS
+      use iso_c_binding, only: c_int, c_int64_t
       implicit none
 C
 !..  INTERPOLATES OUTPUT FROM VMEC UNIT=8 TO DIFFERENT RADIAL MESH SIZE
@@ -24,6 +25,7 @@ C
 !      integer, parameter :: dp = rprec
       integer, parameter ::  NRHO=999, MNMAX=501    !399
       INTEGER, PARAMETER :: IBASPL=73
+      integer :: output_status
 C
 C.. Local Scalars ..
 !      character(30) :: vmver
@@ -118,8 +120,10 @@ CPKM------------------------------------------------------------------
 !        NPERIODS = NFP
 CPKME-----------------------------------------------------------------
 !       EQINVM header: field 5 is output MPNT; field 9 is source MPNT.
-        WRITE(18,840)WB,GAMMA,ofp,helsym,mpnt,NS,MPOL,
+        WRITE(18,840,IOSTAT=output_status)
+     & WB,GAMMA,ofp,helsym,mpnt,NS,MPOL,
      &                   NTOR,mpnt,1,nstore,itse,kpres
+       call check_output(output_status)
  840        FORMAT(1x,1pe22.12,1x,1p3e12.5,8i4,i1)
 c
   720 format(2i12)
@@ -153,7 +157,8 @@ CPKM--------------------------------------------------------------------
        phip(1)   = 0.
        vp(1)     = 0.
 !.. PRINT GEOMETRY TO UNIT 18
-       WRITE(IBASPL,711) NFP, MPNT, NS
+       WRITE(IBASPL,711,IOSTAT=output_status) NFP, MPNT, NS
+       call check_output(output_status)
         do 83 i=1,ns
          do 82 mn=1,mpnt
             xm=real(ixm(mn))
@@ -172,23 +177,77 @@ CPKM--------------------------------------------------------------------
              SIGC(mn,i)=1.0
              TAUC(mn,i)=1.0
             end if
-            WRITE(18,850)XM, XN, XRC(mn,i), XZC(mn,i), XJC(mn,i)
-            WRITE(18,850) SIGC(mn,i) ,TAUC(mn,i), PBPC(mn,i), PPPC(mn,i)
-           WRITE(IBASPL,850)XM, XN, XRC(mn,i), XZC(mn,i), BCC(mn,i)
-           WRITE(IBASPL,850)PBC(mn,i),PPC(mn,i),DNC(mn,i)
+            WRITE(18,850,IOSTAT=output_status)
+     & XM, XN, XRC(mn,i), XZC(mn,i), XJC(mn,i)
+       call check_output(output_status)
+            WRITE(18,850,IOSTAT=output_status)
+     &  SIGC(mn,i) ,TAUC(mn,i), PBPC(mn,i), PPPC(mn,i)
+       call check_output(output_status)
+           WRITE(IBASPL,850,IOSTAT=output_status)
+     & XM, XN, XRC(mn,i), XZC(mn,i), BCC(mn,i)
+       call check_output(output_status)
+           WRITE(IBASPL,850,IOSTAT=output_status)
+     & PBC(mn,i),PPC(mn,i),DNC(mn,i)
+       call check_output(output_status)
 !           WRITE(73,710)XM, XN, XRC(mn,i), XZC(mn,i), XJC(mn,i),shd,shd
  82     end do
  83   end do
 !.. PRINT FLUX SURFACE QUANTITIES  (in ANIMEC pres is divided by mu0 when
 !.. written to wout file; the hot particle pressures and gradients are not)
-       WRITE(18,850)(AIOTA(js),AMASS(js),PRES(js)*rmu0,-PHIP(js),VP(js),
+       WRITE(18,850,IOSTAT=output_status)
+     & (AIOTA(js),AMASS(js),PRES(js)*rmu0,-PHIP(js),VP(js),
      >               js=1,NS)
+       call check_output(output_status)
   850            FORMAT(1x,1p5e22.14)
 !
   710            FORMAT(1x,1p7e14.6)
   711            format(3i6)
 CPKME-------------------------------------------------------------------
 !        RETURN
+C     Expected bytes follow the unchanged fixed-width formats, including
+C     one newline per record.  Verify delivery independently of IOSTAT.
+        call close_output(18,94_c_int64_t+int(NS,c_int64_t)*
+     &    (202_c_int64_t*mpnt+112_c_int64_t))
+        call close_output(IBASPL,19_c_int64_t+
+     &    180_c_int64_t*NS*mpnt)
         STOP
+        contains
+C     Check records immediately: FLUSH/CLOSE can succeed after a failed
+C     WRITE. Internal helpers preserve the single-source build entry point.
+        subroutine check_output(io_status)
+        integer, intent(in) :: io_status
+        if (io_status.ne.0) then
+          write (6,*) 'VMEC converter output writeback failed'
+          error stop 'VMEC converter output writeback failed'
+        endif
+        end subroutine check_output
+C
+        subroutine close_output(output_unit,expected_bytes)
+        integer, intent(in) :: output_unit
+        integer(c_int64_t), intent(in) :: expected_bytes
+        integer(c_int64_t) :: actual_bytes
+        character(len=4096) :: output_name
+        integer :: flush_status,close_status,inquiry_status
+        integer(c_int) :: sync_status
+        interface
+          function output_fsync(fd) bind(C,name='fsync') result(status)
+            import c_int
+            integer(c_int), value :: fd
+            integer(c_int) :: status
+          end function output_fsync
+        end interface
+        inquire(unit=output_unit,name=output_name,iostat=inquiry_status)
+        call check_output(inquiry_status)
+        flush (output_unit,iostat=flush_status)
+        sync_status = output_fsync(fnum(output_unit))
+        close (output_unit,iostat=close_status)
+        call check_output(flush_status)
+        call check_output(int(sync_status))
+        call check_output(close_status)
+        inquire(file=trim(output_name),size=actual_bytes,
+     &    iostat=inquiry_status)
+        call check_output(inquiry_status)
+        if (actual_bytes.ne.expected_bytes) call check_output(1)
+        end subroutine close_output
         END PROGRAM VMEC2TERPS
 !********0*********0*********0*********0*********0*********0*********0*>

@@ -99,25 +99,25 @@ lib : ${LIB}
 tpr_modules_ap.o : tpr_modules_ap.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-materp_ap.o : materp_ap.f
+materp_ap.o : materp_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 #
 tprgl0_block_ap.o: tprgl0_block_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-tprgl1_block_ap.o: tprgl1_block_ap.f
+tprgl1_block_ap.o: tprgl1_block_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-tprgl2_block_ap.o: tprgl2_block_ap.f
+tprgl2_block_ap.o: tprgl2_block_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-tprgl3_block_ap.o: tprgl3_block_ap.f
+tprgl3_block_ap.o: tprgl3_block_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-tprgl5_block_ap.o: tprgl5_block_ap.f
+tprgl5_block_ap.o: tprgl5_block_ap.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
-pamera_block_24.o: pamera_block_24.f
+pamera_block_24.o: pamera_block_24.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
 
 mtasks_ap.o: mtasks_ap.f tpr_modules_ap.o

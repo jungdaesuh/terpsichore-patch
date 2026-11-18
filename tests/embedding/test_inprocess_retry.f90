@@ -13,7 +13,7 @@
 ! limitations under the License.
 !----------------------------------------------------------------------
 !
-!     Embedding driver: three TERPSICHORE cases in ONE process, shaped
+!     Embedding driver: repeated TERPSICHORE cases in ONE process, shaped
 !     like STELLOPT's host loop (STELLOPTV2/Sources/General/
 !     stellopt_kink.f90 on develop).
 !
@@ -28,8 +28,8 @@
 !                after MTASKB (on failure: TPRDEALLOC and CYCLE), and
 !                otherwise runs STABIN, MTASKA, MTASKS_AP, TPRDEALLOC and
 !                reads wp/wk/omega/growth_global.
-!     This driver does exactly that, three times: good deck, a deck
-!     EQINVM rejects (QONAX=0), good deck again.
+!     This driver also changes regularization and retries malformed or
+!     truncated deck/equilibrium files before solving a valid case again.
 !
 !     Two contracts are under test.  The lifecycle: without TPRDEALLOC
 !     the second EQINVM dies on "TERPSICHORE ALLOCATE FAILED: EQINVM
@@ -50,6 +50,8 @@
 program test_inprocess_retry
 
    use tpr_param
+   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, &
+                                          ieee_quiet_nan, ieee_positive_inf
 
    implicit none
 
@@ -74,6 +76,26 @@ program test_inprocess_retry
 
    integer :: icase
    logical :: rejected
+   character(len=32) :: oracle_probe
+   character(len=32), parameter :: invalid_decks(*) = [character(len=32) :: &
+      'truncated_header.data', 'malformed_header.data', &
+      'truncated_parameters.data', 'truncated_stability.data', &
+      'malformed_eigenvalue.data', 'accepted.data', &
+      'accepted.data', 'accepted.data']
+   integer :: invalid_case
+
+!  These subprocess probes must fail before running a solver case.
+   call get_command_argument(1, oracle_probe)
+   if (trim(oracle_probe) == 'nan') then
+      call require_close('nan probe', ieee_value(0.0, ieee_quiet_nan), &
+                         0.0, high_rel, high_abs, 0)
+      error stop 'NaN oracle probe was accepted'
+   else if (trim(oracle_probe) == 'infinity') then
+      call require_close('infinity probe', &
+                         ieee_value(0.0, ieee_positive_inf), &
+                         0.0, high_rel, high_abs, 0)
+      error stop 'infinity oracle probe was accepted'
+   end if
 
    call host_dimensions
 
@@ -122,7 +144,49 @@ program test_inprocess_retry
 
    end do
 
+!  Change regularization in one image, then restore the original deck.
+!  DATA-initialized djpboo used to retain 0.20 during the final 0.04 case.
+   call run_case(6, 'high_regularization.data', .true., rejected)
+   if (rejected) error stop 'high regularization case was rejected'
+   call require_finite_results(6)
+   call require_close('omega_global', omega_global, -4.07872555E-05, &
+                      high_rel, high_abs, 6)
+   call run_case(7, good_deck, .true., rejected)
+   if (rejected) error stop 'restored regularization case was rejected'
+   call require_reference(7)
+   write (6,*) 'EMBEDDING REGULARIZATION 0.04/0.20/0.04 PASSED'
+
+!  Exercise deck reads before allocation, during equilibrium setup and in
+!  STABIN, plus all three equilibrium record groups. The process must
+!  survive every failure and still solve the original case afterwards.
+   do invalid_case = 1, size(invalid_decks)
+      icase = invalid_case + 7
+      if (invalid_case >= 6) then
+         close (iunit_eq)
+         select case (invalid_case)
+         case (6)
+            open (unit=iunit_eq, file='malformed_equilibrium.data', &
+                  status='old', action='read')
+         case (7)
+            open (unit=iunit_eq, file='truncated_geometry.data', &
+                  status='old', action='read')
+         case (8)
+            open (unit=iunit_eq, file='truncated_profiles.data', &
+                  status='old', action='read')
+         end select
+      end if
+      call run_case(icase, trim(invalid_decks(invalid_case)), .true., rejected)
+      if (.not. rejected) error stop 'malformed/truncated input was accepted'
+      call require_sentinel(icase)
+      write (6,'(a,i0,a)') ' EMBEDDING CASE ', icase, ' REJECTED AS EXPECTED'
+   end do
    close (iunit_eq)
+   open (unit=iunit_eq, file='fort.18', status='old', action='read')
+   call run_case(16, good_deck, .true., rejected)
+   if (rejected) error stop 'valid case after input errors was rejected'
+   call require_reference(16)
+   close (iunit_eq)
+   write (6,*) 'EMBEDDING INPUT FAILURE RECOVERY PASSED'
 
    write (6,*) 'EMBEDDING RETRY CONTRACT PASSED'
 
@@ -246,6 +310,18 @@ contains
    end subroutine open_case_unit
 
 !  A completed case must publish the bundled deck's eigenpair.
+   subroutine require_finite_results(icase)
+
+      integer, intent(in) :: icase
+
+      if (.not. all(ieee_is_finite([wp_global, wk_global, omega_global, &
+                                    growth_global]))) then
+         write (6,*) 'EMBEDDING FAILURE: nonfinite result, case', icase
+         error stop 'published result is not finite'
+      end if
+
+   end subroutine require_finite_results
+
    subroutine require_reference(icase)
 
       integer, intent(in) :: icase
@@ -300,6 +376,10 @@ contains
 
       real :: tolerance
 
+      if (.not. ieee_is_finite(actual)) then
+         write (6,*) 'EMBEDDING FAILURE: nonfinite result ', name
+         error stop 'published result is not finite'
+      end if
       tolerance = max(abs_tol, rel_tol*max(abs(actual), abs(expected)))
       if (abs(actual-expected) > tolerance) then
          write (6,'(a,i0,a,a)') ' EMBEDDING FAILURE: case ', icase,    &

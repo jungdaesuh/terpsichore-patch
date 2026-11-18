@@ -107,6 +107,8 @@ make -C "$build_dir" clean >/dev/null
 make -C "$build_dir" >/dev/null
 solver="$build_dir/tpr_ap.x"
 test -x "$solver"
+python3 "$repo_root/tests/coverage/test_single_mode.py" "$solver" \
+  "$repo_root/tests/axisymmetric_wall" "$case_root"
 
 # Neither fill may be zero: MALLOC_PERTURB_=0 disables the fill and would make
 # every determinism comparison below vacuous.
