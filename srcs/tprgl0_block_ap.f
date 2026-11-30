@@ -28,32 +28,26 @@ C
       use triggs
       use vmcrsp
       use lambda
-      use boomet
-      use bderiv
-      use mappin
       use boofou
       use boorsp
       use colamn
-      use comerc
       use vacfun
-      use cwalls
 C
       implicit none
 C.. Local Scalars ..
-      integer ierr2,ierr3,ierr4,ierr5,ierr6,ierr7,ierr10,ierr11,
-     &        ierr21,ierr22,ierr24,ierr_trig
+      integer ierr3,ierr5,ierr6,ierr10,ierr21,ierr24,ierr_trig,nvac_len
 C
 C... FORMERLY Variables in Common Block /TRIGGS/ ...
-      allocate ( TCOS(NJK,LMNB),TSIN(NJK,LMNB),tsss(njk,lmnl),
-     &     POL(NJK),TOR(NJK),TSC(max(lssl,lssd),njk)
-     &     ,stat=ierr_trig)
+C    Keep 1x1 dummies for TCOS/TSIN/tsss/TSC (passed directly by
+C    test_geometry_inputs and veqrec before mtaskb under -fcheck=all).
+      allocate ( TCOS(1,1),TSIN(1,1),tsss(1,1),
+     &     POL(NJK),TOR(NJK),TSC(1,1),stat=ierr_trig)
       if (ierr_trig .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B TRIGGS',ierr_trig)
-C... In/Out Status of Common:
-C     For RV to RVQ: Maybe Read, Maybe Written
-C     For RVQT: Not Read, Maybe Written
-C     For GTTV to PERPV: Maybe Read, Maybe Written
-C
+      TCOS(1,1) = 0.0
+      TSIN(1,1) = 0.0
+      tsss(1,1) = 0.0
+      TSC(1,1) = 0.0
 C... FORMERLY Variables in Common Block /VMCRSP/ ...
       allocate (RV(NJK,0:NI),ZV(NJK,0:NI),RVT(NJK,0:NI),ZVT(NJK,0:NI),
      &     RVP(NJK,0:NI),ZVP(NJK,0:NI),RVQ(NJK,0:NI),RVQT(NJK,0:NI),
@@ -63,56 +57,14 @@ C... FORMERLY Variables in Common Block /VMCRSP/ ...
      &     stat=ierr21)
       if (ierr21 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B VMCRSP',ierr21)
-!      common /VMCRSP/ RV,ZV,RVT,ZVT,RVP,ZVP,RVQ,RVQT,GTTV,GTPV,GPPV,
-!     &                VJAC,VBT,VBP,VBSQ
-C... In/Out Status of Common:
-C     For VL to PGTPV: Maybe Read, Maybe Written
-C
 C... FORMERLY Variables in Common Block /LAMBDA/ ...
       allocate (VL(NJK,NI),vlt(NJK),vlp(NJK),PSIVT(NJK),PSIVP(NJK),
      &     PGPPV(NJK),PGTTV(NJK),PGTPV(NJK),stat=ierr10)
       if (ierr10 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B LAMBDA',ierr10)
-!      common /LAMBDA/ VL,vlt,vlp,PSIVT,PSIVP,PGPPV,PGTTV,PGTPV
-C
-C...  FORMERLY Variables in Common Block /BOOMET/ ...
-      allocate    (BJAC(NJK,0:NvI),BJACS(NJK,0:NI),GTTL(NJK,0:NvI),
-     &     GTPL(NJK,0:NvI),GPPL(NJK,0:NvI),GSSL(NJK,0:NvI),
-     &     GSTL(NJK,0:NvI),GSPL(NJK,0:Nvi),GSsu(NJK,0:NvI),stat=ierr4)
-      if (ierr4 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_B BOOMET',ierr4)
-!      common /BOOMET/ BJAC,BJACS,GTTL,GTPL,GPPL,GSSL,GSTL,GSsu
-C
-C... FORMERLY Variables in Common Block /BDERIV/ ...
-      allocate (BT(NJK,0:NI),BP(NJK,0:NI),BSQ(NJK,0:NI),SIGBS(NJK,0:NI),
-     &          stat=ierr2)
-      if (ierr2 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_B BDERIV',ierr2)
-!      common /BDERIV/ BT,BP,BSQ,SIGBS
-C
-C... FORMERLY Variables in Common Block /MAPPIN/ ...
-      allocate (VQ(NJK),sqgbsq(0:ni),VALF(NJK),VGAM(NJK),THV(NJK),
-     &     VALFT(NJK),VGAMT(NJK),VJTOBJ(NJK),stat=ierr11)
-      if (ierr11 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_B MAPPIN',ierr11)
-!      common /MAPPIN/ VQ,sqgbsq,VALF,VGAM,THV,VALFT,VGAMT,VJTOBJ
-C
-C... FORMERLY Variables in Common Block /BOOFOU/ ...
-!      allocate(FR(LMNB,NI),FZ(LMNB,NI),FPHV(LMNB,NI),FPHVT(LMNB,NI),
-!     &         FPHVP(LMNB,NI) ,fbsq (lmnb,ni)       ,FBJAC(LMNB,0:NI),
-!     &         FSIGMB(LMNB,NI),FTAUB(LMNB,NI)       ,FGPARP(LMNB,NI),
-!     &         FGPERP(LMNB,NI),FPHVI(LMNB,0:NI)     ,FSIGBS(LMNB,0:NI),
-!     &         FPARJP(LMNB,NI),FPARK(LMNB,NI)       ,stat=ierr3)
-!      common /BOOFOU/ FR,FZ,FPHV,FRI,FZI,FPHVI,FPHVT,FPHVP,fbsq,FBJAC,
-C... In/Out Status of Common:
-C     For FR to FZ: Maybe Read, Maybe Written
-C     For FPHV: Not Read, Not Written
-C     For FRI to FZI: Maybe Read, Not Written
-C     For FPHVI to FPARK: Not Read, Not Written
-C
 C... FORMERLY Variables in Common Block /BOOFOU/ ...
       allocate(FRI(LMNB,0:NI),     FZI(LMNB,0:NI),
-     $        FR(LMNB,NI),FZ(LMNB,NI),FPHV(LMNB,NI),FPHVT(LMNB,NI),
+     &        FR(LMNB,NI),FZ(LMNB,NI),FPHV(LMNB,NI),FPHVT(LMNB,NI),
      &        FPHVP(LMNB,NI) ,fbsq (lmnb,ni)       ,FBJAC(LMNB,0:NI),
      &        FSIGMB(LMNB,NI),FTAUB(LMNB,NI)       ,FGPARP(LMNB,NI),
      &        FGPERP(LMNB,NI),FPHVI(LMNB,0:NI)     ,FSIGBS(LMNB,0:NI)
@@ -121,63 +73,60 @@ C... FORMERLY Variables in Common Block /BOOFOU/ ...
      &       ,stat=ierr3)
       if (ierr3 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B BOOFOU',ierr3)
-!      common /BOOFOU/ FR,FZ,FPHV,FRI,FZI,FPHVI,FPHVT,FPHVP,fbsq,FBJAC,
-!     &                FBS
-C... In/Out Status of Common:
-C     For R to Z: Maybe Read, Maybe Written
-C     For phv: Not Read, Not Written
-C     For RI to phvi: Not Read, Maybe Written
-C     For RT to PHVT: Not Read, Not Written
-C
 C... FORMERLY Variables in Common Block /BOORSP/ ...
-      allocate (      R(NJK,0:NI),Z(NJK,0:NI),phv(njk,ni),RI(NJK,0:NI),
-     &     ZI(NJK,0:NI),phvi(njk,0:ni),RT(NJK,NI),ZT(NJK,NI),rs(njk,ni),
-     &     RP(NJK,NI),ZP(NJK,NI),zs(njk,ni),RSq(NJK,NI),vkernl(njk),
-     &     SIGMAB(NJK,NI),TAUB(NJK,NI) ,GPARP(NJK,NI) ,GPERP(NJK,NI),
-     &     PPHOTJ(NJK,NI),PARJP(NJK,NI),PARKUR(NJK,NI),
-     &     PHVP(njk)     ,PHVT(njk)    , stat=ierr5)
+C    Only R, Z, RI, ZI, phvi are touched before mtaskb (by LGIKVM,
+C    intext, and test_geometry_inputs).  Remaining BOORSP, BOOMET,
+C    BDERIV, MAPPIN, COMERC, CWALLS and rvac are lazily allocated in
+C    mtaskb after VMCRSP is released.
+      allocate (R(NJK,0:NI),Z(NJK,0:NI),RI(NJK,0:NI),ZI(NJK,0:NI),
+     &     phvi(njk,0:ni),stat=ierr5)
       if (ierr5 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B BOORSP',ierr5)
-!      common /BOORSP/ R,Z,phv,RI,ZI,phvi,RT,ZT,rs,RP,ZP,zs,RSq,vkernl,
-!     &                PHVP,PHVT
-C... In/Out Status of Common:
-C     For AL to dnb: Maybe Read, Maybe Written
-C
 C... FORMERLY Variables in Common Block /COLAMN/ ...
-      allocate  (AL(lmnb-1,lmnb+2),gla(3,lssl),dna(lmnb-1,2,lmnb-1),
-     &     dnb(lmnb-1,2,lmnb-1),stat=ierr6)
+      allocate (AL(1,1),gla(1,1),dna(1,1,1),dnb(1,1,1),stat=ierr6)
       if (ierr6 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B COLAMN',ierr6)
-!     common /COLAMN/ AL,gla,dna,dnb
-C
-C... FORMERLY Variables in Common Block /COMERC/ ...
-      allocate (BGRADG(njk),stat=ierr7)
-      if (ierr7 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_B COMERC',ierr7)
-!     common /COMERC/ BGRADG
-C
-C... In/Out Status of Common:
-C     For rpvi to zsppvi: Not Read, Maybe Written
-C     For rvac: Not Read, Not Written
-C
+      AL(1,1) = 0.0
+      gla(1,1) = 0.0
+      dna(1,1,1) = 0.0
+      dnb(1,1,1) = 0.0
 C... FORMERLY Variables in Common Block /vacfun/ ...
-      allocate (rpvi(njk),rppvi(njk),rstpvi(njk),vpvi(njk),vppvi(njk),
-     &     vstpvi(njk),zpvi(njk),zppvi(njk),zstpvi(njk),rtpvi(njk),
-     &     rspvi(njk),rsppvi(njk),vtpvi(njk),vspvi(njk),vsppvi(njk),
-     &     ztpvi(njk),zspvi(njk),zsppvi(njk),rvac(njk),stat=ierr24)
+C    vforce (called in veqrec) initializes rpvi..zsppvi when ivac/=0
+C    and receives them as arguments even when ivac==0.
+      if (ivac .ne. 0) then
+        nvac_len = njk
+      else
+        nvac_len = 1
+      end if
+      allocate (rpvi(nvac_len),rppvi(nvac_len),rstpvi(nvac_len),
+     &     vpvi(nvac_len),vppvi(nvac_len),vstpvi(nvac_len),
+     &     zpvi(nvac_len),zppvi(nvac_len),zstpvi(nvac_len),
+     &     rtpvi(nvac_len),rspvi(nvac_len),rsppvi(nvac_len),
+     &     vtpvi(nvac_len),vspvi(nvac_len),vsppvi(nvac_len),
+     &     ztpvi(nvac_len),zspvi(nvac_len),zsppvi(nvac_len),
+     &     stat=ierr24)
       if (ierr24 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_B VACFUN',ierr24)
-!      common /vacfun/ rpvi,rppvi,rstpvi,vpvi,vppvi,vstpvi,zpvi,zppvi,
-!     &                zstpvi,rtpvi,rspvi,rsppvi,vtpvi,vspvi,vsppvi,
-!     &                ztpvi,zspvi,zsppvi,rvac
-C
-C... FORMERLY Variables in Common Block /cwalls/ ...
-      allocate (rwall(njk),rtwall(njk),rpwall(njk),zwall(njk),
-     &     ztwall(njk),zpwall(njk),stat=ierr22)
-      if (ierr22 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_B CWALLS',ierr22)
-!      common /cwalls/ rwall,rtwall,rpwall,zwall,ztwall,zpwall,rmxwal,
-!     &                rinwal,rmxpvi,rinpvi
+      if (ivac .eq. 0) then
+        rpvi(1) = 0.0
+        rppvi(1) = 0.0
+        rstpvi(1) = 0.0
+        vpvi(1) = 0.0
+        vppvi(1) = 0.0
+        vstpvi(1) = 0.0
+        zpvi(1) = 0.0
+        zppvi(1) = 0.0
+        zstpvi(1) = 0.0
+        rtpvi(1) = 0.0
+        rspvi(1) = 0.0
+        rsppvi(1) = 0.0
+        vtpvi(1) = 0.0
+        vspvi(1) = 0.0
+        vsppvi(1) = 0.0
+        ztpvi(1) = 0.0
+        zspvi(1) = 0.0
+        zsppvi(1) = 0.0
+      end if
 !
       end subroutine TPRALLOC_B
 CDIRD NOLIST
@@ -189,59 +138,50 @@ C
       subroutine TPRALLOC_A
 C
       use tpr_param
+      use physeq
 C
       use triggs
       use auxsta
       use stamat
-      use cotska
-      use staxtr
 C
       implicit none
 C.. Local Scalars ..
-      integer ierr1,ierr8,ierr14,ierr23
+      integer ierr1,ierr14
 C
       save
 C
 C.. ALLOCATE BLOCKS ..
 C
 C... FORMERLY Variables in Common Block /AUXSTA/ ...
-!      allocate
-!     &     (A0(NJK),A1(NJK),A2(NJK),A3(NJK),A4(NJK),A5(NJK),A6(NJK),
-!     &      A7(NJK),stat=ierr28)
-      allocate
-     &     (C0(LMNS,LMNS,NI),C1(LMNS,LMNS,NvI),C2(LMNS,LMNS,NvI),
-     &     C3(LMNS,LMNS,NvI),C4(LMNS,LMNS,NvI),C5(LMNS,LMNS,NvI),
-     &     C6(LMNS,LMNS,NvI),C7(LMNS,LMNS,NI),C8(LMNS,LMNS,NI),
-     &     C9(LMNS,LMNS,NI),C10(lmns,lmns,NI),C11(LMNS,LMNS,NI),
-     &     stat=ierr1)
+C    Fused MTASKA_ASSEMBLE forms C0..C6, C9, C11 per surface locally;
+C    only C7, C8, C10 are needed by PARVEC when MODELK /= 1.
+      if (MODELK .ne. 1) then
+        allocate (C7(LMNS,LMNS,NI),C8(LMNS,LMNS,NI),C10(LMNS,LMNS,NI),
+     &            stat=ierr1)
+      else
+        allocate (C7(1,1,1),C8(1,1,1),C10(1,1,1),stat=ierr1)
+      end if
       if (ierr1 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_A AUXSTA',ierr1)
-!      common /AUXSTA/ C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10
+      if (MODELK .eq. 1) then
+        C7(1,1,1) = 0.0
+        C8(1,1,1) = 0.0
+        C10(1,1,1) = 0.0
+      end if
 C
 C... FORMERLY Variables in Common Block /STAMAT/ ...
+C    Exact symmetric compression: drop A=C^T, F=E^T, H=G^T, BA=BC^T,
+C    BF=BE^T, BH=BG^T, and zero vacuum RHS slices ni+1..nvi.
       allocate
-     &    (A(LMNS,LMNS,NvI),B(LMNS,LMNS,0:NvI),C(LMNS,LMNS,NvI),
-     &     D(LMNS,LMNS,NvI),E(LMNS,LMNS,NvI),F(LMNS,LMNS,NvI),
-     &     G(LMNS,LMNS,NvI),H(LMNS,LMNS,NvI),BA(LMNS,LMNS,NvI),
-     &     BB(LMNS,LMNS,0:NvI),BC(LMNS,LMNS,NvI),
-     &     BD(LMNS,LMNS,NvI),BE(LMNS,LMNS,NvI),BF(LMNS,LMNS,NvI),
-     &     BG(LMNS,LMNS,NvI),BH(LMNS,LMNS,NvI),BL(LMNS,LMNS,NvI),
-     &     BU(LMNS,LMNS,NvI),stat=ierr14)
+     &    (B(LMNS,LMNS,0:NvI),C(LMNS,LMNS,NvI),
+     &     D(LMNS,LMNS,NvI),E(LMNS,LMNS,NvI),
+     &     G(LMNS,LMNS,NvI),BL(LMNS,LMNS,NvI),
+     &     BU(LMNS,LMNS,NvI),
+     &     BB(LMNS,LMNS,0:NI),BC(LMNS,LMNS,NI),
+     &     BD(LMNS,LMNS,NI),BE(LMNS,LMNS,NI),
+     &     BG(LMNS,LMNS,NI),stat=ierr14)
       if (ierr14 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_A STAMAT',ierr14)
-!      common /STAMAT/ A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU
-C
-C... FORMERLY Variables in Common Block /staxtr/ ...
-      allocate ( bBL(LMNS,LMNS,NvI),bBU(LMNS,LMNS,NvI),stat=ierr23)
-      if (ierr23 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_A STAXTR',ierr23)
-!      common /staxtr/ bBL,bBU
-C
-C... FORMERLY Variables in Common Block /COTSKA/ ...
-      allocate (cna(6,0:lssd),cnb(6,0:lssd),stat=ierr8)
-      if (ierr8 .ne. 0) call tpr_allocation_failure(
-     &     'TPRALLOC_A COTSKA',ierr8)
-!      common /COTSKA/ cna,cnb
       end subroutine TPRALLOC_A
 CDIRD NOLIST
 !
@@ -262,12 +202,15 @@ C
 C
       implicit none
 C.. Local Scalars ..
-      integer ierr24,ierr25,ierr_vgrn1,ierr_vgrn2,ierr_recd,
+      integer ierr24,ierr25,ierr_ipiv,ierr_vgrn1,ierr_vgrn2,ierr_recd,
      &        ierr_eigv
 
       save
 C
 !
+      allocate (IPIV_D(MDY,ND),IPIV_B(MD,ND1),stat=ierr_ipiv)
+      if (ierr_ipiv .ne. 0) call tpr_allocation_failure(
+     &     'TPRALLOC_S PAMERA PIVOTS',ierr_ipiv)
       allocate(BT1(MD,MD)   ,BT2(MD,MD)    ,
      &          BTY1(MD,MD)  ,BTY2(MD,MD)   ,
      &          CTE1(MD,MD)  ,CTE2(MD,MD)   ,
@@ -284,9 +227,9 @@ C
       if (ierr24 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_S PAMERA WORK',ierr24)
 C
-      allocate (AI(MD,MD,ND),BI(MD,MD,ND1),Cc(MD,MD,ND),
-     &     DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),GI(MDY,MD,ND),
-     &     HI(MD,MDY,ND) ,stat=ierr25)
+C    Compressed COPMAT: drop AI=CC^T, FI=EI^T, HI=GI^T; keep BI.
+      allocate (BI(MD,MD,ND1),Cc(MD,MD,ND),
+     &     DI(MDY,MDY,ND),EI(MD,MDY,ND),GI(MDY,MD,ND),stat=ierr25)
       if (ierr25 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_S PAMERA MATRICES',ierr25)
 !
@@ -299,9 +242,10 @@ C--   ARRAYS FOR GREEN'S FUNCTIOM VACUUM  (not fully implemented)
       if (ierr_vgrn2 .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_S VGREEN',ierr_vgrn2)
 C...  FORMERLY Variables in Common Block /RECD2W/ ...
-      allocate ( WLK(MD,MD,NvI),WPSI(NvI),stat=ierr_recd)
+      allocate ( WLK(1,1,1),WPSI(NvI),stat=ierr_recd)
       if (ierr_recd .ne. 0) call tpr_allocation_failure(
      &     'TPRALLOC_S RECD2W',ierr_recd)
+      WLK(1,1,1) = 0.0
 C... FORMERLY Variables in Common Block /EIGVEC/ ...
       allocate (XI(MD,0:NvI),ETA(MD,NvI),XIO(MD,0:NvI),
      &     ETAO(MD,NvI),RMU(MD,NvI),RMUO(MD,NvI),stat=ierr_eigv)
@@ -334,7 +278,9 @@ C
       use tpr_param
 C
       implicit none
+      external tpr_set_blas_threads
 C
+      call tpr_set_blas_threads(1)
       call tpr_reset_output_records
       lrun_error    = .false.
       wp_global     = tpr_result_unset
@@ -579,6 +525,8 @@ C...  /COTSKA/
 C
 C...  ALLOCATED IN TPRALLOC_S
 C...  /PAMMAT/
+      if (allocated(IPIV_D)) deallocate (IPIV_D)
+      if (allocated(IPIV_B)) deallocate (IPIV_B)
       if (allocated(BT1)) deallocate (BT1)
       if (allocated(BT2)) deallocate (BT2)
       if (allocated(BTY1)) deallocate (BTY1)
@@ -1969,14 +1917,36 @@ C-----------------------------------------------------------------------
      &          ,vlp,psivt,psivp,sigmav,parpv,parpav,pgppv,pgttv,pgtpv
      &          ,al,gla,dna,dnb)
 C
-      deallocate (al, gla, dna, dnb)
-!!       deallocate (tsc, tsss, gttv, gtpv, gppv, rv, zv, rvt, zvt, rvp
-      deallocate (tsss, gttv, gtpv, gppv, rv, zv, rvt, zvt, rvp
-     &           ,zvp, rvq, rvqt)
-      deallocate ( fvli, fvjac, fsigmv, fparpv, fperpv, ftauv)
-      deallocate (vlt, vlp, psivt, psivp, pgppv, pgttv, pgtpv)
-      deallocate (WMAGV)
-!!!!!      deallocate (msx, nsx)
+      if (allocated(al)) deallocate (al)
+      if (allocated(gla)) deallocate (gla)
+      if (allocated(dna)) deallocate (dna)
+      if (allocated(dnb)) deallocate (dnb)
+      if (allocated(tsss)) deallocate (tsss)
+      if (allocated(gttv)) deallocate (gttv)
+      if (allocated(gtpv)) deallocate (gtpv)
+      if (allocated(gppv)) deallocate (gppv)
+      if (allocated(rv)) deallocate (rv)
+      if (allocated(zv)) deallocate (zv)
+      if (allocated(rvt)) deallocate (rvt)
+      if (allocated(zvt)) deallocate (zvt)
+      if (allocated(rvp)) deallocate (rvp)
+      if (allocated(zvp)) deallocate (zvp)
+      if (allocated(rvq)) deallocate (rvq)
+      if (allocated(rvqt)) deallocate (rvqt)
+      if (allocated(fvli)) deallocate (fvli)
+      if (allocated(fvjac)) deallocate (fvjac)
+      if (allocated(fsigmv)) deallocate (fsigmv)
+      if (allocated(fparpv)) deallocate (fparpv)
+      if (allocated(fperpv)) deallocate (fperpv)
+      if (allocated(ftauv)) deallocate (ftauv)
+      if (allocated(vlt)) deallocate (vlt)
+      if (allocated(vlp)) deallocate (vlp)
+      if (allocated(psivt)) deallocate (psivt)
+      if (allocated(psivp)) deallocate (psivp)
+      if (allocated(pgppv)) deallocate (pgppv)
+      if (allocated(pgttv)) deallocate (pgttv)
+      if (allocated(pgtpv)) deallocate (pgtpv)
+      if (allocated(WMAGV)) deallocate (WMAGV)
 C-----------------------------------------------------------------------
 C
 C     VFORCE: COMPUTES MHD EQUILIBRIUM FORCE BALANCE IN VMEC COORDINATES
@@ -1990,7 +1960,9 @@ C
      &            nb,pol,tor,tcos,tsin,lfrz,rpvi,vpvi,zpvi,rtpvi,vtpvi,
      &            ztpvi,rppvi,vppvi,zppvi,rspvi,vspvi,zspvi,rstpvi,
      &            vstpvi,zstpvi,rsppvi,vsppvi,zsppvi,parpvi,parpav)
-      deallocate (CIVP, CJVP, EQUIV)
+      if (allocated(CIVP)) deallocate (CIVP)
+      if (allocated(CJVP)) deallocate (CJVP)
+      if (allocated(EQUIV)) deallocate (EQUIV)
       end subroutine veqrec
 C-----------------------------------------------------------------------
 C  22.06.88        LAST MODIFICATION 07.07.04     UHS: PLOTEQ DATA D
@@ -2084,8 +2056,12 @@ C
 C.. Implicits ..
       implicit none
 C
+C.. Local Scalars ..
+      integer ierr_b
+C
 C.. External Calls ..
-      external BOPHYS, CONWAL, PLAVAC, VACMET, extint, metric, vmtobo
+      external BOPHYS, CONWAL, PLAVAC_SEP, VACMET, extint, metric,
+     &         vmtobo
 !     &        ,gatvac
 C
 !      include 'tprcom.inc'
@@ -2100,16 +2076,44 @@ C     Guard: an EQINVM validation failure leaves the equilibrium tables
 C     unbuilt, so an embedding host that ignores lrun_error must not run
 C     this stage on them.
       if (lrun_error) return
+C     Lazy phase-2a allocations (MAPPIN + phv)
+      allocate (VQ(NJK),sqgbsq(0:ni),VALF(NJK),VGAM(NJK),THV(NJK),
+     &     VALFT(NJK),VGAMT(NJK),VJTOBJ(NJK),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb MAPPIN',ierr_b)
+      allocate (phv(njk,ni),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BOORSP phv',ierr_b)
       call vmtobo(ni,njk,nj,lmnb,lmnl,nper,lmnb0,lvmtpr,tpi,dtdp,dph,
      &            dth,fpp,ftp,cjv,civ,mb,nb,ml,nl,tsin,tcos,vbp,vbt,
      &            vbsq,vjac,r,z,vl,phv,fvl,fr,fz,fphv,fphvt,fphvp,fbsq,
      &            fbjac,fvalf,fvgam,fvb,fvq,valft,vgamt,valf,vgam,
      &            vjtobj,thv,vq,sqgbsq,sigmav,parpv,perpv,tauv,fsigmb,
      &            ftaub,fgparp,fgperp)
+      if (lrun_error) return
 C 10   continue
-      deallocate (vl, vbt, vbp, vbsq, sigmav, parpv, perpv, tauv)
-      deallocate (fvalf, fvgam, fvb, fvq, fphvt, fphvp)
-      deallocate (vq, sqgbsq, valf, vgam, valft, vgamt, vjtobj)
+      if (allocated(vl)) deallocate (vl)
+      if (allocated(vbt)) deallocate (vbt)
+      if (allocated(vbp)) deallocate (vbp)
+      if (allocated(vbsq)) deallocate (vbsq)
+      if (allocated(sigmav)) deallocate (sigmav)
+      if (allocated(parpv)) deallocate (parpv)
+      if (allocated(perpv)) deallocate (perpv)
+      if (allocated(tauv)) deallocate (tauv)
+      if (allocated(fvalf)) deallocate (fvalf)
+      if (allocated(fvgam)) deallocate (fvgam)
+      if (allocated(fvb)) deallocate (fvb)
+      if (allocated(fvq)) deallocate (fvq)
+      if (allocated(fphvt)) deallocate (fphvt)
+      if (allocated(fphvp)) deallocate (fphvp)
+      if (allocated(vq)) deallocate (vq)
+      if (allocated(sqgbsq)) deallocate (sqgbsq)
+      if (allocated(valf)) deallocate (valf)
+      if (allocated(vgam)) deallocate (vgam)
+      if (allocated(thv)) deallocate (thv)
+      if (allocated(valft)) deallocate (valft)
+      if (allocated(vgamt)) deallocate (vgamt)
+      if (allocated(vjtobj)) deallocate (vjtobj)
 C
 C     COMPUTE R/Z/PHI ON THE HALF INTEGER GRID.
 C
@@ -2119,7 +2123,22 @@ C      do 20 l = 1,lmnb
      &  phvi,fr,fz,
      &  fphv,fri,fzi,fphvi)
 C 20   continue
-
+C
+C     Lazy phase-2b allocations (BOOMET + BSQ + metric BOORSP) after
+C     VMCRSP is freed, avoiding phase-1/phase-2 peak RAM overlap.
+      allocate (BJAC(NJK,0:NvI),BJACS(NJK,0:NI),GTTL(NJK,0:NvI),
+     &     GTPL(NJK,0:NvI),GPPL(NJK,0:NvI),GSSL(NJK,0:NvI),
+     &     GSTL(NJK,0:NvI),GSPL(NJK,0:Nvi),GSsu(NJK,0:NvI),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BOOMET',ierr_b)
+      allocate (BSQ(NJK,0:NI),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BDERIV BSQ',ierr_b)
+      allocate (RT(NJK,NI),ZT(NJK,NI),rs(njk,ni),RP(NJK,NI),ZP(NJK,NI),
+     &     zs(njk,ni),RSq(NJK,NI),SIGMAB(NJK,NI),GPARP(NJK,NI),
+     &     GPERP(NJK,NI),PHVP(njk),PHVT(njk),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BOORSP metric',ierr_b)
 C
 C     CALCULATE METRIC ELEMENTS, JACOBIAN AND GEOMETRY (R/Z/PHI) ON
 C     THE HALF INTEGER GRID IN REAL BOOZER COORDINATE SPACE.
@@ -2130,7 +2149,7 @@ C      do 30 i = 1,ni
      &            gtpl,gppl,gssl,gstl,gspl,fr,fz,fbsq,fphv,phvp,phvt,
      &            fgparp,gparp,fgperp,gperp,fsigmb,sigmab)
 C 30   continue
-      deallocate (fsigmb)
+      if (allocated(fsigmb)) deallocate (fsigmb)
 C
       if (ivac .ne. 0) then
 C
@@ -2143,39 +2162,18 @@ C     ANALYSIS OF THE PLASMA-VACUUM INTERFACE; DETERMINATION OF
 C     DERIVATIVES OF COMPONENTS OF R, Z and PHI.
 C
         write (iunit_16,500)
-!        if (nowall > -2) then
-!        call PLAVAC(lmnb,ni,njk,nowall,ivac,nper,dsvac,awall,wct,rmxpvi,
-!     &              rinpvi,rmxwal,rinwal,s,mb,nb,tsin,tcos,fri,fzi,
-!     &              fphvi,fr,fz,fphv,rpvi,vpvi,zpvi,rtpvi,vtpvi,ztpvi,
-!     &              rppvi,vppvi,zppvi,rspvi,vspvi,zspvi,rstpvi,vstpvi,
-!     &              zstpvi,rsppvi,vsppvi,zsppvi,rwall,zwall,rtwall,
-!     &              ztwall,rpwall,zpwall)
-!        else
-!        call GATVAC(lmnb,ni,nk,njk,nowall,ivac,nper,dtdp,dsvac,
-!     &                  awall,rmxpvi,rinpvi,rmxwal,rinwal,s,mb,nb,tsin,
-!     &                  tcos,fri,fzi,fphvi,fr,fz,fphv,rpvi,vpvi,zpvi,
-!     &                  rtpvi,vtpvi,ztpvi,rppvi,vppvi,zppvi,rspvi,vspvi,
-!     &                  zspvi,rstpvi,vstpvi,zstpvi,rsppvi,vsppvi,zsppvi,
-!     &                  rwall,zwall,rtwall,ztwall,rpwall,zpwall)
-!        end if
-        call PLAVAC(lmnb,ni,nk,njk,nowall,ivac,nper,dtdp,dsvac,
+        allocate (rwall(njk),rtwall(njk),rpwall(njk),zwall(njk),
+     &       ztwall(njk),zpwall(njk),rvac(njk),stat=ierr_b)
+        if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &       'mtaskb CWALLS/rvac',ierr_b)
+        call PLAVAC_SEP(lmnb,ni,nj,nk,njk,nowall,ivac,nper,dtdp,dsvac,
      &                  awall,wct,rmxpvi,rinpvi,rmxwal,rinwal,s,mb,nb,
-     &                  tsin,tcos,fri,fzi,fphvi,fr,fz,fphv,rpvi,vpvi,
-     &                  zpvi,rtpvi,vtpvi,ztpvi,rppvi,vppvi,zppvi,rspvi,
-     &                  vspvi,zspvi,rstpvi,vstpvi,zstpvi,rsppvi,vsppvi,
-     &                  zsppvi,rwall,zwall,rtwall,ztwall,rpwall,zpwall)
+     &                  fri,fzi,fphvi,fr,fz,fphv,rpvi,vpvi,zpvi,rtpvi,
+     &                  vtpvi,ztpvi,rppvi,vppvi,zppvi,rspvi,vspvi,zspvi,
+     &                  rstpvi,vstpvi,zstpvi,rsppvi,vsppvi,zsppvi,rwall,
+     &                  zwall,rtwall,ztwall,rpwall,zpwall)
         if (lrun_error) return
-!!      deallocate (fr, fz)
 C
-C     NOWALL = 0 PRESCRIBES NO WALL AT ALL: THE WALL POSITION IS
-C     EXTRAPOLATED FROM THE PLASMA-VACUUM INTERFACE INSTEAD.  PLAVAC
-C     FILLS THE SIX WALL ARRAYS ONLY ON ITS NOWALL = -1 AND NOWALL = -2
-C     BRANCHES AND CONWAL ONLY AT NOWALL = 1, YET VACMET READS ALL SIX
-C     UNCONDITIONALLY.  THEIR COEFFICIENTS SVAC3 AND SVAC6 BOTH CARRY
-C     THE FACTOR NWALT = ABS(NOWALL), SO AT NOWALL = 0 THE VALUES ARE
-C     MULTIPLIED BY ZERO AND CANNOT REACH THE ANSWER -- UNLESS THE
-C     ALLOCATOR RESIDUE HAPPENS TO BE AN INF OR A NAN, SINCE 0*INF IS
-C     NAN.  DEFINE THEM AS THE ZERO "NO WALL" THEY STAND FOR.
         if (nowall .eq. 0) then
           rwall  = 0.
           rtwall = 0.
@@ -2188,10 +2186,12 @@ C
 C     PRESCRIBED CONDUCTING WALL
 C
         if (nowall .eq. 1) then
-C      do 35 l = 1,13
           call CONWAL(njk,pol,tor,mwall,nwall,frwall,fzwall,rwall,zwall,
      &                rtwall,ztwall,rpwall,zpwall)
-          deallocate (mwall, nwall, frwall, fzwall)
+          if (allocated(mwall)) deallocate (mwall)
+          if (allocated(nwall)) deallocate (nwall)
+          if (allocated(frwall)) deallocate (frwall)
+          if (allocated(fzwall)) deallocate (fzwall)
        end if
 C
  550    format (
@@ -2201,7 +2201,6 @@ C
 C     METRIC ELEMENTS IN THE PSEUDO-VACUUM.
 C
         write (iunit_16,550)
-C      do 40 i=1,ivac
         call VACMET(ivac,ni,njk,nowall,lmeshv,dsvac,pvac,qvac,dtdp,
      &              alpha,s,vp,ftp,fpp,tor,bjac,gttl,gtpl,gppl,gssu,
      &              gstl,gssl,rpvi,vpvi,zpvi,rtpvi,vtpvi,ztpvi,rppvi,
@@ -2209,11 +2208,69 @@ C      do 40 i=1,ivac
      &              rsppvi,vsppvi,zsppvi,rwall,zwall,rtwall,ztwall,
      &              rpwall,zpwall,rvac)
         if (lrun_error) return
-        deallocate (rpvi,vpvi,zpvi,rtpvi,vtpvi,ztpvi,rppvi,vppvi,zppvi
-     &             ,rspvi,vspvi,zspvi,rstpvi,vstpvi,zstpvi,rsppvi,vsppvi
-     &       ,zsppvi,rwall,zwall,rtwall,ztwall,rpwall,zpwall,rvac)
+        if (allocated(rpvi)) deallocate (rpvi)
+        if (allocated(vpvi)) deallocate (vpvi)
+        if (allocated(zpvi)) deallocate (zpvi)
+        if (allocated(rtpvi)) deallocate (rtpvi)
+        if (allocated(vtpvi)) deallocate (vtpvi)
+        if (allocated(ztpvi)) deallocate (ztpvi)
+        if (allocated(rppvi)) deallocate (rppvi)
+        if (allocated(vppvi)) deallocate (vppvi)
+        if (allocated(zppvi)) deallocate (zppvi)
+        if (allocated(rspvi)) deallocate (rspvi)
+        if (allocated(vspvi)) deallocate (vspvi)
+        if (allocated(zspvi)) deallocate (zspvi)
+        if (allocated(rstpvi)) deallocate (rstpvi)
+        if (allocated(vstpvi)) deallocate (vstpvi)
+        if (allocated(zstpvi)) deallocate (zstpvi)
+        if (allocated(rsppvi)) deallocate (rsppvi)
+        if (allocated(vsppvi)) deallocate (vsppvi)
+        if (allocated(zsppvi)) deallocate (zsppvi)
+        if (allocated(rwall)) deallocate (rwall)
+        if (allocated(zwall)) deallocate (zwall)
+        if (allocated(rtwall)) deallocate (rtwall)
+        if (allocated(ztwall)) deallocate (ztwall)
+        if (allocated(rpwall)) deallocate (rpwall)
+        if (allocated(zpwall)) deallocate (zpwall)
+        if (allocated(rvac)) deallocate (rvac)
+      else
+        if (allocated(rpvi)) deallocate (rpvi)
+        if (allocated(vpvi)) deallocate (vpvi)
+        if (allocated(zpvi)) deallocate (zpvi)
+        if (allocated(rtpvi)) deallocate (rtpvi)
+        if (allocated(vtpvi)) deallocate (vtpvi)
+        if (allocated(ztpvi)) deallocate (ztpvi)
+        if (allocated(rppvi)) deallocate (rppvi)
+        if (allocated(vppvi)) deallocate (vppvi)
+        if (allocated(zppvi)) deallocate (zppvi)
+        if (allocated(rspvi)) deallocate (rspvi)
+        if (allocated(vspvi)) deallocate (vspvi)
+        if (allocated(zspvi)) deallocate (zspvi)
+        if (allocated(rstpvi)) deallocate (rstpvi)
+        if (allocated(vstpvi)) deallocate (vstpvi)
+        if (allocated(zstpvi)) deallocate (zstpvi)
+        if (allocated(rsppvi)) deallocate (rsppvi)
+        if (allocated(vsppvi)) deallocate (vsppvi)
+        if (allocated(zsppvi)) deallocate (zsppvi)
       end if
-      deallocate (RI, ZI, PHVI, RSQ, PHVT, PHVP)
+      if (allocated(RI)) deallocate (RI)
+      if (allocated(ZI)) deallocate (ZI)
+      if (allocated(PHVI)) deallocate (PHVI)
+      if (allocated(RSQ)) deallocate (RSQ)
+      if (allocated(PHVT)) deallocate (PHVT)
+      if (allocated(PHVP)) deallocate (PHVP)
+C
+C     Lazy phase-2c allocations (BT, BP, SIGBS, BOPHYS BOORSP, BGRADG)
+      allocate (BT(NJK,0:NI),BP(NJK,0:NI),SIGBS(NJK,0:NI),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BDERIV bophys',ierr_b)
+      allocate (TAUB(NJK,NI),PPHOTJ(NJK,NI),PARJP(NJK,NI),
+     &     PARKUR(NJK,NI),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb BOORSP bophys',ierr_b)
+      allocate (BGRADG(njk),stat=ierr_b)
+      if (ierr_b .ne. 0) call tpr_allocation_failure(
+     &     'mtaskb COMERC',ierr_b)
 C
       call BOPHYS(ni,njk,lmnb,lmnb0,mm,nmin,nmax,lcurrf,
      &            lvmtpr,lpress,rplmin,djp,dtdp,s,ftp,fpp,ftpp,fppp,ci,
@@ -2225,11 +2282,38 @@ C
      &            fsigbs,fphv,fbsq,glm,bgradg,gparp,parpav,parpvi,
      &            sigmab,taub,gperp,ftaub,fgperp,pphotj,fparjp,fpark,
      &            parjp,parkur,curfac)
-      deallocate (tcos,tsin, vjac, bgradg, fsigbs, fparjp, fpark, fri,
-     &     fphv, fgparp, fgperp, ftaub)
-      deallocate (PPI, CIPI, CJPI, EQUI, CIV, CJV, VVP, WMAG
-     &           ,PARPAV, PARPVI)
-      deallocate (BP, BT, BSQ)
+      if (allocated(tcos)) deallocate (tcos)
+      if (allocated(tsin)) deallocate (tsin)
+      if (allocated(vjac)) deallocate (vjac)
+      if (allocated(bgradg)) deallocate (bgradg)
+      if (allocated(fsigbs)) deallocate (fsigbs)
+      if (allocated(fparjp)) deallocate (fparjp)
+      if (allocated(fpark)) deallocate (fpark)
+      if (allocated(fri)) deallocate (fri)
+      if (allocated(fzi)) deallocate (fzi)
+      if (allocated(fphv)) deallocate (fphv)
+      if (allocated(fphvi)) deallocate (fphvi)
+      if (allocated(fgparp)) deallocate (fgparp)
+      if (allocated(fgperp)) deallocate (fgperp)
+      if (allocated(ftaub)) deallocate (ftaub)
+      if (allocated(fz)) deallocate (fz)
+      if (allocated(PPI)) deallocate (PPI)
+      if (allocated(CIPI)) deallocate (CIPI)
+      if (allocated(CJPI)) deallocate (CJPI)
+      if (allocated(EQUI)) deallocate (EQUI)
+      if (allocated(CIV)) deallocate (CIV)
+      if (allocated(CJV)) deallocate (CJV)
+      if (allocated(VVP)) deallocate (VVP)
+      if (allocated(WMAG)) deallocate (WMAG)
+      if (allocated(PARPAV)) deallocate (PARPAV)
+      if (allocated(PARPVI)) deallocate (PARPVI)
+      if (allocated(BP)) deallocate (BP)
+      if (allocated(BT)) deallocate (BT)
+      if (allocated(BSQ)) deallocate (BSQ)
+      if (allocated(mwall)) deallocate (mwall)
+      if (allocated(nwall)) deallocate (nwall)
+      if (allocated(frwall)) deallocate (frwall)
+      if (allocated(fzwall)) deallocate (fzwall)
 c-- ALFVEN FREQUENCY SQUARED FOR NORMALISATION (INITIALLY WALF STORES VOLUME)
 c-- NOTE: omega_alfven/2pi = v_alfven / distance to have omega_alfven in units
 c-- of radians/sec (otherwise v_alfven / distance is in units of Hz)
@@ -2251,7 +2335,8 @@ c-- Choose distance = sqrt(Volume/2pi R_0) or R_0.
  1002   format  (/,20x,'AFVEN FREQUENCY SQUARED x MU_0 x MASS DENSITY
      &  = ',        1p1e15.6)
 !       WALF  = tpi * tpi * fbsq(lmnb0,NI)/ (FR(lmnb0,NI)*FR(lmnb0,NI))
-        deallocate (FBSQ)
+        if (allocated(FBSQ)) deallocate (FBSQ)
+        if (allocated(FR)) deallocate (FR)
         end subroutine mtaskb
 C--------0---------0---------0---------0---------0---------0---------0-C
 C /17.04.88/ UHS        LAST MODIFIED /14.06.16/ UHS: STABIN  DATA D
@@ -2567,19 +2652,15 @@ C
           end if
         end do
       end do
-       allocate (TSS(lssd,njk),stat=ierr_tss)
-       if (ierr_tss .ne. 0) call tpr_allocation_failure(
+      allocate (TSS(1,1),stat=ierr_tss)
+      if (ierr_tss .ne. 0) call tpr_allocation_failure(
      &     'STABIN TSS',ierr_tss)
-C
-      do LS = 1,LsS
-C
-        do JK = 1,NJK
-          TSS(ls,jk) = SIN(MSx(LS)*POL(jk)-NSx(LS)*TOR(jk))
-          TSC(ls,jk) = COS(MSx(LS)*POL(jk)-NSx(LS)*TOR(jk))
-        end do
-C
-      end do
-      deallocate( pol, tor, MSX, NSX, LFX)
+      TSS(1,1) = 0.0
+C     Keep MSX and NSX allocated for MTASKA_ASSEMBLE separable Fourier
+C     analysis; MTASKA and TPRDEALLOC release them cleanly.
+      if (allocated(pol)) deallocate (pol)
+      if (allocated(tor)) deallocate (tor)
+      if (allocated(LFX)) deallocate (LFX)
  1012 format (/,'Number of Modes in the Stability Table: LMNS=',i6,
      &     '   LSS=',i6)
 C
@@ -2625,12 +2706,8 @@ C----------------------------------------------------------------------C
 C     MULTITASK THE COMPUTATION OF THE FOURIER INTEGRALS
 C-----------------------------------------------------------------------
 C
-C.. Local Scalars ..
-      integer i,lc,lr
-C
 C.. External Calls ..
-      external FOURIN, LHSMAT, RHSMAT, TPRALLOC_A
-!      include 'tprcom.inc'
+      external MTASKA_ASSEMBLE, TPRALLOC_A
 C
 C ... Executable Statements ...
 C
@@ -2644,46 +2721,44 @@ C     DERIVES FROM THE STABILITY TABLE.  IT IS CALLED HERE, NOT IN THE
 C     CALLER, EXACTLY AS MTASKS_AP CALLS TPRALLOC_S.
       call TPRALLOC_A
 C
+      call MTASKA_ASSEMBLE(ni,ivac,nj,nk,njk,lmns,lss,nper,mmaxdf,
+     &            nmaxdf,llhspr,lrhspr,igreen,modelk,tpi,dtdp,cospar,
+     &            cospr2,s,ftp,fpp,ftpp,fppp,ci,cj,cip,cjp,pp,ql,ms,ns,
+     &            msx,nsx,lsx,bjac,bjacs,gssu,sigbs,gparp,gperp,sigmab,
+     &            taub,pphotj,parjp,parkur,gssl,gstl,gspl,gttl,gtpl,
+     &            gppl,b,c,d,e,g,bl,bu,bb,bc,bd,be,bg,c7,c8,c10)
 C
-Cpara      DO 500 NPR = 1,NPROCS
-C      do 500 i = 1,ni+ivac
-C
-      call FOURIN(ni,ivac,njk,lmns,lss,nper,mmaxdf,nmaxdf,llhspr,lssd,
-     &            lssl,dtdp,cospar,cospr2,s,ftp,fpp,ftpp,fppp,ci,cj,cip,
-     &            cjp,pp,ql,ms,ns,lsx,bjac,bjacs,gssu,sigbs,gparp,gperp,
-     &            sigmab,taub,pphotj,parjp,parkur,gssl,gstl,gspl,gttl,
-     &            gtpl,gppl,tss,tsc,C0,C1,C2,C3,C4,C5,C6,C7,c8,c9,c10,
-     &            c11,cna,cnb,modelk)
-C
-      call LHSMAT(ni,ivac,lmns,llhspr,s,ftp,fpp,ftpp,fppp,ci,cj,ql,
-     &            ms,ns,c0,c1,c2,c3,c4,c5,c6,c9,a,b,c,d,e,f,g,h,bl,bu,
-     &            igreen)
-C
-      call RHSMAT(ni,ivac,lmns,lrhspr,s,ql,c8,c10,c11,ba,bb,bc,bd,be,
-     &            bf,bg,bh,bbl,bbu,igreen)
-C
-C--sh-000831  500 CONTINUE
-C
-      do i = 1,ni+ivac-1
-        do lc = 1,lmns
-          do lr = lc,lmns
-            bb(lc,lr,i) = bbl(lc,lr,i) + bbu(lc,lr,i+1)
-            bb(lr,lc,i) = bb(lc,lr,i)
-            b(lc,lr,i) = bl(lc,lr,i) + bu(lc,lr,i+1)
-            b(lr,lc,i) = b(lc,lr,i)
-          end do
-        end do
-      end do
-      deallocate (C0, C1, C2, C3, C4, C5, C6, C9, C11, CNA,CNB, BBU,BBL)
-      deallocate (gtpl, gppl, gspl, gssu, tss, tsc, PPHOTJ, LSX)
+      if (allocated(C0)) deallocate (C0)
+      if (allocated(C1)) deallocate (C1)
+      if (allocated(C2)) deallocate (C2)
+      if (allocated(C3)) deallocate (C3)
+      if (allocated(C4)) deallocate (C4)
+      if (allocated(C5)) deallocate (C5)
+      if (allocated(C6)) deallocate (C6)
+      if (allocated(C9)) deallocate (C9)
+      if (allocated(C11)) deallocate (C11)
+      if (allocated(CNA)) deallocate (CNA)
+      if (allocated(CNB)) deallocate (CNB)
+      if (allocated(BBU)) deallocate (BBU)
+      if (allocated(BBL)) deallocate (BBL)
+      if (allocated(gtpl)) deallocate (gtpl)
+      if (allocated(gppl)) deallocate (gppl)
+      if (allocated(gspl)) deallocate (gspl)
+      if (allocated(gssu)) deallocate (gssu)
+      if (allocated(tss)) deallocate (tss)
+      if (allocated(tsc)) deallocate (tsc)
+      if (allocated(PPHOTJ)) deallocate (PPHOTJ)
+      if (allocated(LSX)) deallocate (LSX)
+      if (allocated(MSX)) deallocate (MSX)
+      if (allocated(NSX)) deallocate (NSX)
       end subroutine mtaska
 C----------------------------------------------------------------------C
 C  18.08.88          LAST MODIFICATION 21.02.12     UHS:  ENERGY DATA D
 C----------------------------------------------------------------------C
 C
-      subroutine ENERGY(NI,IVAC,LMNS,S,XI,ETA,BU,BL,AI,CC,DI,EI,FI,GI,
-     &                  HI,WLK,BA,BB,BC,BD,BE,BF,BG,BH,WPSI,OMEGA2,WP,WK
-     &                 ,WALF,LRHSPR,FTP,FPP,GLM,MD,ND,ND1,MDY,growth)
+      subroutine ENERGY(NI,IVAC,LMNS,S,XI,ETA,BU,BL,CC,DI,EI,GI,
+     &                  BB,BC,BD,BE,BG,WPSI,OMEGA2,WP,WK,WALF,LRHSPR,
+     &                  FTP,FPP,GLM,MD,ND,ND1,MDY,growth)
 C
 C----------------------------------------------------------------------C
 C     RECONSTRUCTION OF COMPONENTS OF THE POTENTIAL AND KINETIC ENERGY.
@@ -2692,7 +2767,7 @@ C
 C.. Implicits ..
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       USE tpr_param, ONLY: iunit_16, lscreen_trp, tpr_print_matrix,
-     &                     tpr_input_error
+     &                     tpr_input_error, tpr_allocation_failure
       implicit none
 C
 C
@@ -2706,109 +2781,103 @@ C.. Formal Arguments
       real, dimension(lmns,ND) :: eta
       real, dimension(ni,4) :: glm
       real, dimension(ni+1) :: ftp,fpp
-      real, dimension(MD,MD,ND)     :: BL, BU, AI, CC, BA, BC, WLK
-      real, dimension(MD,MD,0:ND)   :: BB
-      real, dimension(MD,MDY,ND)    :: EI, HI, BE, BH
-      real, dimension(MDY,MD,ND)    :: FI, GI, BF, BG
-      real, dimension(MDY,MDY,ND)   :: DI, BD
+      real, dimension(MD,MD,ND)     :: BL, BU, CC
+      real, dimension(MD,MD,0:NI)   :: BB
+      real, dimension(MD,MD,NI)     :: BC
+      real, dimension(MD,MDY,ND)    :: EI
+      real, dimension(MDY,MD,ND)    :: GI
+      real, dimension(MDY,MDY,ND)   :: DI
+      real, dimension(MD,MDY,NI)    :: BE
+      real, dimension(MDY,MD,NI)    :: BG
+      real, dimension(MDY,MDY,NI)   :: BD
 C.. Local Scalars ..
-      integer :: I,LC,LR
-      real :: dsvar,gmer,gmerc,gmerni,gmecni,qedge,qsurf,sgn
+      integer :: I,LC,LR,m2,istat
+      real :: dsvar,gmer,gmerc,gmerni,gmecni,qedge,qsurf,sgn,wpi,wki
+C.. Local Arrays ..
+      real, allocatable :: tmp(:), tmpy(:)
+      real :: tblk(2,2), zblk(2,2)
+C.. External Calls ..
+      external tpr_dgemv
 C
 C.. Intrinsic Functions ..
-      intrinsic abs, sqrt
-!      include 'common_copmat.inc'
-!      include 'tprcom.inc'
+      intrinsic abs, min, sign, sqrt
 C
 C ... Executable Statements ...
 C
-C
-C     READ  ALL C'S AND MATRIX BLOCKS FROM UNIT 27
-C
-Cpara      READ  (27) A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU
-Cpara     $          ,C0,C1,C2,C3,C4,C5,C6,C7,C8,C9
-C
-Cpara      REWIND (27)
-C
-      WP = 0.
-      WK = 0.
-C
-CEXETA
-C
-C     DO 90 LC = 1,LMNS
-C 90     ETA(LC,1) = 2.*SQRT(3.) * ETA(LC,2) - SQRT(5.) * ETA(LC,3)
+      allocate (tmp(lmns),tmpy(lmns),stat=istat)
+      if (istat .ne. 0) call tpr_allocation_failure(
+     &     'ENERGY WORK',istat)
+      WP = 0.0
+      WK = 0.0
 C
       do I = 1,NI+ivac
         dsvar = ni * (s(i)-s(i-1))
-C
+        wpi = 0.0
+        call tpr_dgemv('N',lmns,lmns,1.0,BU(1,1,I),MD,XI(1,I-1),1,
+     &                 0.0,tmp,1)
         do LC = 1,LMNS
-          do LR = LC,LMNS
+          wpi = wpi + XI(LC,I-1)*tmp(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,BL(1,1,I),MD,XI(1,I),1,
+     &                 0.0,tmp,1)
+        do LC = 1,LMNS
+          wpi = wpi + XI(LC,I)*tmp(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,DI(1,1,I),MDY,ETA(1,I),1,
+     &                 0.0,tmpy,1)
+        do LC = 1,LMNS
+          wpi = wpi + ETA(LC,I)*tmpy(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,CC(1,1,I),MD,XI(1,I),1,
+     &                 0.0,tmp,1)
+        do LC = 1,LMNS
+          wpi = wpi + 2.0*XI(LC,I-1)*tmp(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,EI(1,1,I),MD,ETA(1,I),1,
+     &                 0.0,tmp,1)
+        do LC = 1,LMNS
+          wpi = wpi + 2.0*XI(LC,I-1)*tmp(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,GI(1,1,I),MDY,XI(1,I),1,
+     &                 0.0,tmpy,1)
+        do LC = 1,LMNS
+          wpi = wpi + 2.0*ETA(LC,I)*tmpy(LC)
+        end do
 C
-            WLK(LC,LR,I) =
-     &        BU(LC,LR,I)*XI(LC,I-1)*XI(LR,I-1) +
-     &        Ei(LC,LR,I)*XI(LC,I-1)*ETA(LR,I) +
-     &        Cc(LC,LR,I)*XI(LC,I-1)*XI(LR,I) +
-     &        Fi(LC,LR,I)*ETA(LC,I)*XI(LR,I-1) +
-     &        Di(LC,LR,I)*ETA(LC,I)*ETA(LR,I) +
-     &        Gi(LC,LR,I)*ETA(LC,I)*XI(LR,I) +
-     &        Ai(LC,LR,I)*XI(LC,I)*XI(LR,I-1) +
-     &        Hi(LC,LR,I)*XI(LC,I)*ETA(LR,I) +
-     &        BL(LC,LR,I)*XI(LC,I)*XI(LR,I)
-C 100     WLK(LC,LR,I) = - WLK(LC,LR,I)
+        if (I .le. NI) then
+          wki = 0.0
+          call tpr_dgemv('N',lmns,lmns,1.0,BB(1,1,I),MD,XI(1,I),1,
+     &                   0.0,tmp,1)
+          do LC = 1,LMNS
+            wki = wki + XI(LC,I)*tmp(LC)
           end do
-        end do
-C
-C     FLIP THE POTENTIAL ENERGY COMPONENTS ACROSS THE DIAGONAL.
-C     ADD THE MODE NUMBER CONTRIBUTIONS TO THE KINETIC ENERGY.
-C
-        do LC = 1,LMNS
-          do LR = LC+1,LMNS
-            WK = WK +
-     &           2.0*
-     &           (BE(LC,LR,I)*XI(LC,I-1)*ETA(LR,I)+
-     &            BC(LC,LR,I)*XI(LC,I-1)*XI(LR,I)+
-     &            BF(LC,LR,I)*ETA(LC,I)*XI(LR,I-1)+
-     &            BD(LC,LR,I)*ETA(LC,I)*ETA(LR,I)+
-     &            BG(LC,LR,I)*ETA(LC,I)*XI(LR,I)+
-     &            BA(LC,LR,I)*XI(LC,I)*XI(LR,I-1)+
-     &            BH(LC,LR,I)*XI(LC,I)*ETA(LR,I)+
-     &            BB(LC,LR,I)*XI(LC,I)*XI(LR,I))
-C
-            WLK(LR,LC,I) = WLK(LC,LR,I)
-C
+          call tpr_dgemv('N',lmns,lmns,1.0,BD(1,1,I),MDY,ETA(1,I),1,
+     &                   0.0,tmpy,1)
+          do LC = 1,LMNS
+            wki = wki + ETA(LC,I)*tmpy(LC)
           end do
-        end do
-C
-C     CORRECT FOR THE DIAGONAL TERMS IN THE KINETIC ENERGY MATRIX
-C
-        do LC = 1,LMNS
-          WK = WK + BE(LC,LC,I)*XI(LC,I-1)*ETA(LC,I) +
-     &         BC(LC,LC,I)*XI(LC,I-1)*XI(LC,I) +
-     &         BF(LC,LC,I)*ETA(LC,I)*XI(LC,I-1) +
-     &         BD(LC,LC,I)*ETA(LC,I)*ETA(LC,I) +
-     &         BG(LC,LC,I)*ETA(LC,I)*XI(LC,I) +
-     &         BA(LC,LC,I)*XI(LC,I)*XI(LC,I-1) +
-     &         BH(LC,LC,I)*XI(LC,I)*ETA(LC,I) +
-     &         BB(LC,LC,I)*XI(LC,I)*XI(LC,I)
-        end do
-C
-C     POTENTIAL ENERGY CONTRIBUTION ON EACH HALF-INTEGER FLUX SURFACE.
-C
-        WPSI(I) = 0.
-        do LC = 1,LMNS
-          do LR = LC+1,LMNS
-            WPSI(I) = WPSI(I) + WLK(LC,LR,I)
+          call tpr_dgemv('N',lmns,lmns,1.0,BC(1,1,I),MD,XI(1,I),1,
+     &                   0.0,tmp,1)
+          do LC = 1,LMNS
+            wki = wki + 2.0*XI(LC,I-1)*tmp(LC)
           end do
-        end do
-        WPSI(I) = 2.0 * WPSI(I) / dsvar
-        do LC = 1,LMNS
-          WPSI(I) = WPSI(I) + WLK(LC,LC,I)/dsvar
-        end do
+          call tpr_dgemv('N',lmns,lmns,1.0,BE(1,1,I),MD,ETA(1,I),1,
+     &                   0.0,tmp,1)
+          do LC = 1,LMNS
+            wki = wki + 2.0*XI(LC,I-1)*tmp(LC)
+          end do
+          call tpr_dgemv('N',lmns,lmns,1.0,BG(1,1,I),MDY,XI(1,I),1,
+     &                   0.0,tmpy,1)
+          do LC = 1,LMNS
+            wki = wki + 2.0*ETA(LC,I)*tmpy(LC)
+          end do
+          WK = WK + wki
+        end if
 C
-C     TOTAL POTENTIAL AND KINETIC ENERGY.
-C
+        WPSI(I) = wpi / dsvar
         WP = WP + WPSI(I)*dsvar
       end do
+      deallocate (tmp,tmpy)
 C
       if (.not.ieee_is_finite(WP) .or.
      &    .not.ieee_is_finite(WK) .or. WK <= 0. .or.
@@ -2827,39 +2896,75 @@ C
         return
       end if
       if (LRHSPR .eq. 9) then
+        m2 = min(2, lmns)
+        zblk = 0.0
         do I = 1,NI+ivac
-C--sh-000823 1000 FORMAT(/'  lHSMAT1: AI,CC,DI,EI,FI,GI,HI,BL,BU'/)
-C--sh+000823>>>>>>>
  1000     format (/'  LHSMAT1: AI,CC,DI,EI,FI,GI,HI,BL,BU'/)
           write (iunit_16,1000)
  1002     format (/)
-C--sh+000823<<<<<<<
-C      I = 0
-C      WRITE(16,1001)   BB(1,1,0),BB(1,2,0),BB(2,1,0),BB(2,2,0),I
           write (iunit_16,1002)
 C
-          call tpr_print_matrix(Ai(:,:,i),i,'i4')
+          do LR = 1,m2
+            do LC = 1,m2
+              tblk(LC,LR) = Cc(LR,LC,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
           call tpr_print_matrix(Cc(:,:,i),i,'i4')
           call tpr_print_matrix(Di(:,:,i),i,'i4')
           call tpr_print_matrix(Ei(:,:,i),i,'i4')
-          call tpr_print_matrix(Fi(:,:,i),i,'i4')
+          do LR = 1,m2
+            do LC = 1,m2
+              tblk(LC,LR) = Ei(LR,LC,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
           call tpr_print_matrix(Gi(:,:,i),i,'i4')
-          call tpr_print_matrix(Hi(:,:,i),i,'i4')
+          do LR = 1,m2
+            do LC = 1,m2
+              tblk(LC,LR) = Gi(LR,LC,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
           call tpr_print_matrix(BL(:,:,i),i,'i4')
           call tpr_print_matrix(BU(:,:,i),i,'i4')
  1003     format (/'  RHSMAT1: BB,BA,BC,BD,BE,BF,BG,BH'/)
-C
-C
           write (iunit_16,1003)
 C
-          call tpr_print_matrix(BB(:,:,i),i,'i4')
-          call tpr_print_matrix(BA(:,:,i),i,'i4')
-          call tpr_print_matrix(BC(:,:,i),i,'i4')
-          call tpr_print_matrix(BD(:,:,i),i,'i4')
-          call tpr_print_matrix(BE(:,:,i),i,'i4')
-          call tpr_print_matrix(BF(:,:,i),i,'i4')
-          call tpr_print_matrix(BG(:,:,i),i,'i4')
-          call tpr_print_matrix(BH(:,:,i),i,'i4')
+          if (I .le. NI) then
+            call tpr_print_matrix(BB(:,:,i),i,'i4')
+            do LR = 1,m2
+              do LC = 1,m2
+                tblk(LC,LR) = BC(LR,LC,i)
+              end do
+            end do
+            call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(BC(:,:,i),i,'i4')
+            call tpr_print_matrix(BD(:,:,i),i,'i4')
+            call tpr_print_matrix(BE(:,:,i),i,'i4')
+            do LR = 1,m2
+              do LC = 1,m2
+                tblk(LC,LR) = BE(LR,LC,i)
+              end do
+            end do
+            call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(BG(:,:,i),i,'i4')
+            do LR = 1,m2
+              do LC = 1,m2
+                tblk(LC,LR) = BG(LR,LC,i)
+              end do
+            end do
+            call tpr_print_matrix(tblk(1:m2,1:m2),i,'i4')
+          else
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+            call tpr_print_matrix(zblk(1:m2,1:m2),i,'i4')
+          end if
           write (iunit_16,1002)
         end do
       end if
@@ -2947,11 +3052,11 @@ C.. Formal Arguments
       real, dimension(njk,ni) :: phv  ,rs   ,zs    ,rt  ,zt    ,rp,zp
      &                          ,gparp,gperp,sigmab,taub,parkur,parjp
       real, dimension(lmnb,0:ni) :: fbjac
-      real, dimension(lmns,lmns,ni) :: c7,c8,c10
+      real :: c7(*),c8(*),c10(*)
 C
 C.. Local Scalars ..
       integer I,LC,LR,mstab,m,n,write_status
-      integer(int64) :: record_length
+      integer(int64) :: record_length, c_off, c_idx
       real CMN,ETAMAX,SI,T2DS,XIMAX,C7P
 C
 C.. Intrinsic Functions ..
@@ -2975,6 +3080,7 @@ C
 C
         T2DS = 2. / (s(i)-s(i-1))
         SI = 0.5 * (s(i)+s(i-1))
+        c_off = int(I-1,int64)*int(LMNS,int64)*int(LMNS,int64)
 C
         do LC = 1,LMNS
           CMN = MS(LC)*FPP(I) - NS(LC)*FTP(I)
@@ -2984,9 +3090,11 @@ C
            CMN=MERGE(CMN,1.0e-12,ABS(CMN)>=1.0e-12)
           RMU(LC,I) = 0.
           do LR = 1,LMNS
+            c_idx = c_off + int(LR-1,int64)*int(LMNS,int64)
+     &            + int(LC,int64)
 C     FOURIN FACTORS PP OUT OF C7 FOR NI MODELS 0/2.  KO MODEL 3
 C     ALSO CONTAINS ANISOTROPIC GRADIENTS WITHOUT THAT FACTOR.
-            C7P = C7(LC,LR,I)
+            C7P = C7(c_idx)
             if (MODELK == 3) then
               if (PP(I) == 0.) then
                 call tpr_input_error(
@@ -2998,9 +3106,9 @@ C     ALSO CONTAINS ANISOTROPIC GRADIENTS WITHOUT THAT FACTOR.
             RMU(LC,I) =
      &        RMU(LC,I) -
      &        0.5/SI**QL(LR)*
-     &     ((C7P-(T2DS+QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I-1)+
-     &      (C7P+(T2DS-QL(LR)/SI)*C8(LC,LR,I))*XI(LR,I))
-     &     +    MS(LC)*C10(LC,LR,I)*ETA(LR,I)/FTP(I)
+     &     ((C7P-(T2DS+QL(LR)/SI)*C8(c_idx))*XI(LR,I-1)+
+     &      (C7P+(T2DS-QL(LR)/SI)*C8(c_idx))*XI(LR,I))
+     &     +    MS(LC)*C10(c_idx)*ETA(LR,I)/FTP(I)
           end do
           RMU(LC,I) = RMU(LC,I) / CMN
         end do
@@ -3133,16 +3241,10 @@ C-----------------------------------------------------------------------
 C  /24.01.89/ UHS        LAST MODIFIED /26.07.04/    UHS FILTERM DATA D
 C-----------------------------------------------------------------------
 C
-      subroutine FILTER(A,B,C,D,E,F,G,H,BL,BU,AI,BI,CC,DI,EI,FI,GI,HI,
-     &                  MD,ND,ND1,MDY)
+      subroutine FILTER(B,C,D,E,G,BL,BU,BI,CC,DI,EI,GI,MD,ND,ND1,MDY)
 C
 C     ACTUAL MATRICES FROM TERPSICHORE ARE USED FOR PAMERA
 C     BECAUSE OF NEGATIVE JACOBIAN LHS-> - LHS !
-C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
-C
 C
 C.. Implicits ..
       USE tpr_param, ONLY: iunit_16, lscreen_trp
@@ -3150,17 +3252,14 @@ C.. Implicits ..
 C
 C.. Formal Arguments ..
       integer ND,MD,ND1,MDY
-c
-      real A(MD,MD,ND)  ,B(MD,MD,ND1) ,C(MD,MD,ND) ,D(MDY,MDY,ND) ,
-     &     E(MD,MDY,ND) ,F(MDY,MD,ND) ,G(MDY,MD,ND),H(MD,MDY,ND)  ,
-     &     BL(MD,MD,ND) ,BU(MD,MD,ND) ,
-     &     AI(MD,MD,ND) ,BI(MD,MD,ND1),CC(MD,MD,ND),DI(MDY,MDY,ND),
-     &     EI(MD,MDY,ND),FI(MDY,MD,ND),GI(MDY,MD,ND),HI(MD,MDY,ND)
+      real B(MD,MD,ND1) ,C(MD,MD,ND) ,D(MDY,MDY,ND),
+     &     E(MD,MDY,ND) ,G(MDY,MD,ND),
+     &     BL(MD,MD,ND) ,BU(MD,MD,ND),
+     &     BI(MD,MD,ND1),CC(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND)
 C
 C.. Local Scalars ..
       integer I,J,K
-!      include 'common_auxint.inc'
-!      include 'common_compam.inc'
 C
 C ... Executable Statements ...
 C
@@ -3175,81 +3274,54 @@ C
       write (iunit_16,1000)
       IF (lscreen_trp) write (6,*) MD, ND, ND, ND1
       write (iunit_16,*) MD, ND, ND, ND1
-C     WRITE (IUNIT_16,1002)
-C1002 FORMAT(/'   FILTER: B,A,C,D,E,F,G,H'/)
-C     I = 0
-C     WRITE(16,1003)   B(1,1,1),B(1,2,1),B(2,1,1),B(2,2,1),I
-C     WRITE (16,1004)
-C1003 FORMAT(1X,1P4E14.6,I4)
 C
-C     DO 400 I = 1,ND
-C     WRITE (16,1004)
-C
-C     WRITE (16,1003) B(1,1,I+1),B(1,2,I+1),B(2,1,I+1),B(2,2,I+1),I
-C     WRITE (16,1003)  A(1,1,I), A(1,2,I), A(2,1,I), A(2,2,I),I
-C     WRITE (16,1003)  C(1,1,I), C(1,2,I), C(2,1,I), C(2,2,I),I
-C     WRITE (16,1003)  D(1,1,I), D(1,2,I), D(2,1,I), D(2,2,I),I
-C     WRITE (16,1003)  E(1,1,I), E(1,2,I), E(2,1,I), E(2,2,I),I
-C     WRITE (16,1003)  F(1,1,I), F(1,2,I), F(2,1,I), F(2,2,I),I
-C     WRITE (16,1003)  G(1,1,I), G(1,2,I), G(2,1,I), G(2,2,I),I
-C     WRITE (16,1003)  H(1,1,I), H(1,2,I), H(2,1,I), H(2,2,I),I
-C     WRITE (16,1003) BL(1,1,I),BL(1,2,I),BL(2,1,I),BL(2,2,I),I
-C     WRITE (16,1003) BU(1,1,I),BU(1,2,I),BU(2,1,I),BU(2,2,I),I
-C 400 WRITE (16,1004)
-C1004 FORMAT(/)
-C
-C     SAVE A,B,... -> AI,BI,... FOR CALCULATION OF RAYLEIGH QU.
+C     SAVE B,C,D,E,G -> BI,CC,DI,EI,GI FOR CALCULATION OF RAYLEIGH QU.
 C     SWITCH SIGNS DUE TO NEGATIVE JACOBIAN
 C
+!$omp parallel do default(none) shared(ND1,MD,B,BI)
+!$omp& private(I,J,K) schedule(static)
       do I = 1,ND1
-        do J = 1,MD
-          do K = 1,MD
+        do K = 1,MD
+          do J = 1,MD
             B(J,K,I) = -B(J,K,I)
             BI(J,K,I) = B(J,K,I)
           end do
         end do
       end do
+!$omp end parallel do
 C
+!$omp parallel do default(none)
+!$omp& shared(ND,MD,MDY,BL,BU,C,CC,D,DI,E,EI,G,GI)
+!$omp& private(I,J,K) schedule(static)
       do I = 1,ND
-        do J = 1,MD
-          do K = 1,MD
+        do K = 1,MD
+          do J = 1,MD
             BL(J,K,I) = -BL(J,K,I)
             BU(J,K,I) = -BU(J,K,I)
-            A(J,K,I) = -A(J,K,I)
-            AI(J,K,I) = A(J,K,I)
             C(J,K,I) = -C(J,K,I)
             CC(J,K,I) = C(J,K,I)
           end do
         end do
-      end do
-      do I = 1,ND
-        do J = 1,MDY
-          do K = 1,MDY
+        do K = 1,MDY
+          do J = 1,MDY
             D(J,K,I) = -D(J,K,I)
             DI(J,K,I) = D(J,K,I)
           end do
         end do
-      end do
-      do I = 1,ND
-        do J = 1,MD
-          do K = 1,MDY
+        do K = 1,MDY
+          do J = 1,MD
             E(J,K,I) = -E(J,K,I)
             EI(J,K,I) = E(J,K,I)
-            H(J,K,I) = -H(J,K,I)
-            HI(J,K,I) = H(J,K,I)
           end do
         end do
-      end do
-      do I = 1,ND
-        do J = 1,MDY
-          do K = 1,MD
-            F(J,K,I) = -F(J,K,I)
-            FI(J,K,I) = F(J,K,I)
+        do K = 1,MD
+          do J = 1,MDY
             G(J,K,I) = -G(J,K,I)
             GI(J,K,I) = G(J,K,I)
           end do
         end do
       end do
+!$omp end parallel do
 C
       end subroutine filter
 !

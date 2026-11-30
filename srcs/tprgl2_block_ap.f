@@ -26,241 +26,143 @@ C
      &                  valft,vgamt,valf,vgam,vjtobj,thv,vq,sqgbsq,
      &                  sigmav,parpv,perpv,tauv,fsigmb,ftaub,fgparp,
      &                  fgperp)
-C
-C     COMPUTES VALF, FVALF, VGAM, FVGAM, VQ, FVQ AND VJTOBJ FOR MAPPING
-C        GIVES FR, FZ, FPHV, R, Z, PHV IN BC
-C              BY DIRECT INTEGRATION
-!     FGPARP, FGPERP ARE FOURIER AMPLITUDES OF JACOBIAN TIMES HOT PRESSURE
-!     RADIAL GRADIENTS.
-C
-C
-C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp
+
+C     Map the uniform VMEC grid to Boozer angles and project the fields.
+      use tpr_param, only: iunit_16,lscreen_trp,tpr_input_error
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
-C
-C.. Formal Arguments ..
-      integer njk,lmnb,lmnb0,ni,nj,lmnl,nper,lvmtpr,mb(*),nb(*),ml(*),
-     &        nl(*)
-      real tpi,dtdp,dph,dth,fpp(*),ftp(*),cjv(*),civ(*),tsin(njk,*),
-     &     tcos(njk,*),vbp(njk,0:*),vbt(njk,0:*),vbsq(njk,0:*),
+      integer njk,lmnb,lmnb0,ni,nj,lmnl,nper,lvmtpr,mb(lmnb),nb(lmnb),
+     &        ml(*),nl(*)
+      real tpi,dtdp,dph,dth,fpp(*),ftp(*),cjv(*),civ(*),tsin(*),
+     &     tcos(*),vbp(njk,0:*),vbt(njk,0:*),vbsq(njk,0:*),
      &     vjac(njk,0:*),r(njk,0:*),z(njk,0:*),vl(njk,*),phv(njk,*),
      &     fvl(lmnb,*),fr(lmnb,*),fz(lmnb,*),fphv(lmnb,*),fphvt(lmnb,*),
      &     fphvp(lmnb,*),fbsq(lmnb,*),fbjac(lmnb,0:*),fvalf(*),fvgam(*),
      &     fvb(*),fvq(*),valft(*),vgamt(*),valf(*),vgam(*),vjtobj(*),
      &     thv(*),vq(*),sqgbsq(*)
-      real, dimension(njk,0:ni) :: sigmav ,parpv  ,perpv  ,tauv
-      real, dimension(lmnb,ni)  :: fsigmb ,fgparp ,fgperp ,ftaub
-C
-C.. Local Scalars ..
-      integer I,J,JK,K,L,LB,LL,NBPFP
-      real AT,cosat,FPPI,FTPI,TBZT,TWO
-C
-C.. Intrinsic Functions ..
-      intrinsic MOD, SIN, cos, MERGE
-C
-C ... Executable Statements ...
-C
-C
-C     if (i.eq.0) go to 300
-C     if (i.eq.1)WRITE( 6,1001)
-C     if (i.eq.1)WRITE(16,1001)
-C 1001 FORMAT(/1X,'VMTOBO: I,J,VL,VQ,VALF,VGAM'/)
-C
-c..DETERMINE THE INDEX FOR WHICH mb=0 AND nb=0
-      do l=1,lmnb
-        if (mb(l).eq.0 .and. nb(l).eq.0) then
-        lmnb0 = l
-        endif
+      real sigmav(njk,0:ni),parpv(njk,0:ni),perpv(njk,0:ni),
+     &     tauv(njk,0:ni)
+      real fsigmb(lmnb,ni),fgparp(lmnb,ni),fgperp(lmnb,ni),
+     &     ftaub(lmnb,ni)
+      integer i,l,nk,nbpfp
+      real theta(njk),phi(njk),mapping_norm(ni)
+      external tpr_fourier_anl_batch,tpr_fourier_syn,
+     &         tpr_fourier_syn_batch,tpr_vmtobo_project
+
+      nk = njk/nj
+      lmnb0 = 0
+      do l = 1,lmnb
+        if (mb(l) == 0 .and. nb(l) == 0) lmnb0 = l
       end do
-C
-C     FBJAC IS A HALF MESH FOURIER AMPLITUDE: THE LOOP BELOW DEFINES
-C     I = 1 ... NI AND THE I = 0 SLOT OF ITS 0:NI EXTENT IS PADDING.
-C     PARVEC SERIALISES THE WHOLE EXTENT TO UNIT 23, SO THE PAD IS
-C     ZEROED RATHER THAN WRITTEN OUT AS ALLOCATOR RESIDUE.
-      do L = 1,LMNB
-        FBJAC(L,0) = 0.
-      end do
-C
-C     COMPUTE FVQ AND VQ FROM VBT AND VBP
-C
-      do I = 1,NI
-C
-        do L = 1,LMNB
-          FVB(L) = 0.
-          FVQ(L) = 0.
-C
-          if (NB(L) .ne. 0) then
-            do JK = 1,NJK
-              FVB(L) = FVB(L) + 2.*VBP(JK,I)*TCOS(JK,L)
-            end do
-CPERF   FVQ(L) = - DTDP / NB(L) * FVB(L) / TPI
-            FVQ(L) = -DTDP/NB(L)*FVB(L)
-C
-          elseif (NB(L).eq.0 .and. MB(L).ne.0) then
-            do JK = 1,NJK
-              FVB(L) = FVB(L) + 2.*VBT(JK,I)*TCOS(JK,L)
-            end do
-CPERF   FVQ(L) =   DTDP / MB(L) * FVB(L) / TPI
-            FVQ(L) = DTDP / MB(L) * FVB(L)
-          end if
-C
-        end do
-C--sh-000831  140   CONTINUE
-C
-Cpara      DO 150 I=1,NI
-        do JK = 1,NJK
-C
-          VQ(JK) = 0.
-C
-          do L = 1,LMNB
-C
-            VQ(JK) = VQ(JK) + FVQ(L)*TSIN(JK,L)
-          end do
-C
-        end do
-C
-C     ALL MAPPING FUNCTIONS COMPUTED ON HALF GRID
-C
-Cpara      DO 200 I=1,NI
-C
-        FPPI = FPP(I)
-        FTPI = FTP(I)
-        SQGBSQ(I) = FPPI*CJV(I) - FTPI*CIV(I)
-C
-        do LL = 1,LMNL
-!          do LB = 1,LMNB
-!            if (ML(LL).eq.MB(LB) .and. NL(LL).eq.NB(LB)) then
-              LB = MERGE(LL,LL+1,LL<lmnb0)
-              FVALF(LB) = (FPPI*FVQ(LB)-CIV(I)*FVL(LL,I)) / sqgbsq(i)
-              FVGAM(LB) = (FTPI*FVQ(LB)-CJV(I)*FVL(LL,I)) / sqgbsq(i)
-!            end if
-!          end do
-        end do
-C
-        do JK = 1,NJK
-C
-          VALF(JK) = (FPPI*VQ(JK)-CIV(I)*VL(JK,I)) / SQGBSQ(I)
-          VGAM(JK) = (FTPI*VQ(JK)-CJV(I)*VL(JK,I)) / SQGBSQ(I)
-          VJTOBJ(JK) = SIGMAV(JK,I) * VJAC(JK,I) * VBSQ(JK,I)/SQGBSQ(I)
-C        WRITE (16,1002)I,JK,VL(JK,I),VQ(JK),VALF(JK),VGAM(JK)
-        end do
-C 1002 FORMAT (1X,2I3,1P4E15.6)
-C
-C        IF (I.LE.8) THEN
-C        DO 208 L = 1,LMNB
-C 208    WRITE (16, *  ) I,ML(L),MB(L),FVL(L),FVQ(L)
-C
-C
-C        END IF
-        do JK = 1,NJK
-C
-C     PRESET PHV ETC
-C
-          K = ((JK-1)/NJ)
-          J = MOD((JK-1),NJ)
-CPERF  PHV(JK,I) = DPH * K
-CPERF  THV(JK  ) = DTH * J
-          PHV(JK,I) = DPH * K * TPI / NPER
-          THV(JK) = DTH * J * TPI
-          VGAMT(JK) = 0.
-          VALFT(JK) = 0.
-C
-        end do
-C
-C     COMPUTE VALFT, VGAMT
-C
-        do L = 1,LMNB
-          do JK = 1,NJK
-CPERF    TBZT = TPI * MB(L) * TCOS(JK,L)
-            TBZT = MB(L) * TCOS(JK,L)
-            VGAMT(JK) = VGAMT(JK) + FVGAM(L)*TBZT
-            VALFT(JK) = VALFT(JK) + FVALF(L)*TBZT
-          end do
-        end do
-C
-C
-C     DIRECT FOURIER INTEGRALS FOR BC COEFFICIENTS
-C
-        do L = 1,LMNB
-C
-          FR(L,I) = 0.
-          FZ(L,I) = 0.
-          FBSQ(L,I) = 0.
-          fbjac(l,i) = 0.
-          FPHV(L,I) = 0.
-          FPHVT(L,I) = 0.
-          FPHVP(L,I) = 0.
-          FTAUB(L,I) = 0.
-          FSIGMB(L,I)= 0.
-          FGPARP(L,I)= 0.
-          FGPERP(L,I)= 0.
-C
-          TWO = 2.
-          if (MB(L).eq.0 .and. NB(L).eq.0) then
-            TWO = 1.
-          end if
-          do JK = 1,NJK
-C
-CPERF       AT = TPI * (MB(L)*( THV(JK  ) + VALF(JK  ) )
-            AT = (MB(L)*(THV(JK)+VALF(JK))-NB(L)*(PHV(JK,I)+VGAM(JK)))
-            cosat = cos(at)
-            FR(L,I)     = FR    (L,I) + R(JK,I)*VJTOBJ(JK)*COSat
-            FZ(L,I)     = FZ    (L,I) + Z(JK,I)*VJTOBJ(JK)*SIN(AT)
-            FBSQ(L,I)   = FBSQ  (L,I) + VBSQ(JK,I)*VJTOBJ(JK)*COSat
-            fbjac(l,i)  = fbjac (l,i) + vjac(jk,i)*cosat
-            FPHVT(L,I)  = FPHVT (L,I) - VGAMT(JK)*COSat
-            FPHVP(L,I)  = FPHVP (L,I) + (1.+VALFT(JK))*COSat
-            FSIGMB(L,I) = FSIGMB(L,I) + SIGMAV(JK,I)*VJTOBJ(JK)*COSat
-            FTAUB(L,I)  = FTAUB (L,I) + TAUV  (JK,I)*VJTOBJ(JK)*COSat
-            FGPARP(L,I) = FGPARP(L,I) + vjac(jk,i)*PARPV (JK,I)*COSat
-            FGPERP(L,I) = FGPERP(L,I) + vjac(jk,i)*PERPV (JK,I)*COSat
-C
-          end do
-C
-          FR(L,I) = DTDP * FR(L,I) * TWO
-          FZ(L,I) = DTDP * FZ(L,I) * TWO
-          FBSQ(L,I)   = DTDP * FBSQ(L,I)   * TWO
-          Fbjac(l,i)  = dtdp * fbjac(l,i)  * two
-          FPHVT(L,I)  = DTDP * FPHVT(L,I)  * TWO
-          FPHVP(L,I)  = DTDP * FPHVP(L,I)  * TWO
-          FSIGMB(L,I) = DTDP * FSIGMB(L,I) * TWO
-          FTAUB(L,I)  = DTDP * FTAUB(L,I)  * TWO
-          FGPARP(L,I) = DTDP * FGPARP(L,I) * TWO
-          FGPERP(L,I) = DTDP * FGPERP(L,I) * TWO
-C
-        end do
-C
-        do L = 1,LMNB
-C
-          if (MB(L).ne.0 .or. NB(L).ne.0) then
-            if (MB(L) .ne. 0) then
-CPERF       FPHV(L,I) = + 1./(TPI*MB(L)) * FPHVT(L,I)
-              FPHV(L,I) = +1./(MB(L))*FPHVT(L,I)
-            else
-CPERF       FPHV(L,I) = - 1./(TPI*NB(L)) * FPHVP(L,I)
-              FPHV(L,I) = -1./(NB(L))*FPHVP(L,I)
-            end if
-          end if
-C
-        end do
-C
-        if ((I.le.4.or.I.gt.NI-5) .and. LVMTPR.eq.1) then
-C         IF(I.GT.NI-5          ) THEN
-          do L = 1,LMNB
-            NBPFP = NB(L) / NPER
- 1000       format (1x,'BOFOU',4i3,1p4e15.6)
-CPERF     WRITE (16,1000) I,L,MB(L),NB(L),FR(L,I),FZ(L,I),FPHV(L,I)
-            write (iunit_16,1000)
-     &            I, L, MB(L), NBPFP, FR(L,I), FZ(L,I), FPHV(L,I),
-     &            FBSQ(L,I)
-CPERF     WRITE ( 6,1000) I,L,MB(L),NB(L),FR(L,I),FZ(L,I),FPHV(L,I)
-            if (lscreen_trp) write (6,1000)
-     &            I, L, MB(L), NBPFP, FR(L,I), FZ(L,I), FPHV(L,I),
-     &            FBSQ(L,I)
-CPERF     WRITE ( 6,1000) I,L,MB(L),NB(L),FR(L,I),FZ(L,I),FPHV(L,I)
-          end do
+      if (lmnb0 == 0) then
+        call tpr_input_error('Boozer table lacks the axis mode')
+        return
+      end if
+
+      fbjac(:,0) = 0.
+      do i = 1,ni
+        mapping_norm(i) = fpp(i)*cjv(i)-ftp(i)*civ(i)
+        if (.not.ieee_is_finite(mapping_norm(i)) .or.
+     &      mapping_norm(i) == 0.) then
+          call tpr_input_error('invalid Boozer mapping denominator')
+          return
         end if
       end do
+      do i = 1,njk
+        theta(i) = dth * mod(i-1,nj) * tpi
+        phi(i) = dph * ((i-1)/nj) * tpi / nper
+      end do
+
+!$omp parallel do schedule(static)
+      do i = 1,ni
+        block
+          integer l,ll,lb
+          real norm,fppi,ftpi,two
+          real field(njk,2),bv(lmnb,2),qmode(lmnb),q(njk),unused(1)
+          real angles_t(njk),angles_p(njk),deriv(njk,2),jac(njk)
+          real weighted(njk,9),weighted_z(njk),proj(lmnb,9)
+
+          field(:,1) = vbp(:,i)
+          field(:,2) = vbt(:,i)
+          call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
+     &         mb,nb,2,field,.true.,.false.,bv,unused)
+          do l = 1,lmnb
+            qmode(l) = 0.
+            if (nb(l) /= 0) then
+              qmode(l) = -bv(l,1)/nb(l)
+            else if (mb(l) /= 0) then
+              qmode(l) = bv(l,2)/mb(l)
+            end if
+          end do
+          call tpr_fourier_syn(nj,nk,nper,tpi,lmnb,mb,nb,
+     &         unused,qmode,.false.,.true.,q)
+
+          fppi = fpp(i)
+          ftpi = ftp(i)
+          norm = mapping_norm(i)
+          angles_t = theta + (fppi*q-civ(i)*vl(:,i))/norm
+          angles_p = phi + (ftpi*q-cjv(i)*vl(:,i))/norm
+          phv(:,i) = phi
+          jac = sigmav(:,i)*vjac(:,i)*vbsq(:,i)/norm
+
+          bv = 0.
+          do ll = 1,lmnl
+            lb = merge(ll,ll+1,ll<lmnb0)
+            bv(lb,1) = mb(lb)*(fppi*qmode(lb)-civ(i)*fvl(ll,i))/norm
+            bv(lb,2) = mb(lb)*(ftpi*qmode(lb)-cjv(i)*fvl(ll,i))/norm
+          end do
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,2,
+     &         bv,unused,.true.,.false.,deriv)
+
+          weighted(:,1) = r(:,i)*jac
+          weighted_z = z(:,i)*jac
+          weighted(:,2) = vbsq(:,i)*jac
+          weighted(:,3) = vjac(:,i)
+          weighted(:,4) = -deriv(:,2)
+          weighted(:,5) = 1.+deriv(:,1)
+          weighted(:,6) = sigmav(:,i)*jac
+          weighted(:,7) = tauv(:,i)*jac
+          weighted(:,8) = vjac(:,i)*parpv(:,i)
+          weighted(:,9) = vjac(:,i)*perpv(:,i)
+          call tpr_vmtobo_project(njk,lmnb,mb,nb,angles_t,angles_p,9,
+     &         weighted,1,weighted_z,proj,fz(1,i))
+
+          do l = 1,lmnb
+            two = merge(1.,2.,l == lmnb0)
+            fr(l,i) = dtdp*proj(l,1)*two
+            fz(l,i) = dtdp*fz(l,i)*two
+            fbsq(l,i) = dtdp*proj(l,2)*two
+            fbjac(l,i) = dtdp*proj(l,3)*two
+            fphvt(l,i) = dtdp*proj(l,4)*two
+            fphvp(l,i) = dtdp*proj(l,5)*two
+            fsigmb(l,i) = dtdp*proj(l,6)*two
+            ftaub(l,i) = dtdp*proj(l,7)*two
+            fgparp(l,i) = dtdp*proj(l,8)*two
+            fgperp(l,i) = dtdp*proj(l,9)*two
+            fphv(l,i) = 0.
+            if (mb(l) /= 0) then
+              fphv(l,i) = +1./mb(l)*fphvt(l,i)
+            else if (nb(l) /= 0) then
+              fphv(l,i) = -1./nb(l)*fphvp(l,i)
+            end if
+          end do
+        end block
+      end do
+!$omp end parallel do
+
+      if (lvmtpr == 1) then
+        do i = 1,ni
+          if (i > 4 .and. i <= ni-5) cycle
+          do l = 1,lmnb
+            nbpfp = nb(l)/nper
+            write (iunit_16,1000)
+     &        i,l,mb(l),nbpfp,fr(l,i),fz(l,i),fphv(l,i),fbsq(l,i)
+            if (lscreen_trp) write (6,1000)
+     &        i,l,mb(l),nbpfp,fr(l,i),fz(l,i),fphv(l,i),fbsq(l,i)
+          end do
+        end do
+      end if
+ 1000 format (1x,'BOFOU',4i3,1p4e15.6)
       end subroutine vmtobo
 C-----------------------------------------------------------------------
 C  15.12.89        LAST MODIFICATION 16.02.94     UHS: extint DATA D
@@ -274,22 +176,24 @@ C      INTERPOLATION TO INTEGER GRID FOR FRI, FZI AND FPHVI
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, nj
+      use physeq, only: tpi
       implicit none
 C
 C.. Formal Arguments ..
       integer nmin,nmax,njk,lmnb,ni,mm,nper,lmetpr,mb(*),nb(*),
      &        lfrz(0:LFRZ_EQ_MMAX,nmin:nmax)
-      real rplmin,tsin(njk,*),tcos(njk,*),ri(njk,0:*),zi(njk,0:*),
+      real rplmin,tsin(*),tcos(*),ri(njk,0:*),zi(njk,0:*),
      &     phvi(njk,0:*),fr(lmnb,*),fz(lmnb,*),fphv(lmnb,*),
      &     fri(lmnb,0:*),fzi(lmnb,0:*),fphvi(lmnb,0:*)
 C
 C.. Local Scalars ..
-      integer i,JK,l,m,n
+      integer i,l,m,n,nk
       real FIM,FIP,frzpmx
 C
 C.. Intrinsic Functions ..
       intrinsic MAX, abs
+      external tpr_fourier_syn,tpr_fourier_syn_batch
 C
 C ... Executable Statements ...
 C
@@ -367,33 +271,37 @@ C           FZI(L,NI) =       FIM * FZ(L,NI )
 C--sh-000831   50 CONTINUE
 C
         if (LMETPR .eq. 1) then
-          do I = 0,4
+          do I = 0,min(4,ni)
 C--sh-000831   51    CONTINUE
  1001       format ('FR/ZI:',1p3e15.6,4i4)
             write (iunit_16,1001)
      &            FRI(L,I), FZI(L,I), FPHVI(L,I), L, MB(L), NB(L), I
           end do
-          do I = NI-4,NI
+          do I = max(0,ni-4),NI
             write (iunit_16,1001)
      &            FRI(L,I), FZI(L,I), FPHVI(L,I), L, MB(L), NB(L), I
           end do
         end if
 C
-C     RI, ZI, RSQI AND PHVI ON INTEGER GRID
-C
-        do I = 0,NI
-C
-          do JK = 1,NJK
-            RI(JK,I) = RI(JK,I) + FRI(L,I)*TCOS(JK,L)
-            ZI(JK,I) = ZI(JK,I) + FZI(L,I)*TSIN(JK,L)
-            PHVI(JK,I) = PHVI(JK,I) + FPHVI(L,I)*TSIN(JK,L)
-          end do
-C
-        end do
-C
-C     RI, ZI, RSQI AND PHVI ON INTEGER GRID
-C
       end do
+
+      nk = njk/nj
+!$omp parallel do schedule(static)
+      do i = 0,ni
+        block
+          real fs(lmnb,2),values(njk,3),unused(1)
+          fs(:,1) = fzi(:,i)
+          fs(:,2) = fphvi(:,i)
+          call tpr_fourier_syn(nj,nk,nper,tpi,lmnb,mb,nb,fri(1,i),
+     &         unused,.true.,.false.,values(1,1))
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,2,
+     &         unused,fs,.false.,.true.,values(1,2))
+          ri(:,i) = ri(:,i) + values(:,1)
+          zi(:,i) = zi(:,i) + values(:,2)
+          phvi(:,i) = phvi(:,i) + values(:,3)
+        end block
+      end do
+!$omp end parallel do
       end subroutine extint
 C-----------------------------------------------------------------------
 C  23.09.88        LAST MODIFICATION 15.02.12     UHS: METRICT DATA D
@@ -410,11 +318,13 @@ C              WITH BJAC, ETC. (PRELIMINARY VERSION)
 C
 C
 C.. Implicits ..
+      use tpr_param, only: nj
+      use physeq, only: nper,tpi
       implicit none
 C
 C.. Formal Arguments ..
-      integer njk,lmnb,ni,mb(*),nb(*)
-      real s(0:*),fpp(*),ftp(*),cjv(*),civ(*),tsin(njk,*),tcos(njk,*),
+      integer njk,lmnb,ni,mb(lmnb),nb(lmnb)
+      real s(0:*),fpp(*),ftp(*),cjv(*),civ(*),tsin(*),tcos(*),
      &     r(njk,0:*),z(njk,0:*),phv(njk,*),rt(njk,*),zt(njk,*),
      &     rp(njk,*),zp(njk,*),rs(njk,*),zs(njk,*),rsq(njk,*),
      &     ri(njk,0:*),zi(njk,0:*),phvi(njk,0:*),bsq(njk,0:*),
@@ -426,8 +336,8 @@ C.. Formal Arguments ..
       real, dimension(njk,ni)   ::  gparp , gperp ,sigmab
 C
 C.. Local Scalars ..
-      integer i,JK,L
-      real PHVSJK,RSJK,TBRP,TBRT,TBZP,TBZT,tsi,ZSJK
+      integer i,jk,nk
+      external tpr_fourier_syn_batch
 C
 C ... Executable Statements ...
 C
@@ -457,48 +367,44 @@ C     THE ALLOCATOR HANDED BACK.
         GSPL(JK,0) = 0.
       end do
 C
+      nk = njk/nj
+!$omp parallel do schedule(static) private(jk)
       do i = 1,ni
-        tsi = 1. / (s(i)-s(i-1))
-C
-        do JK = 1,NJK
-          R(JK,I) = 0.
-          Z(JK,I) = 0.
-          bsq(JK,I) = 0.
-          RT(JK,I) = 0.
-          ZT(JK,I) = 0.
-          RP(JK,I) = 0.
-          ZP(JK,I) = 0.
-          phvp(jk) = 1.
-          PHVt(JK) = 0.
-          GPARP(JK,I)  = 0.
-          GPERP(JK,I)  = 0.
-          SIGMAB(JK,I) = 0.
-        end do
-C
-        do L = 1,LMNB
-C
-          do JK = 1,NJK
-C
-            TBRT = -MB(L)*TSIN(JK,L)
-            TBZT = MB(L) * TCOS(JK,L)
-            TBRP = NB(L) * TSIN(JK,L)
-            TBZP = -NB(L)*TCOS(JK,L)
-            R(JK,I) = R(JK,I) + FR(L,I)*TCOS(JK,L)
-            Z(JK,I) = Z(JK,I) + FZ(L,I)*TSIN(JK,L)
-            BSQ(JK,I)    = BSQ(JK,I)    + FBSQ  (L,I)*TCOS(JK,L)
-            GPARP(JK,I)  = GPARP(JK,I)  + FGPARP(L,I)*TCOS(JK,L)
-            GPERP(JK,I)  = GPERP(JK,I)  + FGPERP(L,I)*TCOS(JK,L)
-            SIGMAB(JK,I) = SIGMAB(JK,I) + FSIGMB(L,I)*TCOS(JK,L)
-            PHV(JK,I) = PHV(JK,I) + FPHV(L,I)*TSIN(JK,L)
-            RT(JK,I) = RT(JK,I) + FR(L,I)*TBRT
-            ZT(JK,I) = ZT(JK,I) + FZ(L,I)*TBZT
-            RP(JK,I) = RP(JK,I) + FR(L,I)*TBRP
-            ZP(JK,I) = ZP(JK,I) + FZ(L,I)*TBZP
-            PHVT(JK) = PHVT(JK) + FPHV(L,I)*TBZT
-            PHVP(JK) = PHVP(JK) + FPHV(L,I)*TBZP
-          end do
-C
-        end do
+        block
+          real fc(lmnb,9),fs(lmnb,4),values(njk,13),unused(1)
+          real phvt_loc(njk),phvp_loc(njk),phvsjk,rsjk,zsjk,tsi
+
+          fc(:,1) = fr(:,i)
+          fc(:,2) = fbsq(:,i)
+          fc(:,3) = fgparp(:,i)
+          fc(:,4) = fgperp(:,i)
+          fc(:,5) = fsigmb(:,i)
+          fc(:,6) = mb*fz(:,i)
+          fc(:,7) = -nb*fz(:,i)
+          fc(:,8) = mb*fphv(:,i)
+          fc(:,9) = -nb*fphv(:,i)
+          fs(:,1) = fz(:,i)
+          fs(:,2) = -mb*fr(:,i)
+          fs(:,3) = nb*fr(:,i)
+          fs(:,4) = fphv(:,i)
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,9,
+     &         fc,unused,.true.,.false.,values(1,1))
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,4,
+     &         unused,fs,.false.,.true.,values(1,10))
+          r(:,i) = values(:,1)
+          bsq(:,i) = values(:,2)
+          gparp(:,i) = values(:,3)
+          gperp(:,i) = values(:,4)
+          sigmab(:,i) = values(:,5)
+          zt(:,i) = values(:,6)
+          zp(:,i) = values(:,7)
+          phvt_loc = values(:,8)
+          phvp_loc = 1. + values(:,9)
+          z(:,i) = values(:,10)
+          rt(:,i) = values(:,11)
+          rp(:,i) = values(:,12)
+          phv(:,i) = phv(:,i) + values(:,13)
+          tsi = 1. / (s(i)-s(i-1))
 C
         do JK = 1,NJK
 C
@@ -522,7 +428,7 @@ C
 C     L(OWER) M.E.
 C
           GTTL(JK,I) =
-     &      (rt(jk,i)*rt(jk,i)+rsq(jk,i)*phvt(jk)*phvt(jk)+
+     &      (rt(jk,i)*rt(jk,i)+rsq(jk,i)*phvt_loc(jk)*phvt_loc(jk)+
      &       zt(jk,i)*zt(jk,i)) / bjac(jk,i)
 C
 C     GPPL AND GTPL COMPUTED USING EQUILIBRIUM STUFF AND GTTL
@@ -536,10 +442,12 @@ C
 C
 C     FROM HERE NO STRICT SQUARE BEFORE AVERAGING!
           GSTL(JK,I) =
-     &      (rsjk*rt(jk,i)+rsq(jk,i)*phvsjk*phvt(jk)+zsjk*zt(jk,i)) /
+     &      (rsjk*rt(jk,i)+
+     &       rsq(jk,i)*phvsjk*phvt_loc(jk)+zsjk*zt(jk,i)) /
      &      bjac(jk,i)
           GSPL(JK,I) =
-     &      (rsjk*rp(jk,i)+rsq(jk,i)*phvsjk*phvp(jk)+zsjk*zp(jk,i)) /
+     &      (rsjk*rp(jk,i)+
+     &       rsq(jk,i)*phvsjk*phvp_loc(jk)+zsjk*zp(jk,i)) /
      &      bjac(jk,i)
           GSSL(JK,I) =
      &      (rsjk*rsjk+rsq(jk,i)*phvsjk*phvsjk+zsjk*zsjk) / bjac(jk,i)
@@ -547,13 +455,13 @@ C
 C--THE BOOZER JACOBIAN COMPUTED FROM THE GEOMETRY STORED IN vjac.
           vjac(jk,i) =
      &      r(jk,i) *
-     &      (rsjk*(phvt(jk)*zp(jk,i)-phvp(jk)*zt(jk,i))+
+     &      (rsjk*(phvt_loc(jk)*zp(jk,i)-phvp_loc(jk)*zt(jk,i))+
      &       phvsjk*(zt(jk,i)*rp(jk,i)-zp(jk,i)*rt(jk,i))+
-     &       zsjk*(rt(jk,i)*phvp(jk)-rp(jk,i)*phvt(jk)))
+     &       zsjk*(rt(jk,i)*phvp_loc(jk)-rp(jk,i)*phvt_loc(jk)))
 C          vjac(jk,i) = 0.5 *
-C     $ (rsqsjk * (phvt(jk) * zp(jk,i) - phvp(jk) * zt(jk,i))
+C     $ (rsqsjk * (phvt_loc(jk) * zp(jk,i) - phvp_loc(jk) * zt(jk,i))
 C     $ +phvsjk * (  zt(jk,i) * rsqph   - zp(jk,i) * rsqth)
-C     $ +zsjk * (   rsqth * phvp(jk) - rsqph * phvt(jk)))
+C     $ +zsjk * (   rsqth * phvp_loc(jk) - rsqph * phvt_loc(jk)))
 Cbound      if (i.ge.ni-2 .and. jk.le.nj)
 Cbound     $ write (16,1009)i,vjac(jk,i),r(jk,i),rsjk,zsjk,phvsjk,rt(jk,i)
 Cbound     $,zt(jk,i)
@@ -564,7 +472,13 @@ C1002 FORMAT(1X,'GSSL',2I3,1P3E15.6)
 C
         end do
 C
+          if (i == ni) then
+            phvt(1:njk) = phvt_loc
+            phvp(1:njk) = phvp_loc
+          end if
+        end block
       end do
+!$omp end parallel do
       end subroutine metric
 C--------0---------0---------0---------0---------0---------0---------0-c
 C  23.09.88          LAST MODIFICATION 29.04.24  UHS: BOPHYST DATA D
@@ -586,7 +500,8 @@ C-----------------------------------------------------------------------
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp, nj
+      use physeq, only: nper,tpi
       implicit none
 C
 C.. Formal Arguments ..
@@ -595,7 +510,7 @@ C.. Formal Arguments ..
       real, dimension(ni)  :: ci   ,cj    ,cip    ,cjp    ,pp    ,wmag
      &                       ,vp   ,cipi  ,cjpi   ,pvpi   ,pth   ,ppi
      &                       ,equi ,civ   ,cjv    ,vvp
-      real, dimension(njk,lmnb)  :: tsin  ,tcos
+      real, dimension(*)    :: tsin,tcos
       real, dimension(lmnb,ni)   :: ftaub ,fpark  ,fparjp ,fgparp,fgperp
      &                             ,fphv  ,fbsq
       real, dimension(lmnb,0:ni) :: fsigbs,fbjac  ,fri
@@ -613,8 +528,8 @@ C.. Formal Arguments ..
       integer, dimension(lmnb)   :: mb    ,nb
 C
 C.. Local Scalars ..
-      integer I,JK,L,m,mboo,n
-      real DIFJAC,dvol,EQUIN,FPPI,FTPI,PMN,T7,T8,tds,tsi,djpboo
+      integer I,JK,L,m,mboo,n,nk
+      real difjac,dvol,equin,fppi,ftpi,tds,tsi,djpboo
 C
 C.. Local Arrays ..
 C     VPH(I) IS THE HALF MESH VP ON THE CELL [S(I),S(I+1)].  IT IS KEPT
@@ -624,7 +539,8 @@ C     VALUE FOR EVERY PRINTED ROW.
       real, dimension(ni)        :: VPH
 C
 C.. External Calls ..
-      external mercie
+      external mercie_sep,tpr_fourier_anl_batch,
+     &         tpr_fourier_syn_batch
 C
 C.. Intrinsic Functions ..
       intrinsic ABS, MAX
@@ -634,6 +550,8 @@ C ... Executable Statements ...
 C
 C     Regularization belongs to this case, not an earlier host call.
       djpboo = max(djp,1.0e-16)
+      nk = njk/nj
+      fsigbs(:,0) = 0.
 C
 C     THE HALF MESH RUNS OVER I = 1 ... NI, SO THE I = 0 SLOT OF BJACS
 C     AND SIGBS AND THE I = NI+1 SLOT OF FTPP AND FPPP ARE PADDING THAT
@@ -657,6 +575,7 @@ C
  2001   format (/'************** CI/J FROM VMEC *******************')
         write (iunit_16,2001)
       end if
+!$omp parallel do schedule(static) private(jk,dvol)
       do I = 1,NI
 C
         CI(I) = 0.
@@ -704,6 +623,7 @@ C
         end do
 C
       end do
+!$omp end parallel do
  1033 format (
      &'DIFFERENTIAL VOLUMES FROM GEOMETRIC AND MAGNETIC BOOZER J',
      &'ACOBIANS'
@@ -734,6 +654,7 @@ C
         write (iunit_16,1037) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
       end do
 C
+!$omp parallel do schedule(static) private(tsi,ftpi,fppi,equin)
       do I = 1,NI-1
 C
         tsi = 2.0 / (s(i+1)-s(i-1))
@@ -750,6 +671,7 @@ C
      &          - VPH(I)*PVPI(I)) / EQUIN
         PPI(I) = (CJPI(I)*FPPI-CIPI(I)*FTPI+PARPVI(I)) / VPH(I)
       end do
+!$omp end parallel do
       pvpi(ni) = 0.
  1002 format (
      &//1x,'***** BOPHYS, RECONSTRUCTED EQUILIBRIUM *****',
@@ -781,6 +703,7 @@ C
         end do
       end if
 C
+!$omp parallel do schedule(static) private(tds,jk)
       do I = 2,NI-1
 C
         tds = 2.0 / (s(i+1)+s(i)-s(i-1)-s(i-2))
@@ -797,6 +720,7 @@ C
 C
       end do
 C
+!$omp end parallel do
       FTPP(NI) = 2.0*FTPP(NI-1) - FTPP(NI-2)
       FPPP(NI) = 2.0*FPPP(NI-1) - FPPP(NI-2)
       PP(NI) = 1.5*PPI(NI-1) - PPI(NI-2)*0.5
@@ -835,159 +759,98 @@ Cball      write (25,1656) (mb(l),l=1,lmnb), (nb(l),l=1,lmnb)
 C--sh-000831 1655 format (2i5,1p2e15.6)
 C--sh-000831 1656 format (12i6)
 C
-      do I = 1,NI
-C
-       IF (lcurrf == 9) THEN
-C--  COMPUTE sigma B_s GEOMETRICALLY WHEN LCURRF=9
-        do JK = 1,NJK
-        SIGBS(JK,I) = SIGMAB(jk,i)*(FPP(I)*GSTL(JK,I)+FTP(I)*GSPL(JK,I))
-        VJAC(JK,I) = (FPP(I)*CJ(I)-FTP(I)*CI(I)) / BSQ(JK,I)
-        end do
-       ELSE
-        do JK = 1,NJK
-          VJAC(JK,I) = (FPP(I)*CJ(I)-FTP(I)*CI(I)) / BSQ(JK,I)
-        end do
-       ENDIF
-C
-!...COMPUTE FOURIER AMPLITUDES OF JACOBIAN (for comparison purposes),
-!...sigma B_s AND PART OF THE A7 COEFFICIENT.
-        do L = 1,LMNB
-C
-Cbjac         FBJAC(L,I) = 0.
-          FPHV(L,I)   = 0.
-          FSIGBS(L,I)   = 0.
-C
-C
-        IF (LCURRF == 9) THEN
-C...COMPUTE FOURIER AMPLITUDES OF GEOMETRIC sigma B_s
-          do JK = 1,NJK
-            FSIGBS(L,I) = FSIGBS(L,I) + SIGBS(JK,I)*TSIN(JK,L)
-            FPHV(L,I)   = FPHV(L,I)   + VJAC(JK,I) *TCOS(JK,L)
-          end do
-        ELSE
-          do JK = 1,NJK
-Cbjac         FBJAC(L,I) = FBJAC(L,I)
-Cbjac     $              + BJAC(JK,I) *TCOS(JK,L)
-            FPHV(L,I) = FPHV(L,I) + VJAC(JK,I)*TCOS(JK,L)
-          end do
-        ENDIF
-C
-Cbjac      FBJAC(L,I) = 2. * DTDP * FBJAC(L,I)
-          FPHV(L,I) = 2. * DTDP * FPHV(L,I)
-            FPHV(lmnb0,i) = 0.5 * FPHV(lmnb0,i)
-         IF (LCURRF == 9)  FSIGBS(L,I) = 2. * DTDP * FSIGBS(L,I)
-            FSIGBS(lmnb0,i) = 0.
-!          if (mb(l).eq.0 .and. nb(l).eq.0) then
-!            fphv(l,i) = 0.5 * fphv(l,i)
-!          end if
-C-----------------------------------------------------------------------
-C
-C     COMPARE (DISCRETIZED) BJAC COEFFICIENTS WITH PHV(=BJAC) COMPUTED
-C     BY DIRECT INTEGRATION OVER BSQ
-C
-          DIFJAC = 2. * (FBJAC(L,I)-FPHV(L,I)) / (VP(I)+VVP(I))
-C
-          if (ABS(DIFJAC).ge.1.e-06 .and. LVMTPR.eq.1) then
- 1006       format (1x,3i4,1p2e20.8,1p3e10.2)
-            write (iunit_16,1006)
-     &            I, MB(L), NB(L), VP(I), VVP(I), FBJAC(L,I), FPHV(L,I),
-     &            DIFJAC
+!$omp parallel do schedule(static)
+      do i = 1,ni
+        block
+          integer l
+          real pmn,t7,t8
+          real fc(lmnb,3),fs(lmnb,2),fields(njk,3),unused(1)
+
+          vjac(:,i) = (fpp(i)*cj(i)-ftp(i)*ci(i))/bsq(:,i)
+          if (lcurrf == 9) then
+            sigbs(:,i) = sigmab(:,i)*(fpp(i)*gstl(:,i)+ftp(i)*gspl(:,i))
+            fields(:,1) = vjac(:,i)
+            fields(:,2) = sigbs(:,i)
+C           Only the Jacobian cosine and radial field sine are used.
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
+     &           mb,nb,2,fields,.true.,.true.,fc,fs)
+            fphv(:,i) = fc(:,1)
+            fsigbs(:,i) = fs(:,2)
+          else
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
+     &           mb,nb,1,vjac(1,i),.true.,.false.,fphv(1,i),unused)
+            fsigbs(:,i) = 0.
           end if
-C
-C..DETERMINATION OF THE FOURIER AMPLITUDES OF (sigma B_s) STORED IN
-C..fsigbs USING THE RADIAL FORCE BALANCE RELATION MAGNETIC DIFFERENTIAL EQN.
-         IF (LCURRF.NE.9) THEN
-          if (MB(L).ne.0 .or. NB(L).ne.0) then
-            PMN         = MB(L) * FPP(I) - NB(L) * FTP(I)
-            PMN = PMN / (PMN*PMN + DJPBOO * (PMN+FPP(I)) * (PMN+FPP(I)))
-*******
-            FSIGBS(L,I) = (PP(I) * FBJAC(L,I) + FGPARP(L,I) ) * PMN
-!     &                   * PMN / (PMN*PMN+DJP)
-*******
-            FPARJP(L,I) = (MB(L)*CI(I)-NB(L)*CJ(I))* PP(I) *FBJAC(L,I) /
-     &                   (CJ(I)*FPP(I)-CI(I)*FTP(I)) * PMN
-!    &                   /(PMN*PMN+DJP)
+          fphv(lmnb0,i) = 0.5*fphv(lmnb0,i)
+          fsigbs(lmnb0,i) = 0.
+          fparjp(:,i) = 0.
+
+          do l = 1,lmnb
+            pmn = mb(l)*fpp(i)-nb(l)*ftp(i)
+            fs(l,1) = -pmn*(fgparp(l,i)-fgperp(l,i))
+            if (lcurrf /= 9 .and. (mb(l) /= 0 .or. nb(l) /= 0)) then
+              pmn = pmn/(pmn*pmn+djpboo*(pmn+fpp(i))*(pmn+fpp(i)))
+              fsigbs(l,i) = (pp(i)*fbjac(l,i)+fgparp(l,i))*pmn
+              fparjp(l,i) = (mb(l)*ci(i)-nb(l)*cj(i))*pp(i)*fbjac(l,i)
+     &                     /(cj(i)*fpp(i)-ci(i)*ftp(i))*pmn
+            end if
+            fpark(l,i) = (mb(l)*ci(i)-nb(l)*cj(i))*fsigbs(l,i)
+     &                  /(cj(i)*fpp(i)-ci(i)*ftp(i))
+          end do
+          fpark(lmnb0,i) = (cj(i)*cip(i)-ci(i)*cjp(i))
+     &                    /(cj(i)*fpp(i)-ci(i)*ftp(i))
+          fparjp(lmnb0,i) = curfac*fpark(lmnb0,i)
+
+          t7 = (cj(i)*fpp(i)-ci(i)*ftp(i))/(ftp(i)*ftp(i))
+          t8 = cj(i)*cj(i)/(ftp(i)*ftp(i))
+          gssu(:,i) = t7*sigmab(:,i)*gttl(:,i)-t8
+          fc(:,1) = ftaub(:,i)
+          fc(:,2) = fpark(:,i)
+          fc(:,3) = fparjp(:,i)
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,
+     &         merge(2,3,lcurrf==9),fc,unused,.true.,.false.,fields)
+          taub(:,i) = fields(:,1)
+          parkur(:,i) = fields(:,2)
+          if (lcurrf == 9) then
+            parjp(:,i) = parkur(:,i)/sigmab(:,i)
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,1,
+     &           unused,fs,.false.,.true.,pphotj(1,i))
+          else
+            parjp(:,i) = fields(:,3)
+            fs(:,2) = fsigbs(:,i)
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,2,
+     &           unused,fs,.false.,.true.,fields)
+            pphotj(:,i) = fields(:,1)
+            sigbs(:,i) = fields(:,2)
           end if
-         END IF
-            FPARK(L,I)  = (MB(L)*CI(I)-NB(L)*CJ(I))*FSIGBS(L,I) /
-     &                     (CJ(I) * FPP(I) - CI(I) * FTP(I))
-        end do
-           FPARK(LMNB0,I) = (CJ(I) * CIP(I) - CI(I) * CJP(I)) /
-     &                    (CJ(I) * FPP(I) - CI(I) * FTP(I))
-           FPARJP(LMNB0,I) = curfac * FPARK(LMNB0,I)       !NOT QUITE RIGHT FOR GEOMETRIC CONSTRUCTION
-C
-C
-!..GSSU CORRESPONDS TO (sigma)^2 TIMES GRAD(s).GRAD(s)
-        T7 = (CJ(I)*FPP(I)-CI(I)*FTP(I)) / (FTP(I)*FTP(I))
-        T8 = CJ(I) * CJ(I) / (FTP(I)*FTP(I))
-        IF (LCURRF == 9) THEN      !INITIALISATION FOR GEOMETRIC CONSTRUCTION OF CURRENTS
-        do JK = 1,NJK
-          GSSU(JK,I) = T7*SIGMAB(JK,I)*GTTL(JK,I) - T8
-          TAUB(JK,I) = 0.
-          PPHOTJ(JK,I) = 0.
-          PARKUR(JK,I) = 0.
-        end do
-        ELSE      !INITIALISATION FOR MAGNETIC CONSTRUCTION OF CURRENTS
-        do JK = 1,NJK
-          GSSU(JK,I) = T7*SIGMAB(JK,I)*GTTL(JK,I) - T8
-          SIGBS(JK,I) = 0.
-          TAUB(JK,I) = 0.
-          PPHOTJ(JK,I) = 0.
-          PARKUR(JK,I) = 0.
-          PARJP (JK,I) = 0.
-        end do
-        ENDIF
-C
-!..sigbs CALCULATED HERE CORRESPONDS TO (sigma B_s).
-!..CALCULATE PART OF A7 COEFFICIENT (PPHOTJ) IN REAL SPACE
-        do L = 1,LMNB
-            PMN         = MB(L) * FPP(I) - NB(L) * FTP(I)
-        IF (LCURRF == 9) THEN      !GEOMETRIC CONSTRUCTION OF CURRENTS
-          do JK = 1,NJK
-            PPHOTJ(JK,I)= PPHOTJ(JK,I)- PMN * (FGPARP(L,I)-FGPERP(L,I))
-     &                                                  * TSIN(JK,L)
-            TAUB(JK,I)  = TAUB(JK,I)  + FTAUB(L,I)      * TCOS(JK,L)
-            PARKUR(JK,I)= PARKUR(JK,I)+ FPARK(L,I)      * TCOS(JK,L)
-          end do
-        ELSE      !MAGNETIC CONSTRUCTION OF CURRENTS
-          do JK = 1,NJK
-            SIGBS(JK,I) = SIGBS(JK,I) + FSIGBS(L,I)     * TSIN(JK,L)
-            PPHOTJ(JK,I)= PPHOTJ(JK,I)- PMN * (FGPARP(L,I)-FGPERP(L,I))
-     &                                                  * TSIN(JK,L)
-            TAUB(JK,I)  = TAUB(JK,I)  + FTAUB(L,I)      * TCOS(JK,L)
-            PARKUR(JK,I)= PARKUR(JK,I)+ FPARK(L,I)      * TCOS(JK,L)
-            PARJP(JK,I) = PARJP(JK,I) + FPARJP(L,I)     * TCOS(JK,L)
-          end do
-        ENDIF
-        end do
-        IF (LCURRF == 9) THEN
-          do JK = 1,NJK
-              PARJP(JK,I)=PARKUR(JK,I) / SIGMAB(JK,I)
-          end do
-        END IF
-!
-C      WRITE (16,1004)
-C1004 FORMAT(/1X,'FBS(1...4),CJP,CIP'/)
-C      WRITE (16,1005) I,(FBS(L,I),L=1,4),CJP(I),CIP(I)
-C1005 FORMAT(I4,1P4E11.4,1X,1P2E11.4)
-C
-C     CI,FPP AND VP MULTIPLIED BY NSTA:
-C
-CPERF      CI(I) = CI(I) * NSTA
-CPERF     CIP(I) =CIP(I) * NSTA
-CPERF      VP(I) = VP(I) * NSTA
-CPERF     FPP(I) = FPP(I) * NSTA
-CPERF    FPPP(I) =FPPP(I) * NSTA
-C
+        end block
       end do
+!$omp end parallel do
+
+C     Report differences in radial and mode order.
+      if (lvmtpr == 1) then
+        do i = 1,ni
+          do l = 1,lmnb
+            difjac = 2.*(fbjac(l,i)-fphv(l,i))/(vp(i)+vvp(i))
+            if (abs(difjac) >= 1.e-06) then
+              write (iunit_16,1006)
+     &          i,mb(l),nb(l),vp(i),vvp(i),fbjac(l,i),fphv(l,i),difjac
+            end if
+          end do
+        end do
+      end if
+ 1006 format (1x,3i4,1p2e20.8,1p3e10.2)
       do JK = 1,NJK
         SIGBS(JK,1) = 2.*SIGBS(JK,2) - SIGBS(JK,3)
       end do
 C
       if (lpress .ne. -9) then
-        call mercie(ni,njk,lmnb,dtdp,ftp,fpp,ftpp,fppp,ci,cj,pp,
-     &              cjp,cip,mb,nb,tsin,gssu,fbjac,bjac,bjacs,parkur,
-     &              parjp,sigmab,taub,sigbs,gparp,gperp,glm,bgradg)
+        call mercie_sep(ni,njk,lmnb,dtdp,ftp,fpp,ftpp,fppp,ci,cj,pp,
+     &       cjp,cip,mb,nb,nj,nk,nper,tpi,gssu,fbjac,bjac,bjacs,parkur,
+     &       parjp,sigmab,taub,sigbs,gparp,gperp,glm,bgradg)
+      else
+        bgradg = 0.
+        glm = 0.
       end if
 C
 C     CALL RADPLO(NI,   CI,'   CI$',1,0)
@@ -1010,10 +873,6 @@ C
 C.. Implicits ..
       implicit none
 C
-C.. Parameters ..
-      real tiny
-      parameter (tiny = 1e-300)
-C
 C.. Formal Arguments ..
       integer                   :: njk,ni,lmnb
       integer, dimension(lmnb)  :: mb    ,nb
@@ -1031,108 +890,194 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer i,jk,l
-      real :: dper  ,dsca  ,dsec  ,hdsc,  hdsq  ,hq  ,
-     &        dperni,dscani,dsecni,hdscni,hdsqni,hqni,
-     &        t0    ,t1    ,t2    ,t3    ,
-     &        sigtau   ,pgradt   ,sqgbsq ,pmn
-C
-C.. Intrinsic Functions ..
-      intrinsic abs, sqrt, merge
+      real :: pmn
+      external tpr_mercie_surface
 C
 C ... Executable Statements ...
 C
-C
       do i = 1,ni
-C
-C..SURFACE QUANTITIES
-        sqgbsq = fpp(i) * cj(i) - ftp(i) * ci(i)
-        t0 = ftpp(i) - ftp(i)*fppp(i)/fpp(i)    ! q-prime x psi-prime
-        t1 = sqgbsq / (t0*t0)
-        t2 = cj(i) * fppp(i) - ci(i) * ftpp(i)
-        t3 = t2 + cjp(i) * fpp(i) - cip(i) * ftp(i)
-C
-C..INITIALISATION
-        hq = 0.
-        hqni = 0.
-        dper = 0.
-        dsec = 0.
-        hdsc = 0.
-        hdsq = 0.
-        dperni = 0.
-        dsecni = 0.
-        hdscni = 0.
-        hdsqni = 0.
         do jk = 1,njk
           bgradg(jk) = 0.
         end do
-C
-C..THE DERIVATIVE OF B-sub-s WITH RESPECT TO THETA.
         do l = 1,lmnb
           pmn = mb(l) * fpp(i) - nb(l) * ftp(i)
           do jk = 1,njk
             bgradg(jk) = bgradg(jk) - pmn * fbjac(l,i) * tsin(jk,l)
-!            bst(jk) = bst(jk) + mb(l)*fbs(l,i)*tcos(jk,l)
           end do
         end do
-C
-C..THE MERCIER COEFFICIENTS FOR FULL KO AND NONINTERACTING HOT PARTICLE MODEL
-        do jk = 1,njk
-          hq = hq + 1./gssu(jk,i)
-          hqni = hqni + sigmab(jk,i)/gssu(jk,i)
-          sigtau = sigmab(jk,i) / taub(jk,i)
-          pgradt = bjac(jk,i) * pp(i)* (1. + sigtau) + gparp(jk,i)
-     &             + sigtau * gperp(jk,i)
-          dper   = dper + 1./(1.+sigtau) * pgradt * (pgradt
-     &            - sqgbsq * bjacs(jk,i)
-     &            + sigbs(jk,i) * bgradg(jk) / bjac(jk,i) + t3)
-          dperni = dperni + bjac(jk,i) * (sigmab(jk,i)*bjac(jk,i) *pp(i)
-     &            - sqgbsq * bjacs(jk,i) + t2)
-!          dper = dper - bjacs(jk,i) + (pp(i)*bjac(jk,i)+t3)/bsq(jk,i)
-!          dsca = cjp(i) - bst(jk) + t5/bsq(jk,i)
-          dsec   = dsec   - parkur(jk,i)
-          dsecni = dsecni - parjp(jk,i)
-          hdsc = hdsc - parkur(jk,i) / gssu(jk,i)
-          hdsq = hdsq + parkur(jk,i) * parkur(jk,i) / gssu(jk,i)
-          hdscni = hdscni - parjp(jk,i) * sigmab(jk,i) / gssu(jk,i)
-          hdsqni = hdsqni + parjp(jk,i) * sigmab(jk,i) / gssu(jk,i) *
-     &                      parjp(jk,i)
-        end do
-        hq     = dtdp * t1 * hq
-        hqni   = dtdp * t1 * hqni
-        dper   = dtdp * dper           / (fpp(i) * fpp(i) * sqgbsq)
-        dperni = dtdp * dperni * pp(i) / (fpp(i) * fpp(i) * sqgbsq)
-        dsec   = dtdp * t0 * dsec   / fpp(i)
-        dsecni = dtdp * t0 * dsecni / fpp(i)
-!        write(25,2111) hq, hqni, dper, dperni, dsec, dsecni
-        hdsc   = dtdp * t1 * t0 / fpp(i) * hdsc
-        hdscni = dtdp * t1 * t0 / fpp(i) * hdscni
-        hdsq   = dtdp * sqgbsq / (fpp(i)*fpp(i)) * hdsq
-        hdsqni = dtdp * sqgbsq / (fpp(i)*fpp(i)) * hdsqni
-        dsca   = hq   * (dper  -dsec  +hdsq)
-        dscani = hqni * (dperni-dsecni+hdsqni)
-        dper   = hq   * (dper  -dsec)   + hdsc
-        dperni = hqni * (dperni-dsecni) + hdscni
-        hdsq   = (hq  *hdsq  -hdsc  *hdsc)
-        hdsqni = (hqni*hdsqni-hdscni*hdscni)
-C--sh-000719      if (abs(hdsq).lt.1.e-800)hdsq=1.e-800
-C--sh+000719>>>>>>>>>>
-!        if (abs(hdsq) .lt. tiny) then
-!          hdsq = tiny
-!        end if
-         hdsq  =merge(hdsq  ,tiny,abs(hdsq)>=tiny)
-         hdsqni=merge(hdsqni,tiny,abs(hdsqni)>=tiny)
-C--sh+000719<<<<<<<<<<
-        hdsq   = 1. / hdsq
-        hdsqni = 1. / hdsqni
-        glm(i,2) = sqrt((dper*dper*hdsq+1.)*hdsq)
-        glm(i,2) = 1. + 0.5*(dper*hdsq-glm(i,2))
-        glm(i,1) = (0.5-hdsc)  *(0.5-hdsc)   - dsca
-        glm(i,4) = sqrt((dperni*dperni*hdsqni+1.)*hdsqni)
-        glm(i,4) = 1. + 0.5*(dperni*hdsqni-glm(i,4))
-        glm(i,3) = (0.5-hdscni)*(0.5-hdscni) - dscani
-C
+        call tpr_mercie_surface(njk,dtdp,ftp(i),fpp(i),ftpp(i),fppp(i),
+     &       ci(i),cj(i),pp(i),cjp(i),cip(i),gssu(1,i),bjac(1,i),
+     &       bjacs(1,i),parkur(1,i),parjp(1,i),sigmab(1,i),taub(1,i),
+     &       sigbs(1,i),gparp(1,i),gperp(1,i),bgradg,glm(i,1),
+     &       glm(i,2),glm(i,3),glm(i,4))
       end do
- 2111   format(1p6e14.6)
       end subroutine mercie
+
+      subroutine mercie_sep(ni,njk,lmnb,dtdp,ftp,fpp,ftpp,fppp,ci,cj,
+     &                  pp,cjp,cip,mb,nb,nj,nk,nper,tpi,gssu,fbjac,bjac,
+     &               bjacs,parkur,parjp,sigmab,taub,sigbs,gparp,gperp,
+     &                  glm,bgradg)
+C
+C
+C.. Implicits ..
+      implicit none
+C
+C.. Formal Arguments ..
+      integer                   :: njk,ni,lmnb,nj,nk,nper
+      integer, dimension(lmnb)  :: mb    ,nb
+      real                      :: dtdp,tpi
+!
+      real, dimension(lmnb,0:ni):: fbjac
+      real, dimension(njk,0:ni) :: sigbs ,bjacs ,bjac  ,gssu
+      real, dimension(njk,ni)   :: parkur,parjp ,sigmab,taub ,gparp
+     &                            ,gperp
+      real, dimension(njk)      :: bgradg
+      real, dimension(ni+1)     :: ftp   ,fpp   ,fppp  ,ftpp
+      real, dimension(ni)       :: ci    ,cj    ,cjp   ,cip  ,pp
+      real, dimension(ni,4)     :: glm
+C
+C.. Local Scalars ..
+      integer i
+C
+C.. External Calls ..
+      external tpr_fourier_syn, tpr_mercie_surface
+C
+C ... Executable Statements ...
+C
+!$omp parallel do schedule(static)
+      do i = 1,ni
+        block
+          real coeff(lmnb),gradient(njk),unused(1)
+          coeff = -(mb*fpp(i)-nb*ftp(i))*fbjac(:,i)
+          call tpr_fourier_syn(nj,nk,nper,tpi,lmnb,mb,nb,unused,coeff,
+     &                         .false.,.true.,gradient)
+          if (i == ni) bgradg = gradient
+          call tpr_mercie_surface(njk,dtdp,ftp(i),fpp(i),ftpp(i),
+     &         fppp(i),ci(i),cj(i),pp(i),cjp(i),cip(i),gssu(1,i),
+     &         bjac(1,i),bjacs(1,i),parkur(1,i),parjp(1,i),sigmab(1,i),
+     &         taub(1,i),sigbs(1,i),gparp(1,i),gperp(1,i),gradient,
+     &         glm(i,1),glm(i,2),glm(i,3),glm(i,4))
+        end block
+      end do
+!$omp end parallel do
+      end subroutine mercie_sep
+
+      recursive subroutine tpr_mercie_surface(njk,dtdp,ftp_i,fpp_i,
+     &  ftpp_i,fppp_i,ci_i,cj_i,pp_i,cjp_i,cip_i,gssu_i,bjac_i,bjacs_i,
+     &  parkur_i,parjp_i,sigmab_i,taub_i,sigbs_i,gparp_i,gperp_i,
+     &  gradient,glm1,glm2,glm3,glm4)
+      implicit none
+      integer njk
+      real dtdp,ftp_i,fpp_i,ftpp_i,fppp_i,ci_i,cj_i,pp_i,cjp_i,cip_i
+      real gssu_i(njk),bjac_i(njk),bjacs_i(njk),parkur_i(njk)
+      real parjp_i(njk),sigmab_i(njk),taub_i(njk),sigbs_i(njk)
+      real gparp_i(njk),gperp_i(njk),gradient(njk)
+      real glm1,glm2,glm3,glm4
+      integer jk
+      real dper,dsca,dsec,hdsc,hdsq,hq
+      real dperni,dscani,dsecni,hdscni,hdsqni,hqni
+      real t0,t1,t2,t3,sigtau,pgradt,sqgbsq
+      real weight,weight_ni,mean,mean_ni,var,var_ni,det_scale
+      real anchor,anchor_ni,shift,shift_ni
+      real, external :: tpr_mercie_root
+C
+      sqgbsq = fpp_i * cj_i - ftp_i * ci_i
+      t0 = ftpp_i - ftp_i*fppp_i/fpp_i
+      t1 = sqgbsq / (t0*t0)
+      t2 = cj_i * fppp_i - ci_i * ftpp_i
+      t3 = t2 + cjp_i * fpp_i - cip_i * ftp_i
+C
+      hq = 0.
+      hqni = 0.
+      dper = 0.
+      dsec = 0.
+      hdsc = 0.
+      hdsq = 0.
+      dperni = 0.
+      dsecni = 0.
+      hdscni = 0.
+      hdsqni = 0.
+      mean = 0.
+      mean_ni = 0.
+      anchor = parkur_i(1)
+      anchor_ni = parjp_i(1)
+C
+      do jk = 1,njk
+        weight = 1./gssu_i(jk)
+        weight_ni = sigmab_i(jk)/gssu_i(jk)
+        hq = hq + weight
+        hqni = hqni + weight_ni
+        mean = mean + weight*(parkur_i(jk)-anchor)
+        mean_ni = mean_ni + weight_ni*(parjp_i(jk)-anchor_ni)
+        sigtau = sigmab_i(jk) / taub_i(jk)
+        pgradt = bjac_i(jk) * pp_i* (1. + sigtau) + gparp_i(jk)
+     &           + sigtau * gperp_i(jk)
+        dper   = dper + 1./(1.+sigtau) * pgradt * (pgradt
+     &          - sqgbsq * bjacs_i(jk)
+     &          + sigbs_i(jk) * gradient(jk) / bjac_i(jk) + t3)
+        dperni = dperni + bjac_i(jk) * (sigmab_i(jk)*bjac_i(jk) *pp_i
+     &          - sqgbsq * bjacs_i(jk) + t2)
+        dsec   = dsec   - parkur_i(jk)
+        dsecni = dsecni - parjp_i(jk)
+        hdsc = hdsc - parkur_i(jk) / gssu_i(jk)
+        hdsq = hdsq + parkur_i(jk) * parkur_i(jk) / gssu_i(jk)
+        hdscni = hdscni - parjp_i(jk) * sigmab_i(jk) / gssu_i(jk)
+        hdsqni = hdsqni + parjp_i(jk) * sigmab_i(jk) / gssu_i(jk) *
+     &                    parjp_i(jk)
+      end do
+      if (hq /= 0.) mean = mean/hq
+      if (hqni /= 0.) mean_ni = mean_ni/hqni
+      var = 0.
+      var_ni = 0.
+      do jk = 1,njk
+        shift = (parkur_i(jk)-anchor)-mean
+        shift_ni = (parjp_i(jk)-anchor_ni)-mean_ni
+        var = var + shift**2/gssu_i(jk)
+        var_ni = var_ni + sigmab_i(jk)/gssu_i(jk)*shift_ni**2
+      end do
+      det_scale = dtdp*t1*dtdp*sqgbsq/(fpp_i*fpp_i)
+      var = det_scale*hq*var
+      var_ni = det_scale*hqni*var_ni
+      hq     = dtdp * t1 * hq
+      hqni   = dtdp * t1 * hqni
+      dper   = dtdp * dper           / (fpp_i * fpp_i * sqgbsq)
+      dperni = dtdp * dperni * pp_i / (fpp_i * fpp_i * sqgbsq)
+      dsec   = dtdp * t0 * dsec   / fpp_i
+      dsecni = dtdp * t0 * dsecni / fpp_i
+      hdsc   = dtdp * t1 * t0 / fpp_i * hdsc
+      hdscni = dtdp * t1 * t0 / fpp_i * hdscni
+      hdsq   = dtdp * sqgbsq / (fpp_i*fpp_i) * hdsq
+      hdsqni = dtdp * sqgbsq / (fpp_i*fpp_i) * hdsqni
+      dsca   = hq   * (dper  -dsec  +hdsq)
+      dscani = hqni * (dperni-dsecni+hdsqni)
+      dper   = hq   * (dper  -dsec)   + hdsc
+      dperni = hqni * (dperni-dsecni) + hdscni
+      if (hq == 0.) var = -(hdsc*hdsc)
+      if (hqni == 0.) var_ni = -(hdscni*hdscni)
+      glm2 = tpr_mercie_root(dper,var)
+      glm1 = (0.5-hdsc)  *(0.5-hdsc)   - dsca
+      glm4 = tpr_mercie_root(dperni,var_ni)
+      glm3 = (0.5-hdscni)*(0.5-hdscni) - dscani
+      end subroutine tpr_mercie_surface
+
+C     Evaluate 1+(d-sqrt(d*d+det))/(2*det) for positive det,
+C     avoiding cancellation and intermediate overflow near det=0.
+      real function tpr_mercie_root(d,det)
+      implicit none
+      real d,det,denom,root
+
+      denom = merge(det,1.e-300,abs(det)>=1.e-300)
+      if (denom > 0.) then
+        root = hypot(d,sqrt(denom))
+        if (d >= 0.) then
+          tpr_mercie_root = 1. - 0.5/(d+root)
+        else
+          tpr_mercie_root = 1. + (0.5*d-0.5*root)/denom
+        end if
+      else
+        root = sqrt(d*d+denom)
+        tpr_mercie_root = 1. + (0.5*d+0.5*root)/denom
+      end if
+      end function tpr_mercie_root
 !
 !      END BLOCK TPRGL2

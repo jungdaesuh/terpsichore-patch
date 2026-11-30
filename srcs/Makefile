@@ -35,7 +35,23 @@ CLEARFLAGS =
 #FFLAGS = -w -r8 -i4 -O3 -xT
 #FFLAGS = -fdefault-real-8 -O3
 #FFLAGS = -fdefault-real-8 -O3 -fallow-argument-mismatch   #For MAC
-FFLAGS ?= -fdefault-real-8 -O3 -fbacktrace -fbounds-check #T1E
+FFLAGS ?= -fdefault-real-8 -O3 -fbacktrace -fbounds-check
+
+USE_OPENMP ?= 0
+USE_BLAS ?= 0
+BLAS_LIBS ?= -lopenblas
+DEBUG_CHECKS ?= 0
+
+EXTRA_FFLAGS =
+ifeq ($(USE_OPENMP),1)
+  EXTRA_FFLAGS += -fopenmp
+endif
+ifeq ($(DEBUG_CHECKS),1)
+  EXTRA_FFLAGS += -fcheck=all
+endif
+
+COMPILE_FFLAGS = ${FFLAGS} ${EXTRA_FFLAGS}
+
 # linker
 LD = ${F90}
 
@@ -43,11 +59,30 @@ LD = ${F90}
 #LDFLAGS = ${FFLOAT}
 #LDFLAGS = ${FFLAGS} -Wl,-framework -Wl,accelerate      !For MAC
 #LDFLAGS = ${FFLAGS} -Wl,-framework -Wl,vecLib -lSystemStubs
-LDFLAGS = ${FFLAGS}
+LDFLAGS = ${COMPILE_FFLAGS}
 
 # link library
 #LIBRARY = -leispack_64 -lblas_64
 ##float2 LIBRARY = -leispack -lblas
+LIBRARY ?=
+
+ifeq ($(USE_BLAS),1)
+  LINALG_SRC = tpr_linalg_blas.f
+  LINALG_OBJ = tpr_linalg_blas.o
+  ifneq ($(findstring openblas,$(BLAS_LIBS)),)
+    BLAS_THREADS_SRC = tpr_blas_threads_openblas.f
+    BLAS_THREADS_OBJ = tpr_blas_threads_openblas.o
+  else
+    BLAS_THREADS_SRC = tpr_blas_threads_stub.f
+    BLAS_THREADS_OBJ = tpr_blas_threads_stub.o
+  endif
+  LIBRARY += $(BLAS_LIBS)
+else
+  LINALG_SRC = tpr_linalg_native.f
+  LINALG_OBJ = tpr_linalg_native.o
+  BLAS_THREADS_SRC =
+  BLAS_THREADS_OBJ =
+endif
 
 EXEC = tpr_ap.x
 
@@ -68,7 +103,10 @@ FSRCS = materp_ap.f \
 	pamera_block_24.f \
 	mtasks_ap.f \
 	functions90_it.f \
-	blas3rf90.f
+	blas3rf90.f \
+	tpr_fourier.f \
+	$(LINALG_SRC) \
+	$(BLAS_THREADS_SRC)
 
 OBJS = 	tpr_modules_ap.o \
 	materp_ap.o \
@@ -80,7 +118,10 @@ OBJS = 	tpr_modules_ap.o \
 	pamera_block_24.o \
 	mtasks_ap.o \
         functions90_it.o \
-	blas3rf90.o
+	blas3rf90.o \
+	tpr_fourier.o \
+	$(LINALG_OBJ) \
+	$(BLAS_THREADS_OBJ)
 
 ${EXEC} : ${OBJS}
 	${LD} ${CLEARFLAGS} -o ${EXEC} ${LDFLAGS} ${OBJS} ${LIBRARY}
@@ -93,53 +134,72 @@ lib : ${LIB}
 
 # General rule
 .f.o :
-	${F90} ${CLEARFLAGS} -c ${FINL} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FINL} ${COMPILE_FFLAGS} $<
 
 # High optimization
 tpr_modules_ap.o : tpr_modules_ap.f
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 materp_ap.o : materp_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 #
 tprgl0_block_ap.o: tprgl0_block_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 tprgl1_block_ap.o: tprgl1_block_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 tprgl2_block_ap.o: tprgl2_block_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 tprgl3_block_ap.o: tprgl3_block_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 tprgl5_block_ap.o: tprgl5_block_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 pamera_block_24.o: pamera_block_24.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 mtasks_ap.o: mtasks_ap.f tpr_modules_ap.o
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 functions90_it.o: functions90_it.f
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 blas3rf90.o: blas3rf90.f
-	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_fourier.o: tpr_fourier.f
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_linalg_native.o: tpr_linalg_native.f
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_linalg_blas.o: tpr_linalg_blas.f
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_blas_threads_openblas.o: tpr_blas_threads_openblas.f
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_blas_threads_stub.o: tpr_blas_threads_stub.f
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 #gatvac.o: gatvac.f
-#	${F90} ${CLEARFLAGS} -c ${FHOPT} ${FFLAGS} $<
+#	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
-.PHONY : lib newcase clean
+.PHONY : lib newcase clean production
+
+production:
+	$(MAKE) clean
+	$(MAKE) USE_OPENMP=1 USE_BLAS=1 FFLAGS="-fdefault-real-8 -O3 -fbacktrace"
 
 newcase:
 	@rm -f tpr_modules_ap.o tprgl0_block_ap.o blas3rf90.o
 	$(MAKE)
 
 clean :
-	@rm -f ${EXEC} ${LIB} ${OBJS} *.L *.mod
+	@rm -f ${EXEC} ${LIB} ${OBJS} tpr_linalg_native.o tpr_linalg_blas.o tpr_blas_threads_openblas.o tpr_blas_threads_stub.o *.L *.mod
 
 
 # Dependencies of FORTRAN source files

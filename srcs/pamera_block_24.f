@@ -441,16 +441,10 @@ C
 CUHS DECK EIGERA3
 CUHS DECK PAMERA
 C
-      subroutine PAMERA(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,MD,ND,ND1,MDY,NA,NCASE)
-C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-C--sh-000901     $            ,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2
+      subroutine PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI,
+     &                  IPIV_D,IPIV_B,DX,DY,DIX,DIY,R,RY,ALAM,ALNORM,
+     &                  RNORM,XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NI_RHS,
+     &                  NCASE)
 C
       use AUXINT
       use COMPAM
@@ -460,64 +454,30 @@ C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY)
+      integer ND,MD,ND1,MDY,NI_RHS,NCASE
+      integer IPIV_D(MDY,ND),IPIV_B(MD,ND1)
+      real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &     E(MD,MDY,ND),G(MDY,MD,ND),
+     &     BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS),
+     &     BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &     DX(MD,ND1),DY(MDY,ND),DIX(MD,ND1),DIY(MDY,ND),
+     &     R(MD,ND1),RY(MDY,ND),
+     &     ALAM,ALNORM,RNORM,XNORM,
+     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
       integer IK
       logical ITER_CONVERGED,RESIDUAL_OK
-!      real AMAT,SCR1,SCR2,TMP1 /0.0/,TMP2 /0.0/,TMPY1 /0.0/,TMPY2 /0.0/,
-      real AMAT,SCR1,SCR2,
-     &     W
-C     RELRESID is EIGRESID's gating relative residual and RELGATE the
-C     SQRT(EPSPAM) value it is gated against; RNORM keeps the Frobenius
-C     backward error as a receipt.  All three are printed.
       real RELGATE,RELRESID
 C
-C.. Local Arrays ..
-!      real TMP1_array(1),TMP2_array(1),TMPY1_array(1),TMPY2_array(1)
-      real, allocatable :: TMP1_array(:),TMP2_array(:),TMPY1_array(:)
-     &                    ,TMPY2_array(:), TMP1(:), TMP2(:), TMPY1(:)
-     &                    ,TMPY2(:)
 C.. External Calls ..
-      external CONTROL, EIGEN, EIGRESID, INITX0, OUTPUT, REDUCTX,
+      external CONTROL, EIGEN, EIGRESID_SYM, INITX0, OUTPUT, REDUCTX,
      &         REDUCTY, REDX, REDY, SHIFT, SOLVEX, SOLVEY, STPFWD,
      &         UBXRHS
 C
-C.. Equivalences ..
-      allocate (TMP1_array(MD),TMP2_array(MD),TMPY1_array(MDY)
-     &         ,TMPY2_array(MDY), TMP1(MD), TMP2(MD), TMPY1(MDY)
-     &         ,TMPY2(MDY))
-C
-!      equivalence (TMP1,TMP1_array(1))
-!      equivalence (TMP2,TMP2_array(1))
-!      equivalence (TMPY1,TMPY1_array(1))
-!      equivalence (TMPY2,TMPY2_array(1))
-       TMP1(1:MD)=0.
-       TMP2(1:MD)=0.
-       TMPY1(1:MDY)=0.
-       TMPY2(1:MDY)=0.
-       TMP1_array(1:MD)=0.
-       TMP2_array(1:MD)=0.
-       TMPY1_array(1:MDY)=0.
-       TMPY2_array(1:MDY)=0.
-C
 C ... Executable Statements ...
-C
-C
 C
 C     SET DIMENSIONS OF MATRICES
 C
@@ -530,56 +490,32 @@ C
 C
       NXPNEG = 0
       NYPNEG = 0
+      RELRESID = 0.0
+      RELGATE = 0.0
 C
 C     1. EIGENVALUE SHIFT
 C
       ITER_CONVERGED = .false.
-
-      if (NITMAX .gt. 1) then
-        call SHIFT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &             CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &             CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &             DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &             X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &             AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-      end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
 C
+      if (NITMAX .gt. 1) then
+        call SHIFT(B,C,D,E,G,BB,BC,BD,BE,BG,MD,ND,ND1,MDY,NI_RHS)
+      end if
 C
 C     2. INITIAL GUESS
 C
       if (NITMAX .gt. 1) then
-        call INITX0(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+        call INITX0(X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
       end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
 C
 C     3. REDUCTION FOR Y
 C
-      call REDUCTY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &             CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &             CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &             DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &             X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &             AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+      call REDUCTY(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY)
+      if (lrun_error) return
 C
 C     4. REDUCTION FOR X
 C
-      call REDUCTX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &             CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &             CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &             DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &             X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &             AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+      call REDUCTX(B,C,IPIV_B,MD,ND,ND1)
+      if (lrun_error) return
 C
 C     5. NUMBER OF NEGATIVE EIGENVALUES
 C
@@ -593,73 +529,31 @@ C
 C     7. RHS VECTOR U = B * X
 C
         if (NITMAX .gt. 1) then
-          call UBXRHS(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                TMP1_array,TMP2_array,TMPY1_array,TMPY2_array,
-     &                AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+          call UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
         end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
 C
 C     8. Y-REDUCTION OF RHS
 C
-        call REDY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+        call REDY(D,E,G,IPIV_D,DX,DY,MD,ND,ND1,MDY)
 C
 C     9. X-REDUCTION OF RHS
 C
-        call REDX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+        call REDX(B,C,IPIV_B,DX,MD,ND,ND1)
 C
 C    10. BACKSOLVE FOR X
 C
-        call SOLVEX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+        call SOLVEX(B,C,IPIV_B,DX,X,MD,ND,ND1)
 C
 C    11. BACKSOLVE FOR Y
 C
-        call SOLVEY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+        call SOLVEY(D,E,G,IPIV_D,DY,X,Y,MD,ND,ND1,MDY)
 C
         if (NITMAX .le. 1) goto 1100
 C
 C    12. NORMALIZATION
 C
-        call STPFWD(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
+        call STPFWD(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
+        if (lrun_error) return
 C
 C    13. CONVERGENCE CRITERION
 C
@@ -681,28 +575,19 @@ C
         write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
      &                    NXCOMP+NYCOMP
         lrun_error = .true.
-C       Return instead of terminating: the caller (MTASKS_AP) tests
-C       lrun_error before ENERGY, so the result globals stay at the
-C       sentinel and an embedding host reaches its own checkpoint.
-C       The standalone driver terminates nonzero in MATERP.
         return
       end if
-
+C
 C    14. RAYLEIGH QUOTIENT
 C
- 1000 call EIGEN(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
-     &           DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,CTY1,
-     &           DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,DT2,
-     &           DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,
-     &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1_array,TMP2_array,
-     &           TMPY1_array,TMPY2_array,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,
-     &           NA,NCASE)
-
-C     EIGRESID uses FILTER's unshifted AI..HI copies and the untouched
-C     generalized-B blocks BA..BH; reduced A/B work arrays are not used.
-      call EIGRESID(AI,BI,CI,DI,EI,FI,GI,HI,BA,BB,BC,BD,BE,BF,BG,BH,
-     &              ALAM,X,Y,R,RY,RNORM,RELRESID,RELGATE,RESIDUAL_OK,
-     &              MD,ND,ND1,MDY)
+ 1000 call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,XNORM,
+     &           X,Y,MD,ND,ND1,MDY,NI_RHS)
+C
+C     EIGRESID_SYM uses FILTER's unshifted BI..GI copies and compressed
+C     generalized-B blocks BB..BG; reduced A/B work arrays are not used.
+      call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,R,RY,
+     &                  RNORM,RELRESID,RELGATE,RESIDUAL_OK,MD,ND,ND1,
+     &                  MDY,NI_RHS)
       if (.not. RESIDUAL_OK) then
         write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
         write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',RELRESID,
@@ -714,180 +599,87 @@ C     generalized-B blocks BA..BH; reduced A/B work arrays are not used.
         write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
      &                     RNORM
         lrun_error = .true.
-C       Return instead of terminating, as above: an eigenpair that fails
-C       its own residual gate must not be published, and the caller
-C       stops the sequence on lrun_error.
         return
       end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
 C
 C    15. CONTROL RESULT
 C
  1100 if (NITMAX .eq. 1) then
-        call CONTROL(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &               BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &               CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &               CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,
-     &               RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1_array,
-     &               TMP2_array,TMPY1_array,TMPY2_array,AMAT,W,SCR1,
-     &               SCR2,MD,ND,ND1,MDY,NA,NCASE)
+        call CONTROL(BI,CI,DI,EI,GI,DIX,DIY,R,RY,RNORM,XNORM,X,Y,
+     &               MD,ND,ND1,MDY)
       end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
 C
 C    16. PRINT RESULT
 C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-      call OUTPUT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE,RELRESID,
-     &            RELGATE)
+      call OUTPUT(ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE)
       end subroutine pamera
 CUHS DECK SHIFT
-      subroutine SHIFT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine SHIFT(B,C,D,E,G,BB,BC,BD,BE,BG,MD,ND,ND1,MDY,NI_RHS)
       use COMPAM
-C
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY,NI_RHS
+      real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &     E(MD,MDY,ND),G(MDY,MD,ND),
+     &     BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS)
 C
 C.. Local Scalars ..
-      integer I,J,K
+      integer I,J,K,NB_RHS
+      intrinsic min
+C
 C ... Executable Statements ...
+C     RHS blocks are identically zero in vacuum (I > NI_RHS).
+      NB_RHS = min(NI_RHS, N)
 C
-C
-C
-C     SHIFT WITH DIAGONAL MATRIX
-C
-C        DO  10   K=1,N+1
-C        DO  10  J=1,M
-C 10     B(J,J,K)=B(J,J,K)-AL0
-C        DO  20  K=1,N
-C        DO  20  J=1,MY
-C 20     D(J,J,K)=D(J,J,K)-AL0
-C        RETURN
-C
-C
-C     DO 400 I = 1,N
-C     WRITE (16,1000)
-C 1000 FORMAT (/' SHIFT, RHS: BB ...'/)
-C
-C     WRITE (16,1001) BB(1,1,I),BB(1,2,I),BB(2,1,I),BB(2,2,I),I
-C     WRITE (16,1001) BA(1,1,I),BA(1,2,I),BA(2,1,I),BA(2,2,I),I
-C     WRITE (16,1001) BC(1,1,I),BC(1,2,I),BC(2,1,I),BC(2,2,I),I
-C     WRITE (16,1001) BD(1,1,I),BD(1,2,I),BD(2,1,I),BD(2,2,I),I
-C     WRITE (16,1001) BE(1,1,I),BE(1,2,I),BE(2,1,I),BE(2,2,I),I
-C     WRITE (16,1001) BF(1,1,I),BF(1,2,I),BF(2,1,I),BF(2,2,I),I
-C     WRITE (16,1001) BG(1,1,I),BG(1,2,I),BG(2,1,I),BG(2,2,I),I
-C     WRITE (16,1001) BH(1,1,I),BH(1,2,I),BH(2,1,I),BH(2,2,I),I
-C 400 WRITE (16,1002)
-C 1001 FORMAT(1X,1P4E14.6,I4)
-C 1002 FORMAT(/)
-      do K = 1,N+1
+!$omp parallel do default(none) shared(NB_RHS,M,AL0,B,BB)
+!$omp& private(I,J,K) schedule(static)
+      do K = 1,NB_RHS+1
         do J = 1,M
           do I = 1,M
             B(I,J,K) = B(I,J,K) - AL0*BB(I,J,K)
           end do
         end do
       end do
+!$omp end parallel do
 C
-      do K = 1,N
+!$omp parallel do default(none)
+!$omp& shared(NB_RHS,M,MY,AL0,C,D,E,G,BC,BD,BE,BG)
+!$omp& private(I,J,K) schedule(static)
+      do K = 1,NB_RHS
         do J = 1,MY
           do I = 1,MY
             D(I,J,K) = D(I,J,K) - AL0*BD(I,J,K)
           end do
         end do
-      end do
-C
-      do K = 1,N
         do J = 1,M
           do I = 1,M
             C(I,J,K) = C(I,J,K) - AL0*BC(I,J,K)
-            A(I,J,K) = A(I,J,K) - AL0*BA(I,J,K)
           end do
         end do
-      end do
-C
-      do K = 1,N
+        do J = 1,MY
+          do I = 1,M
+            E(I,J,K) = E(I,J,K) - AL0*BE(I,J,K)
+          end do
+        end do
         do J = 1,M
           do I = 1,MY
-            E(J,I,K) = E(J,I,K) - AL0*BE(J,I,K)
-            F(I,J,K) = F(I,J,K) - AL0*BF(I,J,K)
             G(I,J,K) = G(I,J,K) - AL0*BG(I,J,K)
-            H(J,I,K) = H(J,I,K) - AL0*BH(J,I,K)
           end do
         end do
       end do
+!$omp end parallel do
       end subroutine shift
 CUHS DECK INITX0
-      subroutine INITX0(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine INITX0(X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
       use COMPAM
       use tpr_param, only: tpr_allocation_failure, iunit_16
-C
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      real X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
       integer J,K
@@ -896,13 +688,7 @@ C.. Local Scalars ..
       integer SEED_STATUS
       integer, allocatable :: SEED(:)
 C
-C.. Intrinsic Functions ..
-!      external RANDOM
-!      real RANDOM
-!      external random_number
-!..ITANIUM_L-BOX      intrinsic RANDOM
 C ... Executable Statements ...
-C
 C
 C     Use documented fixed seed INIT_SEED=104729.  RANDOM_NUMBER is
 C     implementation-defined, so replay is guaranteed for a fixed
@@ -915,15 +701,14 @@ C
       SEED(:) = INIT_SEED
       call random_seed(put=SEED)
       deallocate (SEED)
-
+C
  1000 format (' PAMERA INITIAL RANDOM SEED =',i10,
      &        ' RANDOM_SEED VECTOR SIZE =',i5,' POLICY = FIXED')
       write (6,1000) INIT_SEED,SEED_SIZE
       write (iunit_16,1000) INIT_SEED,SEED_SIZE
-
+C
       do K = 1,N+1
         do J = 1,M
-!          X(J,K) = RANDOM(0)
           call random_number(X(J,K))
           XOLD(J,K) = X(J,K)
         end do
@@ -931,1002 +716,486 @@ C
 C
       do K = 1,N
         do J = 1,MY
-!          Y(J,K) = RANDOM(0)
           call random_number(Y(J,K))
           YOLD(J,K) = Y(J,K)
         end do
       end do
       end subroutine initx0
 CUHS DECK REDUCTY
-      subroutine REDUCTY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                   AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                   BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,
-     &                   BT2,BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,
-     &                   SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,
-     &                   XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &                   SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
+      subroutine REDUCTY(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY)
       use AUXINT
       use COMPAM
-C
-C
-C.. Implicits ..
+      use tpr_param, only: iunit_16, lrun_error, tpr_allocation_failure
       implicit none
 C
 C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      integer IPIV_D(MDY,ND)
+      real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &     E(MD,MDY,ND),G(MDY,MD,ND)
 C
 C.. Local Scalars ..
-      real DETY1
+      integer I,J,K,LWORK,NNEG_I,NZERO_I,INFO_I,INFO_S,ISTAT,
+     &        NNEG_Q,NZERO_Q,INFO_Q
+      real WQUERY(1)
+C
+C.. Local Arrays ..
+      integer, allocatable :: NNEG_ARR(:),NZERO_ARR(:),INFO_ARR(:)
+      real, allocatable :: WORK(:),W_EG(:,:)
 C
 C.. External Calls ..
-      external COUNT, FMIND, REDYBM, REDYTM, SAXPY, XMXM
+      external tpr_dgemm, tpr_dsytrf_inertia, tpr_dsytrs
+      intrinsic int, max
+C
 C ... Executable Statements ...
+C     Two-phase red-black OpenMP symmetric Y-elimination:
+C       Phase 1 (odd I):  updates disjoint (B(:,:,I), B(:,:,I+1), C(:,:,I))
+C       Phase 2 (even I): updates disjoint (B(:,:,I), B(:,:,I+1), C(:,:,I))
+C     Deterministic across all thread counts.
 C
-CUHS     EXTERNAL  REDYTM,REDYBM
+      WQUERY(1) = 0.0
+      call tpr_dsytrf_inertia('U',MY,D(1,1,1),MDY,IPIV_D(1,1),
+     &                        WQUERY,-1,NNEG_Q,NZERO_Q,INFO_Q)
+      LWORK = max(1, MY*64)
+      if (INFO_Q .eq. 0 .and. WQUERY(1) .gt. 0.0 .and.
+     &    WQUERY(1) .lt. 1.0e8) then
+        LWORK = max(LWORK, int(WQUERY(1)))
+      end if
 C
-C     PREPARE THE TASK ARRAYS
+      allocate (NNEG_ARR(N),NZERO_ARR(N),INFO_ARR(N),stat=ISTAT)
+      if (ISTAT .ne. 0) call tpr_allocation_failure(
+     &     'REDUCTY STATUS ARRAYS',ISTAT)
+      NNEG_ARR = 0
+      NZERO_ARR = 0
+      INFO_ARR = 0
 C
-C--sh-000831         ITSKTM(1)=3
-C--sh-000831         ITSKTM(3)='TASK 2'
-C--sh-000831         ITSKBM(1)=3
-C--sh-000831         ITSKBM(3)='TASK 1'
+!$omp parallel default(none)
+!$omp& shared(N,M,MY,MD,MDY,LWORK,B,C,D,E,G,IPIV_D,
+!$omp&        NNEG_ARR,NZERO_ARR,INFO_ARR)
+!$omp& private(I,J,K,NNEG_I,NZERO_I,INFO_I,INFO_S,ISTAT,WORK,W_EG)
+      allocate (WORK(LWORK),W_EG(MY,2*M),stat=ISTAT)
+      if (ISTAT .ne. 0) call tpr_allocation_failure(
+     &     'REDUCTY THREAD WORK',ISTAT)
 C
-C     ELIMINATE Y
-C     ***********
-C
-C     LOOP FORWARD (TOP->MIDDLE)
-C
-CUHS     CALL TSKSTART(ITSKBM,REDYBM)
-      call REDYBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-      call REDYTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR COMPLETION OF REDUCTION
-C
-CUHS     CALL TSKWAIT(ITSKBM)
-C
-C     ELIMINATE Y(N/2)
-C
-C     B = B - E * D-1 * F
-C
-      call FMIND(D(1,1,NS2),YPIVOT,MY,MDY,SCY1,DETY1,1.0e-30,0,1)
-      call COUNT(NYPNEG,MY,MDY,NS2,YPIVOT)
-      call XMXM(E(1,1,NS2),M,D(1,1,NS2),MY,CTY1,MY)
-      call XMXM(CTY1,M,F(1,1,NS2),MY,BTY1,M)
-      call SAXPY(MD*MD,-1.0,BTY1,1,B(1,1,NS2),1)
-C
-C     C = C - E * D-1 * G
-C
-      call XMXM(CTY1,M,G(1,1,NS2),MY,BTY1,M)
-      call SAXPY(MD*MD,-1.0,BTY1,1,C(1,1,NS2),1)
-C
-C     B = B - H * D-1 * G
-C
-      call XMXM(H(1,1,NS2),M,D(1,1,NS2),MY,CTY1,MY)
-      call XMXM(CTY1,M,G(1,1,NS2),MY,BTY1,M)
-      call SAXPY(MD*MD,-1.0,BTY1,1,B(1,1,NS2+1),1)
-C
-C     A = A - H * D-1 * F
-C
-      call XMXM(CTY1,M,F(1,1,NS2),MY,BTY1,M)
-C
-      call SAXPY(MD*MD,-1.0,BTY1,1,A(1,1,NS2),1)
-      end subroutine reducty
-CUHS DECK REDYTM
-      subroutine REDYTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-      real DETY1
-C
-C.. External Calls ..
-      external COUNT, FMIND, SAXPY, XMXM
-C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (TOP->MIDDLE)
-C
-C     B = B - E * D-1 * F
-C
-      do I = 1,NS2-1
-        call FMIND(D(1,1,I),YPIVOT,MY,MDY,SCY1,DETY1,1.0e-12,0,1)
-        call COUNT(NYPNEG,MY,MDY,I,YPIVOT)
-        call XMXM(E(1,1,I),M,D(1,1,I),MY,CTY1,MY)
-        call XMXM(CTY1,M,F(1,1,I),MY,BTY1,M)
-        call SAXPY(MD*MD,-1.0,BTY1,1,B(1,1,I),1)
-C
-C     C = C - E * D-1 * G
-C
-        call XMXM(CTY1,M,G(1,1,I),MY,BTY1,M)
-        call SAXPY(MD*MD,-1.0,BTY1,1,C(1,1,I),1)
-C
-C     B = B - H * D-1 * G
-C
-        call XMXM(H(1,1,I),M,D(1,1,I),MY,CTY1,MY)
-        call XMXM(CTY1,M,G(1,1,I),MY,BTY1,M)
-        call SAXPY(MD*MD,-1.0,BTY1,1,B(1,1,I+1),1)
-C
-C     A = A - H * D-1 * F
-C
-        call XMXM(CTY1,M,F(1,1,I),MY,BTY1,M)
-        call SAXPY(MD*MD,-1.0,BTY1,1,A(1,1,I),1)
-C
+!$omp do schedule(static)
+      do I = 1,N,2
+        call tpr_dsytrf_inertia('U',MY,D(1,1,I),MDY,IPIV_D(1,I),
+     &                          WORK,LWORK,NNEG_I,NZERO_I,INFO_I)
+        NNEG_ARR(I) = NNEG_I
+        NZERO_ARR(I) = NZERO_I
+        INFO_ARR(I) = INFO_I
+        if (INFO_I .eq. 0 .and. NZERO_I .eq. 0) then
+          do K = 1,M
+            do J = 1,MY
+              W_EG(J,K) = E(K,J,I)
+              W_EG(J,M+K) = G(J,K,I)
+            end do
+          end do
+          call tpr_dsytrs('U',MY,2*M,D(1,1,I),MDY,IPIV_D(1,I),
+     &                    W_EG,MY,INFO_S)
+          if (INFO_S .ne. 0) then
+            INFO_ARR(I) = INFO_S
+          else
+            call tpr_dgemm('N','N',M,M,MY,-1.0,E(1,1,I),MD,
+     &                     W_EG(1,1),MY,1.0,B(1,1,I),MD)
+            call tpr_dgemm('N','N',M,M,MY,-1.0,E(1,1,I),MD,
+     &                     W_EG(1,M+1),MY,1.0,C(1,1,I),MD)
+            call tpr_dgemm('T','N',M,M,MY,-1.0,G(1,1,I),MDY,
+     &                     W_EG(1,M+1),MY,1.0,B(1,1,I+1),MD)
+          end if
+        end if
       end do
-      end subroutine redytm
-CUHS DECK REDYBM
-      subroutine REDYBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
+!$omp end do
 C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-      real DETY2
-C
-C.. External Calls ..
-      external COUNT, FMIND, SAXPY, XMXM
-C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (BOTTOM-> MIDDLE)
-C
-C     B = B - E * D-1 * F
-C
-      do I = N,NS2+1,-1
-        call FMIND(D(1,1,I),YPIVOT,MY,MDY,SCY2,DETY2,1.0e-12,0,1)
-        call COUNT(NYPNEG,MY,MDY,I,YPIVOT)
-        call XMXM(E(1,1,I),M,D(1,1,I),MY,CTY2,MY)
-        call XMXM(CTY2,M,F(1,1,I),MY,BTY2,M)
-        call SAXPY(MD*MD,-1.0,BTY2,1,B(1,1,I),1)
-C
-C     C = C - E * D-1 * G
-C
-        call XMXM(CTY2,M,G(1,1,I),MY,BTY2,M)
-        call SAXPY(MD*MD,-1.0,BTY2,1,C(1,1,I),1)
-C
-C     B = B - H * D-1 * G
-C
-        call XMXM(H(1,1,I),M,D(1,1,I),MY,CTY2,MY)
-        call XMXM(CTY2,M,G(1,1,I),MY,BTY2,M)
-        call SAXPY(MD*MD,-1.0,BTY2,1,B(1,1,I+1),1)
-C
-C     A = A - H * D-1 * F
-C
-        call XMXM(CTY2,M,F(1,1,I),MY,BTY2,M)
-        call SAXPY(MD*MD,-1.0,BTY2,1,A(1,1,I),1)
-C
+!$omp do schedule(static)
+      do I = 2,N,2
+        call tpr_dsytrf_inertia('U',MY,D(1,1,I),MDY,IPIV_D(1,I),
+     &                          WORK,LWORK,NNEG_I,NZERO_I,INFO_I)
+        NNEG_ARR(I) = NNEG_I
+        NZERO_ARR(I) = NZERO_I
+        INFO_ARR(I) = INFO_I
+        if (INFO_I .eq. 0 .and. NZERO_I .eq. 0) then
+          do K = 1,M
+            do J = 1,MY
+              W_EG(J,K) = E(K,J,I)
+              W_EG(J,M+K) = G(J,K,I)
+            end do
+          end do
+          call tpr_dsytrs('U',MY,2*M,D(1,1,I),MDY,IPIV_D(1,I),
+     &                    W_EG,MY,INFO_S)
+          if (INFO_S .ne. 0) then
+            INFO_ARR(I) = INFO_S
+          else
+            call tpr_dgemm('N','N',M,M,MY,-1.0,E(1,1,I),MD,
+     &                     W_EG(1,1),MY,1.0,B(1,1,I),MD)
+            call tpr_dgemm('N','N',M,M,MY,-1.0,E(1,1,I),MD,
+     &                     W_EG(1,M+1),MY,1.0,C(1,1,I),MD)
+            call tpr_dgemm('T','N',M,M,MY,-1.0,G(1,1,I),MDY,
+     &                     W_EG(1,M+1),MY,1.0,B(1,1,I+1),MD)
+          end if
+        end if
       end do
-      end subroutine redybm
-CUHS DECK REDUCTX
-      subroutine REDUCTX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                   AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                   BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,
-     &                   BT2,BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,
-     &                   SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,
-     &                   XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &                   SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
+!$omp end do
 C
-      use AUXINT
-      use COMPAM
-C
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      real DET1
-C
-C.. External Calls ..
-      external COUNT, FMIND, REDBM, REDTM, SAXPY, XMXM
-C ... Executable Statements ...
-C
-C
-C     PREPARE THE TASK ARRAYS
-C
-C--sh-000831         ITSKTM(1)=3
-C--sh-000831         ITSKTM(3)='TASK 2'
-C--sh-000831         ITSKBM(1)=3
-C--sh-000831         ITSKBM(3)='TASK 1'
-C
-C     REDUCTION FOR X
-C     ***************
-C
-C     LOOP FORWARD (TOP->MIDDLE)
-C
-CUHS     CALL TSKSTART(ITSKBM,REDBM)
-      call REDBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
-     &           DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,CTY1,
-     &           DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,DT2,
-     &           DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,
-     &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &           SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-      call REDTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
-     &           DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,CTY1,
-     &           DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,DT2,
-     &           DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,
-     &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &           SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR COMPLETION OF REDUCTION
-C
-CUHS     CALL TSKWAIT(ITSKBM)
-C
-C     REDUCT 2*2 SYSTEM
-C
-      call FMIND(B(1,1,NS2),XPIVOT,M,MD,SC1,DET1,1.0e-12,0,1)
-      call COUNT(NXPNEG,M,MD,NS2,XPIVOT)
-      call XMXM(A(1,1,NS2),M,B(1,1,NS2),M,CTE1,M)
-      call XMXM(CTE1,M,C(1,1,NS2),M,BT1,M)
-      call SAXPY(MD*MD,-1.0,BT1,1,B(1,1,NS2+1),1)
-C
-      call FMIND(B(1,1,NS2+1),XPIVOT,M,MD,SC1,DET1,1.0e-12,0,1)
-C
-      call COUNT(NXPNEG,M,MD,NS2+1,XPIVOT)
-      end subroutine reductx
-CUHS DECK REDTM
-      subroutine REDTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-      real DET1
-C
-C.. External Calls ..
-      external COUNT, FMIND, SAXPY, XMXM
-C
-C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (TOP->MIDDLE)
-C
-      do I = 1,NS2-1
-        call FMIND(B(1,1,I),XPIVOT,M,MD,SC1,DET1,1.0e-12,0,1)
-        call COUNT(NXPNEG,M,MD,I,XPIVOT)
-        call XMXM(A(1,1,I),M,B(1,1,I),M,CTE1,M)
-        call XMXM(CTE1,M,C(1,1,I),M,BT1,M)
-        call SAXPY(MD*MD,-1.0,BT1,1,B(1,1,I+1),1)
-      end do
-      end subroutine redtm
-CUHS DECK REDBM
-      subroutine REDBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-      real DET2
-C
-C.. External Calls ..
-      external COUNT, FMIND, SAXPY, XMXM
-C
-C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (BOTTOM-> MIDDLE)
-C
-      do I = N,NS2+1,-1
-        call FMIND(B(1,1,I+1),XPIVOT,M,MD,SC2,DET2,1.0e-12,0,1)
-        call COUNT(NXPNEG,M,MD,I+1,XPIVOT)
-        call XMXM(C(1,1,I),M,B(1,1,I+1),M,CTE2,M)
-        call XMXM(CTE2,M,A(1,1,I),M,BT2,M)
-        call SAXPY(MD*MD,-1.0,BT2,1,B(1,1,I),1)
-      end do
-      end subroutine redbm
-CUHS DECK UBXRHSL
-      subroutine UBXRHS(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),TMP1(MD),
-     &     TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I,J
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C     MULTIPLY R=A*X
-C
-      do J = 1,N+1
-        do I = 1,M
-          R(I,J) = 0.0
-        end do
-      end do
-C
-      do J = 1,N
-        do I = 1,MY
-          RY(I,J) = 0.0
-        end do
-      end do
-C
-      call XMXV(BB(1,1,1),M,X(1,1),M,R(1,1))
+      deallocate (WORK,W_EG)
+!$omp end parallel
 C
       do I = 1,N
-        call XMXV(BA(1,1,I),M,X(1,I),M,R(1,I+1))
-        call XMXV(BB(1,1,I+1),M,X(1,I+1),M,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I+1),1)
-        call XMXV(BC(1,1,I),M,X(1,I+1),M,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I),1)
-C
-        call XMXV(BE(1,1,I),M,Y(1,I),MY,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I),1)
-        call XMXV(BH(1,1,I),M,Y(1,I),MY,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I+1),1)
-C
-        call XMXV(BF(1,1,I),MY,X(1,I),M,RY(1,I))
-        call XMXV(BG(1,1,I),MY,X(1,I+1),M,TMPY1)
-        call SAXPY(MY,1.0,TMPY1,1,RY(1,I),1)
-        call XMXV(BD(1,1,I),MY,Y(1,I),MY,TMPY2)
-        call SAXPY(MY,1.0,TMPY2,1,RY(1,I),1)
+        if (INFO_ARR(I) .ne. 0 .or. NZERO_ARR(I) .gt. 0) then
+          write (6,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT SURFACE',I,
+     &                ' INFO,NZERO =',INFO_ARR(I),NZERO_ARR(I)
+          write (iunit_16,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT',
+     &                       ' SURFACE',I,' INFO,NZERO =',INFO_ARR(I),
+     &                       NZERO_ARR(I)
+          lrun_error = .true.
+          deallocate (NNEG_ARR,NZERO_ARR,INFO_ARR)
+          return
+        end if
+        NYPNEG = NYPNEG + NNEG_ARR(I)
       end do
+      deallocate (NNEG_ARR,NZERO_ARR,INFO_ARR)
+      end subroutine reducty
+CUHS DECK REDUCTX
+      subroutine REDUCTX(B,C,IPIV_B,MD,ND,ND1)
+      use AUXINT
+      use COMPAM
+      use tpr_param, only: iunit_16, lrun_error, tpr_allocation_failure
+      implicit none
 C
-C      FILL IN RHS
+C.. Formal Arguments ..
+      integer MD,ND,ND1
+      integer IPIV_B(MD,ND1)
+      real B(MD,MD,ND1),C(MD,MD,ND)
 C
-      do J = 1,N+1
-        do I = 1,M
-          DX(I,J) = R(I,J)
+C.. Local Scalars ..
+      integer I,J,K,LWORK,NNEG_I,NZERO_I,INFO_I,INFO_S,ISTAT,
+     &        NNEG_Q,NZERO_Q,INFO_Q,NXP_TOP,NXP_BOT,ERR_TOP,ERR_BOT,
+     &        ERR_BLK_TOP,ERR_BLK_BOT
+      real WQUERY(1)
+C
+C.. Local Arrays ..
+      real, allocatable :: WORK1(:),WORK2(:),W1(:,:),W2(:,:)
+C
+C.. External Calls ..
+      external tpr_dgemm, tpr_dsytrf_inertia, tpr_dsytrs
+      intrinsic int, max
+C
+C ... Executable Statements ...
+C     Concurrent BABE (Burn-At-Both-Ends) symmetric block-tridiagonal
+C     elimination:
+C       Section 1 (REDTM): I = 1..NS2-1 touches B(:,:,1..NS2)
+C       Section 2 (REDBM): I = N..NS2+1 touches B(:,:,NS2+1..N+1)
+C     Disjoint for all N >= 1, followed by meeting 2x2 (NS2, NS2+1).
+C
+      WQUERY(1) = 0.0
+      call tpr_dsytrf_inertia('U',M,B(1,1,1),MD,IPIV_B(1,1),
+     &                        WQUERY,-1,NNEG_Q,NZERO_Q,INFO_Q)
+      LWORK = max(1, M*64)
+      if (INFO_Q .eq. 0 .and. WQUERY(1) .gt. 0.0 .and.
+     &    WQUERY(1) .lt. 1.0e8) then
+        LWORK = max(LWORK, int(WQUERY(1)))
+      end if
+C
+      allocate (WORK1(LWORK),WORK2(LWORK),W1(M,M),W2(M,M),stat=ISTAT)
+      if (ISTAT .ne. 0) call tpr_allocation_failure(
+     &     'REDUCTX WORK',ISTAT)
+C
+      NXP_TOP = 0
+      NXP_BOT = 0
+      ERR_TOP = 0
+      ERR_BOT = 0
+      ERR_BLK_TOP = 0
+      ERR_BLK_BOT = 0
+C
+!$omp parallel sections default(none)
+!$omp& shared(N,M,MD,NS2,LWORK,B,C,IPIV_B,WORK1,WORK2,W1,W2,
+!$omp&        NXP_TOP,NXP_BOT,ERR_TOP,ERR_BOT,ERR_BLK_TOP,ERR_BLK_BOT)
+!$omp& private(I,J,K,NNEG_I,NZERO_I,INFO_I,INFO_S)
+!$omp section
+      do I = 1,NS2-1
+        call tpr_dsytrf_inertia('U',M,B(1,1,I),MD,IPIV_B(1,I),
+     &                          WORK1,LWORK,NNEG_I,NZERO_I,INFO_I)
+        if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
+          ERR_TOP = 1
+          ERR_BLK_TOP = I
+          exit
+        end if
+        NXP_TOP = NXP_TOP + NNEG_I
+        do K = 1,M
+          do J = 1,M
+            W1(J,K) = C(J,K,I)
+          end do
+        end do
+        call tpr_dsytrs('U',M,M,B(1,1,I),MD,IPIV_B(1,I),W1,M,INFO_S)
+        if (INFO_S .ne. 0) then
+          ERR_TOP = 1
+          ERR_BLK_TOP = I
+          exit
+        end if
+        call tpr_dgemm('T','N',M,M,M,-1.0,C(1,1,I),MD,W1,M,
+     &                 1.0,B(1,1,I+1),MD)
+      end do
+!$omp section
+      do I = N,NS2+1,-1
+        call tpr_dsytrf_inertia('U',M,B(1,1,I+1),MD,IPIV_B(1,I+1),
+     &                          WORK2,LWORK,NNEG_I,NZERO_I,INFO_I)
+        if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
+          ERR_BOT = 1
+          ERR_BLK_BOT = I+1
+          exit
+        end if
+        NXP_BOT = NXP_BOT + NNEG_I
+        do K = 1,M
+          do J = 1,M
+            W2(J,K) = C(K,J,I)
+          end do
+        end do
+        call tpr_dsytrs('U',M,M,B(1,1,I+1),MD,IPIV_B(1,I+1),
+     &                  W2,M,INFO_S)
+        if (INFO_S .ne. 0) then
+          ERR_BOT = 1
+          ERR_BLK_BOT = I+1
+          exit
+        end if
+        call tpr_dgemm('N','N',M,M,M,-1.0,C(1,1,I),MD,W2,M,
+     &                 1.0,B(1,1,I),MD)
+      end do
+!$omp end parallel sections
+C
+      if (ERR_TOP .ne. 0 .or. ERR_BOT .ne. 0) then
+        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
+     &              ERR_BLK_TOP,ERR_BLK_BOT
+        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
+     &                     ERR_BLK_TOP,ERR_BLK_BOT
+        lrun_error = .true.
+        deallocate (WORK1,WORK2,W1,W2)
+        return
+      end if
+C
+      NXPNEG = NXPNEG + NXP_TOP + NXP_BOT
+C
+C     REDUCT MEETING 2x2 SYSTEM (NS2, NS2+1)
+C
+      call tpr_dsytrf_inertia('U',M,B(1,1,NS2),MD,IPIV_B(1,NS2),
+     &                        WORK1,LWORK,NNEG_I,NZERO_I,INFO_I)
+      if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
+        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
+     &              ' INFO,NZERO =',INFO_I,NZERO_I
+        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
+     &                     ' INFO,NZERO =',INFO_I,NZERO_I
+        lrun_error = .true.
+        deallocate (WORK1,WORK2,W1,W2)
+        return
+      end if
+      NXPNEG = NXPNEG + NNEG_I
+      do K = 1,M
+        do J = 1,M
+          W1(J,K) = C(J,K,NS2)
         end do
       end do
+      call tpr_dsytrs('U',M,M,B(1,1,NS2),MD,IPIV_B(1,NS2),W1,M,INFO_S)
+      if (INFO_S .ne. 0) then
+        write (6,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,INFO_S
+        write (iunit_16,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,INFO_S
+        lrun_error = .true.
+        deallocate (WORK1,WORK2,W1,W2)
+        return
+      end if
+      call tpr_dgemm('T','N',M,M,M,-1.0,C(1,1,NS2),MD,W1,M,
+     &               1.0,B(1,1,NS2+1),MD)
 C
-      do J = 1,N
-        do I = 1,MY
-          DY(I,J) = RY(I,J)
-        end do
+      call tpr_dsytrf_inertia('U',M,B(1,1,NS2+1),MD,IPIV_B(1,NS2+1),
+     &                        WORK1,LWORK,NNEG_I,NZERO_I,INFO_I)
+      if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
+        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2+1,
+     &              ' INFO,NZERO =',INFO_I,NZERO_I
+        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2+1,
+     &                     ' INFO,NZERO =',INFO_I,NZERO_I
+        lrun_error = .true.
+        deallocate (WORK1,WORK2,W1,W2)
+        return
+      end if
+      NXPNEG = NXPNEG + NNEG_I
+      deallocate (WORK1,WORK2,W1,W2)
+      end subroutine reductx
+CUHS DECK UBXRHSL
+      subroutine UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
+      use COMPAM
+      implicit none
+C
+C.. Formal Arguments ..
+      integer MD,ND,ND1,MDY,NI_RHS
+      real BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS),
+     &     DX(MD,ND1),DY(MDY,ND),X(MD,ND1),Y(MDY,ND)
+C
+C.. Local Scalars ..
+      integer I,K,KM,NB_RHS
+C
+C.. External Calls ..
+      external tpr_dgemv
+      intrinsic min
+C
+C ... Executable Statements ...
+C     Compute (DX, DY) = B_rhs * (X, Y) on compressed plasma RHS blocks.
+      NB_RHS = min(NI_RHS, N)
+C
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,NB_RHS,BB,BC,BE,BG,X,Y,DX)
+!$omp& private(I,K,KM) schedule(static)
+      do K = 1,N+1
+        if (K .le. NB_RHS+1) then
+          call tpr_dgemv('N',M,M,1.0,BB(1,1,K),MD,X(1,K),1,
+     &                   0.0,DX(1,K),1)
+          if (K .ge. 2) then
+            KM = K - 1
+            call tpr_dgemv('T',M,M,1.0,BC(1,1,KM),MD,X(1,KM),1,
+     &                     1.0,DX(1,K),1)
+            call tpr_dgemv('T',MY,M,1.0,BG(1,1,KM),MDY,Y(1,KM),1,
+     &                     1.0,DX(1,K),1)
+          end if
+          if (K .le. NB_RHS) then
+            call tpr_dgemv('N',M,M,1.0,BC(1,1,K),MD,X(1,K+1),1,
+     &                     1.0,DX(1,K),1)
+            call tpr_dgemv('N',M,MY,1.0,BE(1,1,K),MD,Y(1,K),1,
+     &                     1.0,DX(1,K),1)
+          end if
+        else
+          do I = 1,M
+            DX(I,K) = 0.0
+          end do
+        end if
       end do
+!$omp end parallel do
+C
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,NB_RHS,BD,BE,BG,X,Y,DY)
+!$omp& private(I,K) schedule(static)
+      do K = 1,N
+        if (K .le. NB_RHS) then
+          call tpr_dgemv('T',M,MY,1.0,BE(1,1,K),MD,X(1,K),1,
+     &                   0.0,DY(1,K),1)
+          call tpr_dgemv('N',MY,M,1.0,BG(1,1,K),MDY,X(1,K+1),1,
+     &                   1.0,DY(1,K),1)
+          call tpr_dgemv('N',MY,MY,1.0,BD(1,1,K),MDY,Y(1,K),1,
+     &                   1.0,DY(1,K),1)
+        else
+          do I = 1,MY
+            DY(I,K) = 0.0
+          end do
+        end if
+      end do
+!$omp end parallel do
       end subroutine ubxrhs
 CUHS DECK REDY
-      subroutine REDY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine REDY(D,E,G,IPIV_D,DX,DY,MD,ND,ND1,MDY)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      integer IPIV_D(MDY,ND)
+      real D(MDY,MDY,ND),E(MD,MDY,ND),G(MDY,MD,ND),
+     &     DX(MD,ND1),DY(MDY,ND)
+C
+C.. Local Scalars ..
+      integer I,J,INFO_S
+C
+C.. Local Arrays ..
+      real TMP_Y(MDY)
 C
 C.. External Calls ..
-      external RHSYBM, RHSYTM, SAXPY, XMXV
+      external tpr_dgemv, tpr_dsytrs
 C
 C ... Executable Statements ...
+C     Two-phase red-black Y-reduction of RHS (race-free, deterministic).
+!$omp parallel default(none)
+!$omp& shared(N,M,MY,MD,MDY,D,E,G,IPIV_D,DX,DY)
+!$omp& private(I,J,INFO_S,TMP_Y)
 C
+!$omp do schedule(static)
+      do I = 1,N,2
+        do J = 1,MY
+          TMP_Y(J) = DY(J,I)
+        end do
+        call tpr_dsytrs('U',MY,1,D(1,1,I),MDY,IPIV_D(1,I),
+     &                  TMP_Y,MDY,INFO_S)
+        call tpr_dgemv('N',M,MY,-1.0,E(1,1,I),MD,TMP_Y,1,1.0,DX(1,I),1)
+        call tpr_dgemv('T',MY,M,-1.0,G(1,1,I),MDY,TMP_Y,1,
+     &                 1.0,DX(1,I+1),1)
+      end do
+!$omp end do
 C
-C     PREPARE THE TASK ARRAYS
+!$omp do schedule(static)
+      do I = 2,N,2
+        do J = 1,MY
+          TMP_Y(J) = DY(J,I)
+        end do
+        call tpr_dsytrs('U',MY,1,D(1,1,I),MDY,IPIV_D(1,I),
+     &                  TMP_Y,MDY,INFO_S)
+        call tpr_dgemv('N',M,MY,-1.0,E(1,1,I),MD,TMP_Y,1,1.0,DX(1,I),1)
+        call tpr_dgemv('T',MY,M,-1.0,G(1,1,I),MDY,TMP_Y,1,
+     &                 1.0,DX(1,I+1),1)
+      end do
+!$omp end do
 C
-C--sh-000831         ITSKTM(1)=3
-C--sh-000831         ITSKTM(3)='TASK 2'
-C--sh-000831         ITSKBM(1)=3
-C--sh-000831         ITSKBM(3)='TASK 1'
-C
-C     ELIMINATE Y
-C     ***********
-C
-C     LOOP FORWARD (TOP->MIDDLE)
-C
-CUHS     CALL TSKSTART(ITSKBM,RHSYBM)
-      call RHSYBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-      call RHSYTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR COMPLETION OF REDUCTION
-C
-CUHS     CALL TSKWAIT(ITSKBM)
-C
-C     ELIMINATE Y(N/2)
-C
-C     DX = DX - E * D-1 * DY
-C
-      call XMXV(D(1,1,NS2),MY,DY(1,NS2),MY,DTY1)
-      call XMXV(E(1,1,NS2),M,DTY1,MY,DTTY1)
-      call SAXPY(M,-1.0,DTTY1,1,DX(1,NS2),1)
-C
-C     DX = DX - H * D-1 * DY
-C
-      call XMXV(H(1,1,NS2),M,DTY1,MY,DTTY1)
-C
-      call SAXPY(M,-1.0,DTTY1,1,DX(1,NS2+1),1)
+!$omp end parallel
       end subroutine redy
-CUHS DECK RHSYTM
-      subroutine RHSYTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MD),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),
-     &     ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     ELIMINATE Y
-C
-C     DX = DX - E * D-1 * DY
-C
-      do I = 1,NS2-1
-        call XMXV(D(1,1,I),MY,DY(1,I),MY,DTY1)
-        call XMXV(E(1,1,I),M,DTY1,MY,DTTY1)
-        call SAXPY(M,-1.0,DTTY1,1,DX(1,I),1)
-C
-C     DX = DX - H * D-1 * DY
-C
-        call XMXV(H(1,1,I),M,DTY1,MY,DTTY1)
-        call SAXPY(M,-1.0,DTTY1,1,DX(1,I+1),1)
-      end do
-      end subroutine rhsytm
-CUHS DECK RHSYBM
-      subroutine RHSYBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),
-     &     ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     ELIMINATE Y
-C
-C     DX = DX - E * D-1 * DY
-C
-      do I = N,NS2+1,-1
-        call XMXV(D(1,1,I),MY,DY(1,I),MY,DTY2)
-        call XMXV(E(1,1,I),M,DTY2,MY,DTTY2)
-        call SAXPY(M,-1.0,DTTY2,1,DX(1,I),1)
-C
-C     DX = DX - H * D-1 * DY
-C
-        call XMXV(H(1,1,I),M,DTY2,MY,DTTY2)
-        call SAXPY(M,-1.0,DTTY2,1,DX(1,I+1),1)
-      end do
-      end subroutine rhsybm
 CUHS DECK REDX
-      subroutine REDX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine REDX(B,C,IPIV_B,DX,MD,ND,ND1)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-!RG      integer ND,MD,ND1,MDY,SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY),
-!RG     &        NA,NCASE
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),CTY2(MD,MDY),DT2(MD),
-     &     DTT2(MD),DTY2(MDY),DTTY2(MD),ALAM,ALNORM,RNORM,XNORM,
-     &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C
-C.. External Calls ..
-      external RHSXBM, RHSXTM, SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C     PREPARE THE TASK ARRAYS
-C
-C--sh-000831         ITSKTM(1)=3
-C--sh-000831         ITSKTM(3)='TASK 2'
-C--sh-000831         ITSKBM(1)=3
-C--sh-000831         ITSKBM(3)='TASK 1'
-C
-C     REDUCTION FOR X
-C     ***************
-C
-C     LOOP FORWARD (TOP->MIDDLE)
-C
-CUHS     CALL TSKSTART(ITSKBM,RHSXBM)
-      call RHSXBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-      call RHSXTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR COMPLETION OF REDUCTION
-C
-CUHS     CALL TSKWAIT(ITSKBM)
-C
-C     REDUCT FOR LAST 2 RHS VECTORS
-C
-      call XMXV(B(1,1,NS2),M,DX(1,NS2),M,DT1)
-      call XMXV(A(1,1,NS2),M,DT1,M,DTT1)
-C
-      call SAXPY(M,-1.0,DTT1,1,DX(1,NS2+1),1)
-      end subroutine redx
-CUHS DECK RHSXTM
-      subroutine RHSXTM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),
-     &     ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1
+      integer IPIV_B(MD,ND1)
+      real B(MD,MD,ND1),C(MD,MD,ND),DX(MD,ND1)
 C
 C.. Local Scalars ..
-      integer I
+      integer I,J,INFO_S
+C
+C.. Local Arrays ..
+      real TMP1(MD),TMP2(MD)
 C
 C.. External Calls ..
-      external SAXPY, XMXV
+      external tpr_dgemv, tpr_dsytrs
 C
 C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (TOP->MIDDLE)
-C
+!$omp parallel sections default(none)
+!$omp& shared(N,M,MD,NS2,B,C,IPIV_B,DX,TMP1,TMP2)
+!$omp& private(I,J,INFO_S)
+!$omp section
       do I = 1,NS2-1
-        call XMXV(B(1,1,I),M,DX(1,I),M,DT1)
-        call XMXV(A(1,1,I),M,DT1,M,DTT1)
-        call SAXPY(M,-1.0,DTT1,1,DX(1,I+1),1)
+        do J = 1,M
+          TMP1(J) = DX(J,I)
+        end do
+        call tpr_dsytrs('U',M,1,B(1,1,I),MD,IPIV_B(1,I),TMP1,MD,INFO_S)
+        call tpr_dgemv('T',M,M,-1.0,C(1,1,I),MD,TMP1,1,1.0,DX(1,I+1),1)
       end do
-      end subroutine rhsxtm
-CUHS DECK RHSXBM
-      subroutine RHSXBM(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-!RG      integer SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real SC1(2*MD),SCY1(2*MDY),SC2(2*MD),SCY2(2*MDY)
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),
-     &     ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     REDUCTION (BOTTOM-> MIDDLE)
-C
+!$omp section
       do I = N,NS2+1,-1
-        call XMXV(B(1,1,I+1),M,DX(1,I+1),M,DT2)
-        call XMXV(C(1,1,I),M,DT2,M,DTT2)
-        call SAXPY(M,-1.0,DTT2,1,DX(1,I),1)
+        do J = 1,M
+          TMP2(J) = DX(J,I+1)
+        end do
+        call tpr_dsytrs('U',M,1,B(1,1,I+1),MD,IPIV_B(1,I+1),
+     &                  TMP2,MD,INFO_S)
+        call tpr_dgemv('N',M,M,-1.0,C(1,1,I),MD,TMP2,1,1.0,DX(1,I),1)
       end do
-      end subroutine rhsxbm
+!$omp end parallel sections
+C
+      do J = 1,M
+        TMP1(J) = DX(J,NS2)
+      end do
+      call tpr_dsytrs('U',M,1,B(1,1,NS2),MD,IPIV_B(1,NS2),
+     &                TMP1,MD,INFO_S)
+      call tpr_dgemv('T',M,M,-1.0,C(1,1,NS2),MD,TMP1,1,
+     &               1.0,DX(1,NS2+1),1)
+      end subroutine redx
 CUHS DECK COUNT
       subroutine COUNT(KPNEG,KP,KDP,KB,PIVOT)
-C
-C.. Implicits ..
       implicit none
-C
-C.. Formal Arguments ..
-C.. In/Out Status: Read, Not Written ..
-      integer KDP
-C.. In/Out Status: Maybe Read, Maybe Written ..
-      integer KPNEG
-C.. In/Out Status: Read, Not Written ..
-      integer KP
-C.. In/Out Status: Not Read, Not Written ..
-      integer KB
-C.. In/Out Status: Maybe Read, Not Written ..
+      integer KDP,KPNEG,KP,KB,I
       real PIVOT(KDP)
-C
-C.. Local Scalars ..
-      integer I
-C
-C ... Executable Statements ...
-C
-C
       do I = 1,KP
         if (PIVOT(I) .lt. 0.) then
           KPNEG = KPNEG + 1
@@ -1934,416 +1203,106 @@ C
       end do
       end subroutine count
 CUHS DECK SOLVEX
-      subroutine SOLVEX(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine SOLVEX(B,C,IPIV_B,DX,X,MD,ND,ND1)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1
+      integer IPIV_B(MD,ND1)
+      real B(MD,MD,ND1),C(MD,MD,ND),DX(MD,ND1),X(MD,ND1)
+C
+C.. Local Scalars ..
+      integer I,J,INFO_S
 C
 C.. External Calls ..
-      external RESMB, RESMT, SAXPY, XMXV
+      external tpr_dgemv, tpr_dsytrs
 C
 C ... Executable Statements ...
+C     Backsolve meeting 2x2 system (NS2, NS2+1).
+      do J = 1,M
+        X(J,NS2+1) = DX(J,NS2+1)
+      end do
+      call tpr_dsytrs('U',M,1,B(1,1,NS2+1),MD,IPIV_B(1,NS2+1),
+     &                X(1,NS2+1),MD,INFO_S)
 C
+      call tpr_dgemv('N',M,M,-1.0,C(1,1,NS2),MD,X(1,NS2+1),1,
+     &               1.0,DX(1,NS2),1)
+      do J = 1,M
+        X(J,NS2) = DX(J,NS2)
+      end do
+      call tpr_dsytrs('U',M,1,B(1,1,NS2),MD,IPIV_B(1,NS2),
+     &                X(1,NS2),MD,INFO_S)
 C
-C     PREPARE THE TASK ARRAYS
-C
-C--sh-000831         ITSKMT(1)=3
-C--sh-000831         ITSKMT(3)='TASK4'
-C--sh-000831         ITSKMB(1)=3
-C--sh-000831         ITSKMB(3)='TASK3'
-C
-C        BACKSOLVE FOR X
-C        ***************
-C
-C        BACKSOLVE THE 2*2 SYSTEM
-C
-      call XMXV(B(1,1,NS2+1),M,DX(1,NS2+1),M,X(1,NS2+1))
-C
-      call XMXV(C(1,1,NS2),M,X(1,NS2+1),M,DT1)
-      call SAXPY(M,-1.0,DT1,1,DX(1,NS2),1)
-      call XMXV(B(1,1,NS2),M,DX(1,NS2),M,X(1,NS2))
-C
-C        RESOLUTION
-C
-CUHS     CALL TSKSTART(ITSKMB,RESMB)
-      call RESMB(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
-     &           DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,CTY1,
-     &           DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,DT2,
-     &           DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,
-     &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &           SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR THE COMPLETION OF RESOLUTION
-C
-CUHS     CALL TSKWAIT(ITSKMB)
-C
-      call RESMT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,CI,
-     &           DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,CTY1,
-     &           DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,DT2,
-     &           DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,
-     &           XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &           SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+!$omp parallel sections default(none)
+!$omp& shared(N,M,MD,NS2,B,C,IPIV_B,DX,X)
+!$omp& private(I,J,INFO_S)
+!$omp section
+      do I = NS2-1,1,-1
+        call tpr_dgemv('N',M,M,-1.0,C(1,1,I),MD,X(1,I+1),1,
+     &                 1.0,DX(1,I),1)
+        do J = 1,M
+          X(J,I) = DX(J,I)
+        end do
+        call tpr_dsytrs('U',M,1,B(1,1,I),MD,IPIV_B(1,I),
+     &                  X(1,I),MD,INFO_S)
+      end do
+!$omp section
+      do I = NS2+1,N
+        call tpr_dgemv('T',M,M,-1.0,C(1,1,I),MD,X(1,I),1,
+     &                 1.0,DX(1,I+1),1)
+        do J = 1,M
+          X(J,I+1) = DX(J,I+1)
+        end do
+        call tpr_dsytrs('U',M,1,B(1,1,I+1),MD,IPIV_B(1,I+1),
+     &                  X(1,I+1),MD,INFO_S)
+      end do
+!$omp end parallel sections
       end subroutine solvex
-CUHS DECK RESMT
-      subroutine RESMT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     RESOLUTION (MIDDLE->TOP)
-C
-      do I = NS2-1,1,-1
-        call XMXV(C(1,1,I),M,X(1,I+1),M,DT1)
-        call SAXPY(M,-1.0,DT1,1,DX(1,I),1)
-        call XMXV(B(1,1,I),M,DX(1,I),M,X(1,I))
-      end do
-      end subroutine resmt
-CUHS DECK RESMB
-      subroutine RESMB(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     RESOLUTION (MIDDLE->BOTTOM)
-C
-      do I = NS2+1,N
-        call XMXV(A(1,1,I),M,X(1,I),M,DT2)
-        call SAXPY(M,-1.0,DT2,1,DX(1,I+1),1)
-        call XMXV(B(1,1,I+1),M,DX(1,I+1),M,X(1,I+1))
-      end do
-      end subroutine resmb
 CUHS DECK SOLVEY
-      subroutine SOLVEY(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine SOLVEY(D,E,G,IPIV_D,DY,X,Y,MD,ND,ND1,MDY)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      integer IPIV_D(MDY,ND)
+      real D(MDY,MDY,ND),E(MD,MDY,ND),G(MDY,MD,ND),
+     &     DY(MDY,ND),X(MD,ND1),Y(MDY,ND)
+C
+C.. Local Scalars ..
+      integer I,J,INFO_S
 C
 C.. External Calls ..
-      external RESYMB, RESYMT, SAXPY, XMXV
+      external tpr_dgemv, tpr_dsytrs
 C
 C ... Executable Statements ...
-C
-C
-C     PREPARE THE TASK ARRAYS
-C
-C--sh-000831         ITSKMT(1)=3
-C--sh-000831         ITSKMT(3)='TASK4'
-C--sh-000831         ITSKMB(1)=3
-C--sh-000831         ITSKMB(3)='TASK3'
-C
-C     BACKSOLVE FOR Y
-C     ***************
-C
-C        SOLVE FOR Y(N/2)
-C
-      call XMXV(F(1,1,NS2),MY,X(1,NS2),M,DTY1)
-      call SAXPY(MY,-1.0,DTY1,1,DY(1,NS2),1)
-      call XMXV(G(1,1,NS2),MY,X(1,NS2+1),M,DTY1)
-      call SAXPY(MY,-1.0,DTY1,1,DY(1,NS2),1)
-      call XMXV(D(1,1,NS2),MY,DY(1,NS2),MY,Y(1,NS2))
-C
-C        SOLVE FOR Y
-C
-CUHS     CALL TSKSTART(ITSKMB,RESYMB)
-      call RESYMB(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-C     WAIT FOR THE COMPLETION OF RESOLUTION
-C
-CUHS     CALL TSKWAIT(ITSKMB)
-C
-      call RESYMT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &            CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &            CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,CTY2,
-     &            DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,XNORM,
-     &            X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,
-     &            AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,D,E,G,IPIV_D,DY,X,Y)
+!$omp& private(I,J,INFO_S) schedule(static)
+      do I = 1,N
+        do J = 1,MY
+          Y(J,I) = DY(J,I)
+        end do
+        call tpr_dgemv('T',M,MY,-1.0,E(1,1,I),MD,X(1,I),1,1.0,Y(1,I),1)
+        call tpr_dgemv('N',MY,M,-1.0,G(1,1,I),MDY,X(1,I+1),1,
+     &                 1.0,Y(1,I),1)
+        call tpr_dsytrs('U',MY,1,D(1,1,I),MDY,IPIV_D(1,I),
+     &                  Y(1,I),MDY,INFO_S)
+      end do
+!$omp end parallel do
       end subroutine solvey
-CUHS DECK RESYMT
-      subroutine RESYMT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     RESOLUTION (MIDDLE->TOP)
-C
-      do I = NS2-1,1,-1
-        call XMXV(F(1,1,I),MY,X(1,I),M,DTY1)
-        call SAXPY(MY,-1.0,DTY1,1,DY(1,I),1)
-        call XMXV(G(1,1,I),MY,X(1,I+1),M,DTY1)
-        call SAXPY(MY,-1.0,DTY1,1,DY(1,I),1)
-        call XMXV(D(1,1,I),MY,DY(1,I),MY,Y(1,I))
-      end do
-      end subroutine resymt
-CUHS DECK RESYMB
-      subroutine RESYMB(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C.. Local Scalars ..
-      integer I
-C
-C.. External Calls ..
-      external SAXPY, XMXV
-C
-C ... Executable Statements ...
-C
-C
-C
-C     RESOLUTION (MIDDLE->BOTTOM)
-C
-      do I = NS2+1,N
-        call XMXV(F(1,1,I),MY,X(1,I),M,DTY2)
-        call SAXPY(MY,-1.0,DTY2,1,DY(1,I),1)
-        call XMXV(G(1,1,I),MY,X(1,I+1),M,DTY2)
-        call SAXPY(MY,-1.0,DTY2,1,DY(1,I),1)
-        call XMXV(D(1,1,I),MY,DY(1,I),MY,Y(1,I))
-      end do
-      end subroutine resymb
 CUHS DECK STPFWD
-      subroutine STPFWD(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
+      subroutine STPFWD(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use AUXINT
       use COMPAM
-C
-C.. Implicits ..
+      use tpr_param, only: iunit_16, lrun_error
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      real XNORM,X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
       integer J,K
@@ -2352,11 +1311,7 @@ C.. Intrinsic Functions ..
       intrinsic ABS, SQRT
 C
 C ... Executable Statements ...
-C
-C
-C
-C     NORMALIZE VECTOR
-C
+C     Deterministic sequential norm accumulation.
       XNORM = 0.0
       do K = 1,N+1
         do J = 1,M
@@ -2368,9 +1323,13 @@ C
           XNORM = XNORM + Y(J,K)**2
         end do
       end do
+      if (.not. ieee_is_finite(XNORM) .or. XNORM .le. 0.0) then
+        write (6,*) ' PAMERA STPFWD: INVALID EIGENVECTOR NORM =',XNORM
+        write (iunit_16,*) ' PAMERA STPFWD: INVALID NORM =',XNORM
+        lrun_error = .true.
+        return
+      end if
       XNORM = SQRT(XNORM)
-C
-C     REDEFINE RHS
 C
       NXCOMP = 0
       NYCOMP = 0
@@ -2396,288 +1355,132 @@ C
       end do
       end subroutine stpfwd
 CUHS DECK CONTROL
-      subroutine CONTROL(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                   AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                   BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,
-     &                   BT2,BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,
-     &                   SCY2,ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,
-     &                   XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,
-     &                   SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine CONTROL(BI,CI,DI,EI,GI,DIX,DIY,R,RY,RNORM,XNORM,X,Y,
+     &                   MD,ND,ND1,MDY)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),TMP1(MD),
-     &     TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY
+      real BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),
+     &     RNORM,XNORM,X(MD,ND1),Y(MDY,ND)
 C
 C.. Local Scalars ..
-      integer I,J
+      integer I,K,KM
 C
 C.. External Calls ..
-      external SAXPY, XMXV
+      external tpr_dgemv
 C
 C.. Intrinsic Functions ..
       intrinsic SQRT
 C
 C ... Executable Statements ...
+C     MULTIPLY R = A * X ON COMPRESSED SYMMETRIC BLOCKS
 C
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,BI,CI,EI,GI,X,Y,R)
+!$omp& private(K,KM) schedule(static)
+      do K = 1,N+1
+        call tpr_dgemv('N',M,M,1.0,BI(1,1,K),MD,X(1,K),1,0.0,R(1,K),1)
+        if (K .ge. 2) then
+          KM = K - 1
+          call tpr_dgemv('T',M,M,1.0,CI(1,1,KM),MD,X(1,KM),1,
+     &                   1.0,R(1,K),1)
+          call tpr_dgemv('T',MY,M,1.0,GI(1,1,KM),MDY,Y(1,KM),1,
+     &                   1.0,R(1,K),1)
+        end if
+        if (K .le. N) then
+          call tpr_dgemv('N',M,M,1.0,CI(1,1,K),MD,X(1,K+1),1,
+     &                   1.0,R(1,K),1)
+          call tpr_dgemv('N',M,MY,1.0,EI(1,1,K),MD,Y(1,K),1,
+     &                   1.0,R(1,K),1)
+        end if
+      end do
+!$omp end parallel do
 C
-C     MULTIPLY R=A*X
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,DI,EI,GI,X,Y,RY)
+!$omp& private(K) schedule(static)
+      do K = 1,N
+        call tpr_dgemv('T',M,MY,1.0,EI(1,1,K),MD,X(1,K),1,
+     &                 0.0,RY(1,K),1)
+        call tpr_dgemv('N',MY,M,1.0,GI(1,1,K),MDY,X(1,K+1),1,
+     &                 1.0,RY(1,K),1)
+        call tpr_dgemv('N',MY,MY,1.0,DI(1,1,K),MDY,Y(1,K),1,
+     &                 1.0,RY(1,K),1)
+      end do
+!$omp end parallel do
 C
-      do J = 1,N+1
+      do K = 1,N+1
         do I = 1,M
-          R(I,J) = 0.0
+          R(I,K) = DIX(I,K) - R(I,K)
         end do
       end do
-C
-      do J = 1,N
+      do K = 1,N
         do I = 1,MY
-          RY(I,J) = 0.0
+          RY(I,K) = DIY(I,K) - RY(I,K)
         end do
       end do
-C
-      call XMXV(BI(1,1,1),M,X(1,1),M,R(1,1))
-C
-      do I = 1,N
-        call XMXV(AI(1,1,I),M,X(1,I),M,R(1,I+1))
-        call XMXV(BI(1,1,I+1),M,X(1,I+1),M,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I+1),1)
-        call XMXV(CI(1,1,I),M,X(1,I+1),M,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I),1)
-C
-        call XMXV(EI(1,1,I),M,Y(1,I),MY,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I),1)
-        call XMXV(HI(1,1,I),M,Y(1,I),MY,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I+1),1)
-C
-        call XMXV(FI(1,1,I),MY,X(1,I),M,RY(1,I))
-        call XMXV(GI(1,1,I),MY,X(1,I+1),M,TMPY1)
-        call SAXPY(MY,1.0,TMPY1,1,RY(1,I),1)
-        call XMXV(DI(1,1,I),MY,Y(1,I),MY,TMPY2)
-        call SAXPY(MY,1.0,TMPY2,1,RY(1,I),1)
-      end do
-C
-C      PERFORM D-AP*X
-C
-      do J = 1,N+1
-        do I = 1,M
-          R(I,J) = DIX(I,J) - R(I,J)
-        end do
-      end do
-C
-      do J = 1,N
-        do I = 1,MY
-          RY(I,J) = DIY(I,J) - RY(I,J)
-        end do
-      end do
-C
-C     NORMS
 C
       XNORM = 0.0
       RNORM = 0.0
-      do J = 1,N+1
+      do K = 1,N+1
         do I = 1,M
-          XNORM = XNORM + X(I,J)**2
-          RNORM = RNORM + R(I,J)**2
+          XNORM = XNORM + X(I,K)**2
+          RNORM = RNORM + R(I,K)**2
         end do
       end do
-C
-      do J = 1,N
+      do K = 1,N
         do I = 1,MY
-          XNORM = XNORM + Y(I,J)**2
-          RNORM = RNORM + RY(I,J)**2
+          XNORM = XNORM + Y(I,K)**2
+          RNORM = RNORM + RY(I,K)**2
         end do
       end do
-C
       XNORM = SQRT(XNORM)
-C
       RNORM = SQRT(RNORM)
       end subroutine control
 CUHS DECK OUTPUT
-      subroutine OUTPUT(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE,RELRESID,RELGATE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine OUTPUT(ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE)
       use COMPAM
-C
-C.. Implicits ..
       implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C     RELRESID is EIGRESID's gating relative residual and RELGATE the
-C     SQRT(EPSPAM) value it was gated against, printed next to the
-C     RNORM backward-error receipt.
-      real RELGATE,RELRESID
-C
-C.. External Calls ..
+      real ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE
       external OUTEIG, OUTELS
-C
-C ... Executable Statements ...
-C
-C
-C
       if (NITMAX .eq. 1) then
-        call OUTELS(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE)
+        call OUTELS(RNORM,XNORM)
       end if
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /08/12/88/
-C
-C
       if (NITMAX .gt. 1) then
-        call OUTEIG(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,BI,
-     &              CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,CTE1,
-     &              CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,CTE2,
-     &              CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,ALNORM,RNORM,
-     &              XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,TMP1,TMP2,TMPY1,
-     &              TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,MDY,NA,NCASE,
-     &              RELRESID,RELGATE)
+        call OUTEIG(ALAM,ALNORM,RNORM,RELRESID,RELGATE)
       end if
       end subroutine output
 CUHS DECK OUTELS
-      subroutine OUTELS(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
+      subroutine OUTELS(RNORM,XNORM)
       use AUXINT
-      use COMPAM
-C
-C.. Implicits ..
       use tpr_param, only: iunit_16
       implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),
-     &     TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
-C
-C ... Executable Statements ...
-C
+      real RNORM,XNORM
  100  format (1x,'XNORM =',1pe10.5,3x,'RNORM =',f10.5)
-C
-C
       write (6,FMT = 100) XNORM, RNORM
       write (iunit_16,100) XNORM, RNORM
  120  format (
      &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i5,//1x,
      &'NUMBER OF NEGATIVE X - PIVOTS  =',i5,//1x,
      &'NUMBER OF NEGATIVE Y - PIVOTS  =',i5)
-C
       write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
       write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
       end subroutine outels
 CUHS DECK OUTEIG
-      subroutine OUTEIG(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,
-     &                  AI,BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,
-     &                  BTY1,CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,
-     &                  BTY2,CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,
-     &                  ALAM,ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,
-     &                  YPIVOT,TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,
-     &                  MD,ND,ND1,MDY,NA,NCASE,RELRESID,RELGATE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
+      subroutine OUTEIG(ALAM,ALNORM,RNORM,RELRESID,RELGATE)
       use AUXINT
       use COMPAM
-C
-C.. Implicits ..
       use tpr_param, only: iunit_16
       implicit none
-C
-C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),
-     &     YPIVOT(MDY),TMP1(MD),TMP2(MD),TMPY1(MDY),TMPY2(MDY),
-     &     AMAT,W,SCR1,SCR2
-C     RELRESID is EIGRESID's gating relative residual and RELGATE the
-C     SQRT(EPSPAM) value it was gated against.
-      real RELGATE,RELRESID
-C
-C ... Executable Statements ...
-C
+      real ALAM,ALNORM,RNORM,RELGATE,RELRESID
  100  format (
      &'1',/1x,'EIGENVALUE SHIFT              =',1pe15.5,//1x,
      &'RAYLEIGH QUOTIENT             =',e15.5,//1x,
      &'EIGENVALUE FROM NORMALIZATION =',e15.5)
-C
-C
       write (6,FMT = 100) AL0, ALAM, ALNORM
       write (iunit_16,100) AL0, ALAM, ALNORM
  110  format (
@@ -2711,168 +1514,172 @@ C
       write (iunit_16,150)
       end subroutine outeig
 CUHS DECK EIGEN                            LAST MODIFIED /12.12.88/
-      subroutine EIGEN(A,B,C,D,E,F,G,H,BA,BB,BC,BD,BE,BF,BG,BH,BL,BU,AI,
-     &                 BI,CI,DI,EI,FI,GI,HI,DX,DY,DIX,DIY,R,RY,BT1,BTY1,
-     &                 CTE1,CTY1,DT1,DTT1,DTY1,DTTY1,SC1,SCY1,BT2,BTY2,
-     &                 CTE2,CTY2,DT2,DTT2,DTY2,DTTY2,SC2,SCY2,ALAM,
-     &                 ALNORM,RNORM,XNORM,X,Y,XOLD,YOLD,XPIVOT,YPIVOT,
-     &                 TMP1,TMP2,TMPY1,TMPY2,AMAT,W,SCR1,SCR2,MD,ND,ND1,
-     &                 MDY,NA,NCASE)
-CCOMDECK COMBLAP  COMMON -> PARAMETERS                  /03/02/89/
-C
-      use AUXINT
+      subroutine EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,
+     &                 XNORM,X,Y,MD,ND,ND1,MDY,NI_RHS)
       use COMPAM
-C
-C.. Implicits ..
+      use tpr_param, only: tpr_allocation_failure
       implicit none
 C
 C.. Formal Arguments ..
-      integer ND,MD,ND1,MDY,NA,NCASE
-      real A(MD,MD,ND),B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
-     &     E(MD,MDY,ND),F(MDY,MD,ND),G(MDY,MD,ND),H(MD,MDY,ND),
-     &     BA(MD,MD,ND),BB(MD,MD,ND1),BC(MD,MD,ND),BD(MDY,MDY,ND),
-     &     BE(MD,MDY,ND),BF(MDY,MD,ND),BG(MDY,MD,ND),BH(MD,MDY,ND),
-     &     BL(MD,MD,ND),BU(MD,MD,ND),AI(MD,MD,ND),BI(MD,MD,ND1),
-     &     CI(MD,MD,ND),DI(MDY,MDY,ND),EI(MD,MDY,ND),FI(MDY,MD,ND),
-     &     GI(MDY,MD,ND),HI(MD,MDY,ND),DX(MD,ND1),DY(MDY,ND),
-     &     DIX(MD,ND1),DIY(MDY,ND),R(MD,ND1),RY(MDY,ND),BT1(MD,MD),
-     &     BTY1(MD,MD),CTE1(MD,MD),CTY1(MD,MDY),DT1(MD),DTT1(MD),
-     &     DTY1(MDY),DTTY1(MD)
-      real SC1(2*MD),SCY1(2*MDY),BT2(MD,MD),BTY2(MD,MD),CTE2(MD,MD),
-     &     CTY2(MD,MDY),DT2(MD),DTT2(MD),DTY2(MDY),DTTY2(MD),SC2(2*MD),
-     &     SCY2(2*MDY),ALAM,ALNORM,RNORM,XNORM,X(MD,ND1),Y(MDY,ND),
-     &     XOLD(MD,ND1),YOLD(MDY,ND),XPIVOT(MD),YPIVOT(MDY),TMP1(MD),
-     &     TMP2(MD),TMPY1(MDY),TMPY2(MDY),AMAT,W,SCR1,SCR2
+      integer MD,ND,ND1,MDY,NI_RHS
+      real BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &     BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS),
+     &     R(MD,ND1),RY(MDY,ND),ALAM,ALNORM,XNORM,
+     &     X(MD,ND1),Y(MDY,ND)
 C
 C.. Local Scalars ..
-      integer I,J,K
-      real ZA,ZAL
+      integer J,K,KM,NB_RHS,ISTAT
+      real ZA,ZAL,S_LOC
+C
+C.. Local Arrays ..
+      real, allocatable :: DOTX(:),DOTY(:)
 C
 C.. External Calls ..
-      external SAXPY, XMXV
+      external tpr_dgemv
+      intrinsic min
 C
 C ... Executable Statements ...
+C     COMPUTE RAYLEIGH QUOTIENT ALAM = (X^T A X) / (X^T B X)
+      NB_RHS = min(NI_RHS, N)
+      allocate (DOTX(N+1),DOTY(N),stat=ISTAT)
+      if (ISTAT .ne. 0) call tpr_allocation_failure('EIGEN WORK',ISTAT)
 C
-C
-C     COMPUTE RAYLEIGH QUOTIENT
-C
-C
-C     MULTIPLY R=A*X
-C
-      do J = 1,N+1
-        do I = 1,M
-          R(I,J) = 0.0
+C     1. R = A * X (compressed symmetric blocks BI, CI, DI, EI, GI)
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,BI,CI,EI,GI,X,Y,R,DOTX)
+!$omp& private(J,K,KM,S_LOC) schedule(static)
+      do K = 1,N+1
+        call tpr_dgemv('N',M,M,1.0,BI(1,1,K),MD,X(1,K),1,0.0,R(1,K),1)
+        if (K .ge. 2) then
+          KM = K - 1
+          call tpr_dgemv('T',M,M,1.0,CI(1,1,KM),MD,X(1,KM),1,
+     &                   1.0,R(1,K),1)
+          call tpr_dgemv('T',MY,M,1.0,GI(1,1,KM),MDY,Y(1,KM),1,
+     &                   1.0,R(1,K),1)
+        end if
+        if (K .le. N) then
+          call tpr_dgemv('N',M,M,1.0,CI(1,1,K),MD,X(1,K+1),1,
+     &                   1.0,R(1,K),1)
+          call tpr_dgemv('N',M,MY,1.0,EI(1,1,K),MD,Y(1,K),1,
+     &                   1.0,R(1,K),1)
+        end if
+        S_LOC = 0.0
+        do J = 1,M
+          S_LOC = S_LOC + X(J,K)*R(J,K)
         end do
+        DOTX(K) = S_LOC
       end do
+!$omp end parallel do
 C
-C--sh-000831      IF (LEIGPR.EQ.1) THEN
-C--sh-000831      WRITE(16,1000)
-C--sh-000831 1000 FORMAT(/'  EIGEN:'/
-C--sh-000831     $'   J'8X'X(1,J)'8X'X(2,J)'8X'Y(1,J)'8X'Y(2,J)'/)
-C--sh-000831C
-C--sh-000831      J=0
-C--sh-000831      WRITE(16,1001) J, X(1,1),X(2,1)
-C--sh-000831 1001 FORMAT(I4,104E14.6)
-C--sh-000831      DO 101 J = 1,N
-C--sh-000831  101 WRITE(16,1001) J, X(1,J+1),X(2,J+1), Y(1,J),Y(2,J)
-C--sh-000831      END IF
-C
-      do J = 1,N
-        do I = 1,MY
-          RY(I,J) = 0.0
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,DI,EI,GI,X,Y,RY,DOTY)
+!$omp& private(J,K,S_LOC) schedule(static)
+      do K = 1,N
+        call tpr_dgemv('T',M,MY,1.0,EI(1,1,K),MD,X(1,K),1,
+     &                 0.0,RY(1,K),1)
+        call tpr_dgemv('N',MY,M,1.0,GI(1,1,K),MDY,X(1,K+1),1,
+     &                 1.0,RY(1,K),1)
+        call tpr_dgemv('N',MY,MY,1.0,DI(1,1,K),MDY,Y(1,K),1,
+     &                 1.0,RY(1,K),1)
+        S_LOC = 0.0
+        do J = 1,MY
+          S_LOC = S_LOC + Y(J,K)*RY(J,K)
         end do
+        DOTY(K) = S_LOC
       end do
+!$omp end parallel do
 C
-      call XMXV(BI(1,1,1),M,X(1,1),M,R(1,1))
-C
-      do I = 1,N
-        call XMXV(AI(1,1,I),M,X(1,I),M,R(1,I+1))
-        call XMXV(BI(1,1,I+1),M,X(1,I+1),M,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I+1),1)
-        call XMXV(CI(1,1,I),M,X(1,I+1),M,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I),1)
-C
-        call XMXV(EI(1,1,I),M,Y(1,I),MY,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I),1)
-        call XMXV(HI(1,1,I),M,Y(1,I),MY,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I+1),1)
-C
-        call XMXV(FI(1,1,I),MY,X(1,I),M,RY(1,I))
-        call XMXV(GI(1,1,I),MY,X(1,I+1),M,TMPY1)
-        call SAXPY(MY,1.0,TMPY1,1,RY(1,I),1)
-        call XMXV(DI(1,1,I),MY,Y(1,I),MY,TMPY2)
-        call SAXPY(MY,1.0,TMPY2,1,RY(1,I),1)
-      end do
-C
-C     MULTIPLY ALAM = X(T) * R
-C
+C     Deterministic sequential reduction for numerator.
       ALAM = 0.0
       do K = 1,N+1
-        do J = 1,M
-          ALAM = ALAM + X(J,K)*R(J,K)
-        end do
+        ALAM = ALAM + DOTX(K)
       end do
       do K = 1,N
-        do J = 1,MY
-          ALAM = ALAM + Y(J,K)*RY(J,K)
-        end do
+        ALAM = ALAM + DOTY(K)
       end do
 C
-C     MULTIPLY R = B * X
-C
-      do J = 1,N+1
-        do I = 1,M
-          R(I,J) = 0.0
-        end do
-      end do
-C
-      do J = 1,N
-        do I = 1,MY
-          RY(I,J) = 0.0
-        end do
-      end do
-C
-      call XMXV(BB(1,1,1),M,X(1,1),M,R(1,1))
-C
-      do I = 1,N
-        call XMXV(BA(1,1,I),M,X(1,I),M,R(1,I+1))
-        call XMXV(BB(1,1,I+1),M,X(1,I+1),M,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I+1),1)
-        call XMXV(BC(1,1,I),M,X(1,I+1),M,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I),1)
-C
-        call XMXV(BE(1,1,I),M,Y(1,I),MY,TMP1)
-        call SAXPY(M,1.0,TMP1,1,R(1,I),1)
-        call XMXV(BH(1,1,I),M,Y(1,I),MY,TMP2)
-        call SAXPY(M,1.0,TMP2,1,R(1,I+1),1)
-C
-        call XMXV(BF(1,1,I),MY,X(1,I),M,RY(1,I))
-        call XMXV(BG(1,1,I),MY,X(1,I+1),M,TMPY1)
-        call SAXPY(MY,1.0,TMPY1,1,RY(1,I),1)
-        call XMXV(BD(1,1,I),MY,Y(1,I),MY,TMPY2)
-        call SAXPY(MY,1.0,TMPY2,1,RY(1,I),1)
-      end do
-C
-C     MULTIPLY ZA = X(T) * R
-C
-      ZA = 0.0
+C     2. R = B * X (active plasma blocks 1..NB_RHS only)
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,NB_RHS,BB,BC,BE,BG,X,Y,R,DOTX)
+!$omp& private(J,K,KM,S_LOC) schedule(static)
       do K = 1,N+1
-        do J = 1,M
-          ZA = ZA + X(J,K)*R(J,K)
-        end do
+        if (K .le. NB_RHS+1) then
+          call tpr_dgemv('N',M,M,1.0,BB(1,1,K),MD,X(1,K),1,
+     &                   0.0,R(1,K),1)
+          if (K .ge. 2) then
+            KM = K - 1
+            call tpr_dgemv('T',M,M,1.0,BC(1,1,KM),MD,X(1,KM),1,
+     &                     1.0,R(1,K),1)
+            call tpr_dgemv('T',MY,M,1.0,BG(1,1,KM),MDY,Y(1,KM),1,
+     &                     1.0,R(1,K),1)
+          end if
+          if (K .le. NB_RHS) then
+            call tpr_dgemv('N',M,M,1.0,BC(1,1,K),MD,X(1,K+1),1,
+     &                     1.0,R(1,K),1)
+            call tpr_dgemv('N',M,MY,1.0,BE(1,1,K),MD,Y(1,K),1,
+     &                     1.0,R(1,K),1)
+          end if
+          S_LOC = 0.0
+          do J = 1,M
+            S_LOC = S_LOC + X(J,K)*R(J,K)
+          end do
+          DOTX(K) = S_LOC
+        else
+          do J = 1,M
+            R(J,K) = 0.0
+          end do
+          DOTX(K) = 0.0
+        end if
       end do
+!$omp end parallel do
+C
+!$omp parallel do default(none)
+!$omp& shared(N,M,MY,MD,MDY,NB_RHS,BD,BE,BG,X,Y,RY,DOTY)
+!$omp& private(J,K,S_LOC) schedule(static)
       do K = 1,N
-        do J = 1,MY
-          ZA = ZA + Y(J,K)*RY(J,K)
-        end do
+        if (K .le. NB_RHS) then
+          call tpr_dgemv('T',M,MY,1.0,BE(1,1,K),MD,X(1,K),1,
+     &                   0.0,RY(1,K),1)
+          call tpr_dgemv('N',MY,M,1.0,BG(1,1,K),MDY,X(1,K+1),1,
+     &                   1.0,RY(1,K),1)
+          call tpr_dgemv('N',MY,MY,1.0,BD(1,1,K),MDY,Y(1,K),1,
+     &                   1.0,RY(1,K),1)
+          S_LOC = 0.0
+          do J = 1,MY
+            S_LOC = S_LOC + Y(J,K)*RY(J,K)
+          end do
+          DOTY(K) = S_LOC
+        else
+          do J = 1,MY
+            RY(J,K) = 0.0
+          end do
+          DOTY(K) = 0.0
+        end if
       end do
-      ALAM = ALAM / ZA
+!$omp end parallel do
+C
+C     Deterministic sequential reduction for denominator.
+      ZA = 0.0
+      do K = 1,NB_RHS+1
+        ZA = ZA + DOTX(K)
+      end do
+      do K = 1,NB_RHS
+        ZA = ZA + DOTY(K)
+      end do
+      deallocate (DOTX,DOTY)
+C
+      if (ZA .ne. 0.0) then
+        ALAM = ALAM / ZA
+      else
+        ALAM = 0.0
+      end if
 C
 C     CALCULATE ALNORM
 C
-      ZAL = 1. / XNORM
+      ZAL = 1.0 / XNORM
       ALNORM = AL0 + ZAL
-C
       if (ALAM .lt. AL0) then
         ALNORM = AL0 - ZAL
       end if
@@ -3227,6 +2034,228 @@ C     QUOTIENTPRODUCT evaluates A/(B*C) when that ratio is at most one.
       F = FRACTION(A)/(FRACTION(B)*FRACTION(C))
       QUOTIENTPRODUCT = SCALE(F,E)
       end function quotientproduct
+C     EIGRESID_SYM computes the exact same Frobenius backward error
+C     (RESIDUAL) and Rayleigh-quotient publication gate (RELRESID,
+C     RELGATE, RESIDUAL_OK) as EIGRESID on compressed symmetric blocks:
+C       AI=CI^T, FI=EI^T, HI=GI^T; BA=BC^T, BF=BE^T, BH=BG^T;
+C       RHS blocks are identically zero for surfaces I > NI_RHS.
+C     EIGRESID above is left untouched for standalone ABI/test parity.
+
+      subroutine EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,
+     &                        R,RY,RESIDUAL,RELRESID,RELGATE,
+     &                        RESIDUAL_OK,MD,ND,ND1,MDY,NI_RHS)
+      use COMPAM
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      implicit none
+C
+C.. Formal Arguments ..
+      integer MD,ND,ND1,MDY,NI_RHS
+      logical RESIDUAL_OK
+      real BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &     BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS),
+     &     ALAM,X(MD,ND1),Y(MDY,ND),R(MD,ND1),RY(MDY,ND),
+     &     RESIDUAL,RELRESID,RELGATE
+C
+C.. Local Scalars ..
+      integer NB_RHS
+      logical PRODUCTLE,TERM_A,TERM_B,VALUES_FINITE
+      real ABSALAM,ACOEF,ASCALE,ASSQ,BCOEF,BSCALE,BSSQ,BVSCALE,
+     &     BVSSQ,DENOMS,LOGHUGE,LOGPSCALE,LOGREL,LOGRES,LOGTINY,
+     &     PRODUCTQUOTIENT,QUOTIENTPRODUCT,RSCALE,RSSQ,XSCALE,XSSQ
+C
+C.. External Calls ..
+      external PENCILMXV_SYM,PRODUCTLE,PRODUCTQUOTIENT,QUOTIENTPRODUCT,
+     &         SCALEDSSQ,ZEROBLOCKS
+C
+C.. Intrinsic Functions ..
+      intrinsic ABS,EXP,HUGE,LOG,MIN,SIGN,SQRT,TINY
+C
+C ... Executable Statements ...
+C
+      RESIDUAL = HUGE(1.0)
+      RELRESID = HUGE(1.0)
+      RELGATE = HUGE(1.0)
+      RESIDUAL_OK = .false.
+      if (.not. ieee_is_finite(EPSPAM) .or. EPSPAM .le. 0.0) return
+      RELGATE = SQRT(EPSPAM)
+      if (.not. ieee_is_finite(ALAM)) return
+
+      NB_RHS = MIN(NI_RHS, ND)
+
+      XSCALE = 0.0
+      XSSQ = 1.0
+      VALUES_FINITE = .true.
+      call SCALEDSSQ(MD*ND1,X,XSCALE,XSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*ND,Y,XSCALE,XSSQ,VALUES_FINITE)
+      ASCALE = 0.0
+      ASSQ = 1.0
+      BSCALE = 0.0
+      BSSQ = 1.0
+C     AI=CI^T, FI=EI^T, HI=GI^T have identical element norms.
+      call SCALEDSSQ(MD*MD*ND,CI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND1,BI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MD*ND,CI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MDY*ND,DI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,EI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MD*MDY*ND,EI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,GI,ASCALE,ASSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*MD*ND,GI,ASCALE,ASSQ,VALUES_FINITE)
+C     BA=BC^T, BF=BE^T, BH=BG^T; vacuum RHS slices I > NB_RHS are zero.
+      if (NB_RHS .gt. 0) then
+        call SCALEDSSQ(MD*MD*NB_RHS,BC,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MD*MD*(NB_RHS+1),BB,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MD*MD*NB_RHS,BC,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MDY*MDY*NB_RHS,BD,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MD*MDY*NB_RHS,BE,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MD*MDY*NB_RHS,BE,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MDY*MD*NB_RHS,BG,BSCALE,BSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MDY*MD*NB_RHS,BG,BSCALE,BSSQ,VALUES_FINITE)
+      else
+        call SCALEDSSQ(MD*MD,BB,BSCALE,BSSQ,VALUES_FINITE)
+      end if
+
+      if (.not. VALUES_FINITE) return
+      ABSALAM = ABS(ALAM)
+      TERM_A = ASCALE .ne. 0.0
+      TERM_B = BSCALE .ne. 0.0 .and. ABSALAM .ne. 0.0
+      if (XSCALE .eq. 0.0 .or. .not. (TERM_A .or. TERM_B)) return
+
+      ACOEF = 0.0
+      BCOEF = 0.0
+      if (TERM_A .and. TERM_B) then
+        if (PRODUCTLE(ASCALE,ABSALAM,BSCALE)) then
+          ACOEF = QUOTIENTPRODUCT(ASCALE,ABSALAM,BSCALE)
+          BCOEF = -SIGN(1.0,ALAM)
+          LOGPSCALE = LOG(ABSALAM) + LOG(BSCALE)
+        else
+          ACOEF = 1.0
+          BCOEF = -SIGN(1.0,ALAM)*
+     &            PRODUCTQUOTIENT(ABSALAM,BSCALE,ASCALE)
+          LOGPSCALE = LOG(ASCALE)
+        end if
+      else if (TERM_A) then
+        ACOEF = 1.0
+        LOGPSCALE = LOG(ASCALE)
+      else
+        BCOEF = -SIGN(1.0,ALAM)
+        LOGPSCALE = LOG(ABSALAM) + LOG(BSCALE)
+      end if
+
+      BVSCALE = 0.0
+      BVSSQ = 1.0
+      if (TERM_B) then
+        call ZEROBLOCKS(R,RY,MD,ND,ND1,MDY)
+        call PENCILMXV_SYM(BB,BC,BD,BE,BG,X,Y,R,RY,BSCALE,XSCALE,1.0,
+     &                     MD,NB_RHS,ND,ND1,MDY)
+        call SCALEDSSQ(MD*ND1,R,BVSCALE,BVSSQ,VALUES_FINITE)
+        call SCALEDSSQ(MDY*ND,RY,BVSCALE,BVSSQ,VALUES_FINITE)
+        if (.not. VALUES_FINITE) return
+      end if
+
+      call ZEROBLOCKS(R,RY,MD,ND,ND1,MDY)
+      if (TERM_A) then
+        call PENCILMXV_SYM(BI,CI,DI,EI,GI,X,Y,R,RY,ASCALE,XSCALE,ACOEF,
+     &                     MD,ND,ND,ND1,MDY)
+      end if
+      if (TERM_B) then
+        call PENCILMXV_SYM(BB,BC,BD,BE,BG,X,Y,R,RY,BSCALE,XSCALE,BCOEF,
+     &                     MD,NB_RHS,ND,ND1,MDY)
+      end if
+
+      RSCALE = 0.0
+      RSSQ = 1.0
+      call SCALEDSSQ(MD*ND1,R,RSCALE,RSSQ,VALUES_FINITE)
+      call SCALEDSSQ(MDY*ND,RY,RSCALE,RSSQ,VALUES_FINITE)
+      if (.not. VALUES_FINITE) return
+
+      LOGHUGE = LOG(HUGE(1.0))
+      LOGTINY = LOG(TINY(1.0))
+
+      DENOMS = (ACOEF*SQRT(ASSQ)+ABS(BCOEF)*SQRT(BSSQ)) *
+     &         SQRT(XSSQ)
+      if (RSCALE .eq. 0.0) then
+        RESIDUAL = 0.0
+      else
+        LOGRES = LOG(RSCALE) + 0.5*LOG(RSSQ) - LOG(DENOMS)
+        if (LOGRES .ge. LOGHUGE) then
+          RESIDUAL = HUGE(1.0)
+        else if (LOGRES .le. LOGTINY) then
+          RESIDUAL = 0.0
+        else
+          RESIDUAL = EXP(LOGRES)
+        end if
+      end if
+
+      if (.not. TERM_B .or. BVSCALE .eq. 0.0) return
+      if (RSCALE .eq. 0.0) then
+        RELRESID = 0.0
+        RESIDUAL_OK = .true.
+        return
+      end if
+      LOGREL = LOG(RSCALE) + 0.5*LOG(RSSQ) + LOGPSCALE -
+     &         LOG(ABSALAM) - LOG(BSCALE) - LOG(BVSCALE) -
+     &         0.5*LOG(BVSSQ)
+      RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      if (LOGREL .ge. LOGHUGE) then
+        RELRESID = HUGE(1.0)
+      else if (LOGREL .le. LOGTINY) then
+        RELRESID = 0.0
+      else
+        RELRESID = EXP(LOGREL)
+      end if
+      end subroutine eigresid_sym
+C     PENCILMXV_SYM applies a compressed symmetric block pencil
+C     (PB,PC,PD,PE,PG) with PA=PC^T, PF=PE^T, PH=PG^T over 1..NB_BLK.
+
+      subroutine PENCILMXV_SYM(PB,PC,PD,PE,PG,X,Y,R,RY,PSCALE,XSCALE,
+     &                         FACTOR,MD,NB_BLK,ND,ND1,MDY)
+      implicit none
+      integer I,MD,NB_BLK,ND,ND1,MDY
+      real PB(MD,MD,NB_BLK+1),PC(MD,MD,NB_BLK),PD(MDY,MDY,NB_BLK),
+     &     PE(MD,MDY,NB_BLK),PG(MDY,MD,NB_BLK),
+     &     X(MD,ND1),Y(MDY,ND),R(MD,ND1),RY(MDY,ND),
+     &     PSCALE,XSCALE,FACTOR
+      external NORMALIZEDMXV, NORMALIZEDMXV_T
+
+      call NORMALIZEDMXV(PB(1,1,1),MD,X(1,1),MD,R(1,1),
+     &                   PSCALE,XSCALE,FACTOR)
+      do I = 1,NB_BLK
+        call NORMALIZEDMXV_T(PC(1,1,I),MD,MD,X(1,I),R(1,I+1),
+     &                       PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PB(1,1,I+1),MD,X(1,I+1),MD,R(1,I+1),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PC(1,1,I),MD,X(1,I+1),MD,R(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PE(1,1,I),MD,Y(1,I),MDY,R(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV_T(PG(1,1,I),MDY,MD,Y(1,I),R(1,I+1),
+     &                       PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV_T(PE(1,1,I),MD,MDY,X(1,I),RY(1,I),
+     &                       PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PG(1,1,I),MDY,X(1,I+1),MD,RY(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+        call NORMALIZEDMXV(PD(1,1,I),MDY,Y(1,I),MDY,RY(1,I),
+     &                     PSCALE,XSCALE,FACTOR)
+      end do
+      end subroutine pencilmxv_sym
+C     NORMALIZEDMXV_T adds FACTOR*(A^T/ASCALE)*(X/XSCALE) to Y without
+C     forming reciprocals 1/ASCALE or 1/XSCALE (no-overflow contract).
+
+      subroutine NORMALIZEDMXV_T(A,LDA,LDB,X,Y,ASCALE,XSCALE,FACTOR)
+      implicit none
+      integer I,J,LDA,LDB
+      real A(LDA,LDB),X(LDA),Y(LDB),ASCALE,XSCALE,FACTOR,ACC
+
+      do J = 1,LDB
+        ACC = 0.0
+        do I = 1,LDA
+          ACC = ACC + (A(I,J)/ASCALE)*(X(I)/XSCALE)
+        end do
+        Y(J) = Y(J) + FACTOR*ACC
+      end do
+      end subroutine normalizedmxv_t
       subroutine FMIND(A,D,N,LDA,SCR,DET,EPS,M,MODE)
 CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 C                                                                C

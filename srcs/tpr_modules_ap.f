@@ -656,6 +656,7 @@ C
       use tpr_param
 C
 C... Variables in Common Block /auxint/ ...
+      integer, allocatable :: IPIV_D(:,:), IPIV_B(:,:)
       real, allocatable ::
      &     BT1(:,:)    ,BT2(:,:)   ,
      &     BTY1(:,:)   ,BTY2(:,:)  ,

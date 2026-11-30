@@ -15,6 +15,767 @@
 
 !   BLOCK TPRGL5
 !      CONTAINS
+C----------------------------------------------------------------------C
+C     FUSED PER-SURFACE ASSEMBLY: FOURIN + LHSMAT + RHSMAT
+C     USES SEPARABLE FOURIER ANALYSIS (NO TSS/TSC) AND COMPRESSED
+C     SYMMETRIC LHS/RHS STORAGE (NO A,F,H,BA,BF,BH,bBL,bBU,3D C0..C6).
+C----------------------------------------------------------------------C
+      subroutine MTASKA_ASSEMBLE(ni,ivac,nj,nk,njk,lmns,lss,nper,
+     &                  mmaxdf,nmaxdf,llhspr,lrhspr,igreen,modelk,
+     &                  tpi,dtdp,cospar,cospr2,s,ftp,fpp,ftpp,fppp,
+     &                  ci,cj,cip,cjp,pp,ql,ms,ns,msx,nsx,lsx,
+     &                  bjac,bjacs,gssu,sigbs,gparp,gperp,sigmab,taub,
+     &                  pphotj,parjp,parkur,gssl,gstl,gspl,gttl,gtpl,
+     &                  gppl,b,c,d,e,g,bl,bu,bb,bc,bd,be,bg,c7,c8,c10)
+C
+      use tpr_param, only: int64, iunit_16, tpr_mode_product,
+     &                     tpr_print_matrix, tpr_allocation_failure
+      implicit none
+C
+C.. Formal Arguments ..
+      integer ni,ivac,nj,nk,njk,lmns,lss,nper,mmaxdf,nmaxdf,llhspr,
+     &        lrhspr,igreen,modelk
+      integer ms(lmns),ns(lmns),msx(*),nsx(*),
+     &        lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
+      real tpi,dtdp,cospar,cospr2
+      real s(0:ni+ivac),ftp(ni+1),fpp(ni+1),ftpp(ni+1),fppp(ni+1),
+     &     ci(ni),cj(ni),cip(ni),cjp(ni),pp(ni),ql(lmns)
+      real bjac(njk,0:ni+ivac),bjacs(njk,0:ni),gssu(njk,0:ni+ivac),
+     &     sigbs(njk,0:ni),gparp(njk,ni),gperp(njk,ni),sigmab(njk,ni),
+     &     taub(njk,ni),pphotj(njk,ni),parjp(njk,ni),parkur(njk,ni),
+     &     gssl(njk,0:ni+ivac),gstl(njk,0:ni+ivac),gspl(njk,0:ni+ivac),
+     &     gttl(njk,0:ni+ivac),gtpl(njk,0:ni+ivac),gppl(njk,0:ni+ivac)
+      real b(lmns,lmns,0:ni+ivac),c(lmns,lmns,ni+ivac),
+     &     d(lmns,lmns,ni+ivac),e(lmns,lmns,ni+ivac),
+     &     g(lmns,lmns,ni+ivac),bl(lmns,lmns,ni+ivac),
+     &     bu(lmns,lmns,ni+ivac)
+      real bb(lmns,lmns,0:ni),bc(lmns,lmns,ni),bd(lmns,lmns,ni),
+     &     be(lmns,lmns,ni),bg(lmns,lmns,ni)
+      real c7(*),c8(*),c10(*)
+C
+C.. Local Scalars ..
+      integer i,jk,lc,lr,ld,lp,niv,m2,lss_a,nf_c,nf_s,istat
+      integer(int64) :: off,idx
+      real si,t0,t1,t2,t3,t4,t5,t7,t8,sqgbsq,t2ds,tdss,dsvar,dsvar_r,
+     &     gbts,siic,siir,siis,pmn,rmn,cmn,dmn,sip,sim,tdsvac,tdsvsq,
+     &     fppfpp,ftpfpp,ftpftp,atmp,ftmp,f1tmp,f2tmp,h1tmp,h2tmp,htmp,
+     &     stmp,sigtau,gsplm,pgradt,a0v,a1v,a2v,a3v,a4v,a5v,a6v,a7v,
+     &     a8v,a10v,a11v,c7sc
+C
+C.. Shared & Per-Thread Local Arrays ..
+      integer, allocatable :: ld_tab(:,:),lp_tab(:,:)
+      real, allocatable :: c_dbg(:,:,:,:)
+      real, allocatable :: fin_c(:,:),fin_s(:,:),fc_out(:,:),
+     &                     fs_out(:,:),fc_dum(:,:),fs_dum(:,:),
+     &                     cna_l(:,:),cnb_l(:,:),
+     &                     c0l(:,:),c1l(:,:),c2l(:,:),c3l(:,:),
+     &                     c4l(:,:),c5l(:,:),c6l(:,:),c7l(:,:),
+     &                     c8l(:,:),c9l(:,:),c10l(:,:),c11l(:,:)
+      real tblk(2,2)
+C
+C.. External Calls ..
+      external tpr_fourier_anl_batch
+C
+C.. Intrinsic Functions ..
+      intrinsic max, merge, min, mod
+C
+C ... Executable Statements ...
+C
+ 1000 format (/,'   FOURIN',i5,/)
+ 1001 format (/'   LHSMAT:       A,C,D,E,F,G,H,BL,BU',/)
+ 1002 format (//)
+ 1003 format (/)
+ 1004 format (/'  RHSMAT1: BB,BA,BC,BD,BE,BF,BG,BH'/)
+C
+      write (iunit_16,1000) lmns
+      niv = ni + ivac
+      m2 = min(2, lmns)
+      lss_a = max(1, lss)
+C
+C     Precompute (ld, lp) difference/sum mode lookup tables once.
+      allocate (ld_tab(lmns,lmns),lp_tab(lmns,lmns),stat=istat)
+      if (istat .ne. 0) call tpr_allocation_failure(
+     &     'MTASKA_ASSEMBLE MODE TABLES',istat)
+      do lr = 1,lmns
+        do lc = 1,lmns
+          if (mod(ns(lc)-ns(lr),nper) .eq. 0) then
+            ld_tab(lc,lr) = lsx(ms(lc)-ms(lr),(ns(lc)-ns(lr))/nper,0)
+          else
+            ld_tab(lc,lr) = 0
+          end if
+          if (mod(ns(lc)+ns(lr),nper) .eq. 0) then
+            lp_tab(lc,lr) = lsx(ms(lc)+ms(lr),(ns(lc)+ns(lr))/nper,0)
+          else
+            lp_tab(lc,lr) = 0
+          end if
+        end do
+      end do
+C
+      if (llhspr .eq. 9) then
+        allocate (c_dbg(2,2,10,niv),stat=istat)
+        if (istat .ne. 0) call tpr_allocation_failure(
+     &       'MTASKA_ASSEMBLE DEBUG BUFFERS',istat)
+        c_dbg = 0.0
+      end if
+C
+!$omp parallel default(none)
+!$omp& shared(ni,ivac,niv,nj,nk,njk,lmns,lss,lss_a,nper,llhspr,
+!$omp&        igreen,modelk,tpi,dtdp,cospar,cospr2,s,ftp,fpp,ftpp,
+!$omp&        fppp,ci,cj,cip,cjp,pp,ql,ms,ns,msx,nsx,ld_tab,lp_tab,
+!$omp&        bjac,bjacs,gssu,sigbs,gparp,gperp,sigmab,taub,pphotj,
+!$omp&        parjp,parkur,gssl,gstl,gspl,gttl,gtpl,gppl,c,d,e,g,
+!$omp&        bl,bu,bb,bc,bd,be,bg,c7,c8,c10,c_dbg,m2)
+!$omp& private(i,jk,lc,lr,ld,lp,nf_c,nf_s,istat,off,idx,si,t0,t1,t2,
+!$omp&         t3,t4,t5,t7,t8,sqgbsq,t2ds,tdss,dsvar,dsvar_r,gbts,
+!$omp&         siic,siir,siis,pmn,rmn,cmn,dmn,sip,sim,tdsvac,tdsvsq,
+!$omp&         fppfpp,ftpfpp,ftpftp,atmp,ftmp,f1tmp,f2tmp,h1tmp,
+!$omp&         h2tmp,htmp,stmp,sigtau,gsplm,pgradt,a0v,a1v,a2v,a3v,
+!$omp&         a4v,a5v,a6v,a7v,a8v,a10v,a11v,c7sc,fin_c,fin_s,
+!$omp&         fc_out,fs_out,fc_dum,fs_dum,cna_l,cnb_l,c0l,c1l,c2l,
+!$omp&         c3l,c4l,c5l,c6l,c7l,c8l,c9l,c10l,c11l)
+      allocate (fin_c(njk,8),fin_s(njk,3),fc_out(lss_a,8),
+     &          fs_out(lss_a,3),fc_dum(lss_a,3),fs_dum(lss_a,8),
+     &          cna_l(6,0:lss_a),cnb_l(6,0:lss_a),
+     &          c0l(lmns,lmns),c1l(lmns,lmns),c2l(lmns,lmns),
+     &          c3l(lmns,lmns),c4l(lmns,lmns),c5l(lmns,lmns),
+     &          c6l(lmns,lmns),c7l(lmns,lmns),c8l(lmns,lmns),
+     &          c9l(lmns,lmns),c10l(lmns,lmns),c11l(lmns,lmns),
+     &          stat=istat)
+      if (istat .ne. 0) call tpr_allocation_failure(
+     &     'MTASKA_ASSEMBLE THREAD WORK',istat)
+C
+!$omp do schedule(static)
+      do i = 1,niv
+        t2ds = 2.0 / (s(i)-s(i-1))
+        tdss = t2ds * t2ds
+        si = 0.5 * (s(i)+s(i-1))
+        dsvar = ni * (s(i)-s(i-1))
+        cna_l(1:6,0) = 0.0
+        cnb_l(1:6,0) = 0.0
+C
+        if (i .gt. ni) then
+C         --- VACUUM DOMAIN ---
+          do jk = 1,njk
+            fin_c(jk,1) = gppl(jk,i)
+            fin_c(jk,2) = gtpl(jk,i)
+            fin_c(jk,3) = gttl(jk,i)
+            fin_c(jk,4) = gssl(jk,i)
+            fin_s(jk,1) = gstl(jk,i)
+            fin_s(jk,2) = gssu(jk,i)
+          end do
+          nf_c = 4
+          nf_s = 2
+          if (lss .gt. 0) then
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.0,lss,msx,nsx,
+     &                                 nf_c,fin_c,.true.,.false.,
+     &                                 fc_out,fs_dum)
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.0,lss,msx,nsx,
+     &                                 nf_s,fin_s,.false.,.true.,
+     &                                 fc_dum,fs_out)
+            do lr = 1,lss
+              cna_l(1,lr) = fc_out(lr,1)
+              cna_l(2,lr) = fc_out(lr,2)
+              cna_l(3,lr) = fc_out(lr,3)
+              cnb_l(2,lr) = fc_out(lr,4)
+              cnb_l(1,lr) = fs_out(lr,1)
+              cnb_l(3,lr) = fs_out(lr,2)
+            end do
+          end if
+C
+          do lr = 1,lmns
+            do lc = 1,lmns
+              ld = ld_tab(lc,lr)
+              lp = lp_tab(lc,lr)
+              c1l(lc,lr) = dtdp * (cna_l(1,ld)-cospar*cna_l(1,lp))
+              c2l(lc,lr) = dtdp * (cna_l(2,ld)-cospar*cna_l(2,lp))
+              c6l(lc,lr) = dtdp * (cna_l(3,ld)-cospar*cna_l(3,lp))
+              c4l(lc,lr) = dtdp * (cnb_l(1,ld)+cospar*cnb_l(1,lp))
+              c3l(lc,lr) = dtdp * (cnb_l(2,ld)+cospar*cnb_l(2,lp))
+              c5l(lc,lr) = dtdp * (cnb_l(3,ld)+cospar*cnb_l(3,lp))
+            end do
+          end do
+C
+          if (llhspr .eq. 9) then
+            do lr = 1,m2
+              do lc = 1,m2
+                c_dbg(lc,lr,1,i) = c1l(lc,lr)
+                c_dbg(lc,lr,2,i) = c2l(lc,lr)
+                c_dbg(lc,lr,3,i) = c3l(lc,lr)
+                c_dbg(lc,lr,4,i) = c4l(lc,lr)
+                c_dbg(lc,lr,5,i) = c5l(lc,lr)
+                c_dbg(lc,lr,6,i) = c6l(lc,lr)
+              end do
+            end do
+          end if
+C
+          sip = s(i)
+          sim = s(i-1)
+          dsvar = ni * (sip-sim)
+          tdsvac = 2.0 / (sip-sim)
+          tdsvsq = tdsvac * tdsvac
+          fppfpp = fpp(ni+1) * fpp(ni+1)
+          ftpfpp = 2.0 * ftp(ni+1) * fpp(ni+1)
+          ftpftp = ftp(ni+1) * ftp(ni+1)
+          do lc = 1,lmns
+            pmn = ms(lc)*fpp(ni+1) - ns(lc)*ftp(ni+1)
+            do lr = lc,lmns
+              rmn = ms(lr)*fpp(ni+1) - ns(lr)*ftp(ni+1)
+              atmp = tdsvsq *
+     &               (fppfpp*c6l(lc,lr)+ftpfpp*c2l(lc,lr)+
+     &                ftpftp*c1l(lc,lr))
+              f1tmp = tdsvac * rmn *
+     &                (fpp(ni+1)*c4l(lc,lr)+ftp(ni+1)*c5l(lc,lr))
+              f2tmp = tdsvac * pmn *
+     &                (fpp(ni+1)*c4l(lr,lc)+ftp(ni+1)*c5l(lr,lc))
+              htmp = pmn * rmn * c3l(lc,lr)
+              bu(lc,lr,i) = 0.25*(atmp+f1tmp+f2tmp+htmp)*dsvar
+              bu(lr,lc,i) = bu(lc,lr,i)
+              bl(lc,lr,i) = 0.25*(atmp-f1tmp-f2tmp+htmp)*dsvar
+              bl(lr,lc,i) = bl(lc,lr,i)
+              c(lc,lr,i) = 0.25*(-atmp+f1tmp-f2tmp+htmp)*dsvar
+              c(lr,lc,i) = 0.25*(-atmp-f1tmp+f2tmp+htmp)*dsvar
+              f1tmp = tdsvac *
+     &          (ms(lr)*(fpp(ni+1)*c2l(lc,lr)+ftp(ni+1)*c1l(lc,lr))+
+     &           ns(lr)*(fpp(ni+1)*c6l(lc,lr)+ftp(ni+1)*c2l(lc,lr)))
+              f2tmp = tdsvac *
+     &          (ms(lc)*(fpp(ni+1)*c2l(lc,lr)+ftp(ni+1)*c1l(lc,lr))+
+     &           ns(lc)*(fpp(ni+1)*c6l(lc,lr)+ftp(ni+1)*c2l(lc,lr)))
+              h1tmp = pmn * (ms(lr)*c5l(lr,lc)+ns(lr)*c4l(lr,lc))
+              h2tmp = rmn * (ms(lc)*c5l(lc,lr)+ns(lc)*c4l(lc,lr))
+              e(lc,lr,i) = 0.5 * (f1tmp+h1tmp) * dsvar
+              e(lr,lc,i) = 0.5 * (f2tmp+h2tmp) * dsvar
+              g(lc,lr,i) = 0.5 * (-f2tmp+h2tmp) * dsvar
+              g(lr,lc,i) = 0.5 * (-f1tmp+h1tmp) * dsvar
+              d(lc,lr,i) =
+     &          (tpr_mode_product(ms(lc),ms(lr))*c1l(lc,lr)+
+     &           tpr_mode_product(ns(lc),ns(lr))*c6l(lc,lr)+
+     &          (tpr_mode_product(ms(lc),ns(lr))+
+     &           tpr_mode_product(ms(lr),ns(lc)))*c2l(lc,lr)) * dsvar
+              d(lr,lc,i) = d(lc,lr,i)
+            end do
+          end do
+C
+          if (i .eq. niv) then
+            do lr = 1,lmns
+              do lc = 1,lmns
+                c(lc,lr,niv) = 0.0
+                g(lc,lr,niv) = 0.0
+                bl(lc,lr,niv) = 0.0
+              end do
+            end do
+            do lc = 1,lmns
+              bl(lc,lc,niv) = -3.0
+            end do
+          end if
+        else
+C         --- PLASMA DOMAIN ---
+          t0 = fpp(i)*ftpp(i) - ftp(i)*fppp(i)
+          sqgbsq = cj(i)*fpp(i) - ci(i)*ftp(i)
+          t2 = t0 / sqgbsq
+          t3 = t0 * t0 / sqgbsq
+          t4 = (cj(i)*fppp(i) - ci(i)*ftpp(i)) / sqgbsq
+          t8 = cj(i)*fppp(i) - ci(i)*ftpp(i)
+     &       + cjp(i)*fpp(i) - cip(i)*ftp(i)
+C
+          if (modelk .eq. 1) then
+            do jk = 1,njk
+              sigtau = sigmab(jk,i) / taub(jk,i)
+              gsplm = (sigbs(jk,i)/sigmab(jk,i)-fpp(i)*gstl(jk,i))
+     &                / ftp(i)
+              pgradt = bjac(jk,i)*pp(i)*(1.0+sigtau) + gparp(jk,i)
+     &               + sigtau*gperp(jk,i)
+              a0v = 1.0 / sigtau
+              a1v = sigbs(jk,i) / sigtau
+              a2v = pp(i)*bjac(jk,i) + gperp(jk,i)
+              a3v = sigmab(jk,i)*gssl(jk,i)
+     &            - (1.0-1.0/sigtau)*sigbs(jk,i)*sigbs(jk,i)/sqgbsq
+              a4v = sigmab(jk,i)*(ci(i)*gstl(jk,i)+cj(i)*gsplm)
+              a5v = parkur(jk,i)
+              a6v = gssu(jk,i)
+              a7v = 1.0/(1.0+sigtau)*pgradt*bjacs(jk,i)
+     &            - (1.0/(1.0+sigtau)*(gparp(jk,i)-gperp(jk,i))*
+     &              (pgradt+t8)+sigbs(jk,i)*pphotj(jk,i))/sqgbsq
+              fin_c(jk,1) = a2v
+              fin_c(jk,2) = a6v
+              fin_c(jk,3) = a7v
+              fin_c(jk,4) = a5v
+              fin_c(jk,5) = bjac(jk,i)
+              fin_c(jk,6) = a0v
+              fin_c(jk,7) = a3v
+              fin_s(jk,1) = a1v
+              fin_s(jk,2) = a4v
+            end do
+            nf_c = 7
+            nf_s = 2
+          else if (modelk .eq. 0) then
+            do jk = 1,njk
+              gsplm = (sigbs(jk,i)/sigmab(jk,i)-fpp(i)*gstl(jk,i))
+     &                / ftp(i)
+              a0v = 1.0 / sigmab(jk,i)
+              a1v = sigbs(jk,i) / sigmab(jk,i)
+              a2v = pp(i)*bjac(jk,i)
+              a3v = gssl(jk,i)
+              a4v = ci(i)*gstl(jk,i) + cj(i)*gsplm
+              a5v = parjp(jk,i)
+              a6v = gssu(jk,i) / sigmab(jk,i)
+              a7v = bjac(jk,i)*bjacs(jk,i)
+              fin_c(jk,1) = a2v
+              fin_c(jk,2) = a6v
+              fin_c(jk,3) = a7v
+              fin_c(jk,4) = a5v
+              fin_c(jk,5) = bjac(jk,i)
+              fin_c(jk,6) = a0v
+              fin_c(jk,7) = a3v
+              fin_s(jk,1) = a1v
+              fin_s(jk,2) = a4v
+            end do
+            nf_c = 7
+            nf_s = 2
+          else if (modelk .eq. 3) then
+            do jk = 1,njk
+              sigtau = sigmab(jk,i) / taub(jk,i)
+              gsplm = (sigbs(jk,i)/sigmab(jk,i)-fpp(i)*gstl(jk,i))
+     &                / ftp(i)
+              pgradt = bjac(jk,i)*pp(i)*(1.0+sigtau) + gparp(jk,i)
+     &               + sigtau*gperp(jk,i)
+              a0v = 1.0 / sigtau
+              a1v = sigbs(jk,i) / sigtau
+              a2v = pp(i)*bjac(jk,i) + gperp(jk,i)
+              a3v = sigmab(jk,i)*gssl(jk,i)
+     &            - (1.0-1.0/sigtau)*sigbs(jk,i)*sigbs(jk,i)/sqgbsq
+              a4v = sigmab(jk,i)*(ci(i)*gstl(jk,i)+cj(i)*gsplm)
+              a5v = parkur(jk,i)
+              a6v = gssu(jk,i)
+              a7v = 1.0/(1.0+sigtau)*pgradt*bjacs(jk,i)
+     &            - (1.0/(1.0+sigtau)*(gparp(jk,i)-gperp(jk,i))*
+     &              (pgradt+t8)+sigbs(jk,i)*pphotj(jk,i))/sqgbsq
+              a8v = bjac(jk,i)*bjac(jk,i)*gssl(jk,i)
+              a10v = bjac(jk,i)*bjac(jk,i)*a6v / sqgbsq
+              a11v = -bjac(jk,i)*bjac(jk,i)*
+     &               (ci(i)*gstl(jk,i)+cj(i)*gspl(jk,i)) / sqgbsq
+              fin_c(jk,1) = a2v
+              fin_c(jk,2) = a6v
+              fin_c(jk,3) = a7v
+              fin_c(jk,4) = a5v
+              fin_c(jk,5) = a0v
+              fin_c(jk,6) = a3v
+              fin_c(jk,7) = a8v
+              fin_c(jk,8) = a11v
+              fin_s(jk,1) = a1v
+              fin_s(jk,2) = a4v
+              fin_s(jk,3) = a10v
+            end do
+            nf_c = 8
+            nf_s = 3
+          else
+            do jk = 1,njk
+              gsplm = (sigbs(jk,i)/sigmab(jk,i)-fpp(i)*gstl(jk,i))
+     &                / ftp(i)
+              a0v = 1.0 / sigmab(jk,i)
+              a1v = sigbs(jk,i) / sigmab(jk,i)
+              a2v = pp(i)*bjac(jk,i)
+              a3v = gssl(jk,i)
+              a4v = ci(i)*gstl(jk,i) + cj(i)*gsplm
+              a5v = parjp(jk,i)
+              a6v = gssu(jk,i) / sigmab(jk,i)
+              a7v = bjac(jk,i)*bjacs(jk,i)
+              a8v = bjac(jk,i)*bjac(jk,i)*gssl(jk,i)
+              a10v = bjac(jk,i)*bjac(jk,i)*a6v / sqgbsq
+              a11v = -bjac(jk,i)*bjac(jk,i)*
+     &               (ci(i)*gstl(jk,i)+cj(i)*gspl(jk,i)) / sqgbsq
+              fin_c(jk,1) = a2v
+              fin_c(jk,2) = a6v
+              fin_c(jk,3) = a7v
+              fin_c(jk,4) = a5v
+              fin_c(jk,5) = a0v
+              fin_c(jk,6) = a3v
+              fin_c(jk,7) = a8v
+              fin_c(jk,8) = a11v
+              fin_s(jk,1) = a1v
+              fin_s(jk,2) = a4v
+              fin_s(jk,3) = a10v
+            end do
+            nf_c = 8
+            nf_s = 3
+          end if
+C
+          if (lss .gt. 0) then
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.0,lss,msx,nsx,
+     &                                 nf_c,fin_c,.true.,.false.,
+     &                                 fc_out,fs_dum)
+            call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.0,lss,msx,nsx,
+     &                                 nf_s,fin_s,.false.,.true.,
+     &                                 fc_dum,fs_out)
+            if (modelk .gt. 1) then
+              do lr = 1,lss
+                cna_l(1,lr) = fc_out(lr,1)
+                cna_l(2,lr) = fc_out(lr,2)
+                cna_l(3,lr) = fc_out(lr,3)
+                cna_l(4,lr) = fc_out(lr,4)
+                cna_l(6,lr) = fc_out(lr,5)
+                cnb_l(2,lr) = fc_out(lr,6)
+                cnb_l(5,lr) = fc_out(lr,7)
+                cnb_l(6,lr) = fc_out(lr,8)
+                cnb_l(1,lr) = fs_out(lr,1)
+                cnb_l(3,lr) = fs_out(lr,2)
+                cnb_l(4,lr) = fs_out(lr,3)
+              end do
+            else
+              do lr = 1,lss
+                cna_l(1,lr) = fc_out(lr,1)
+                cna_l(2,lr) = fc_out(lr,2)
+                cna_l(3,lr) = fc_out(lr,3)
+                cna_l(4,lr) = fc_out(lr,4)
+                cna_l(5,lr) = fc_out(lr,5)
+                cna_l(6,lr) = fc_out(lr,6)
+                cnb_l(2,lr) = fc_out(lr,7)
+                cnb_l(1,lr) = fs_out(lr,1)
+                cnb_l(3,lr) = fs_out(lr,2)
+              end do
+            end if
+          end if
+C
+          if (modelk .gt. 1) then
+            do lr = 1,lmns
+              do lc = 1,lmns
+                ld = ld_tab(lc,lr)
+                lp = lp_tab(lc,lr)
+                c2l(lc,lr) = dtdp * (cna_l(1,ld)-cospar*cna_l(1,lp))
+                c6l(lc,lr) = dtdp * (cna_l(2,ld)-cospar*cna_l(2,lp))
+                c7l(lc,lr) = dtdp * (cna_l(3,ld)-cospar*cna_l(3,lp))
+                c5l(lc,lr) = dtdp * (cna_l(4,ld)-cospar*cna_l(4,lp))
+                c0l(lc,lr) = dtdp * (cna_l(6,ld)-cospar*cna_l(6,lp))
+                c1l(lc,lr) = dtdp * (cnb_l(1,ld)+cospar*cnb_l(1,lp))
+                c3l(lc,lr) = dtdp * (cnb_l(2,ld)+cospar*cnb_l(2,lp))
+                c4l(lc,lr) = dtdp * (cnb_l(3,ld)+cospar*cnb_l(3,lp))
+                c8l(lc,lr) = dtdp * (cnb_l(5,ld)-cospar*cnb_l(5,lp))
+                c10l(lc,lr) = dtdp * (cnb_l(4,ld)+cospar*cnb_l(4,lp))
+                c11l(lc,lr) = dtdp * (cnb_l(6,ld)+cospar*cnb_l(6,lp))
+              end do
+            end do
+          else
+            do lr = 1,lmns
+              do lc = 1,lmns
+                ld = ld_tab(lc,lr)
+                lp = lp_tab(lc,lr)
+                c2l(lc,lr) = dtdp * (cna_l(1,ld)-cospar*cna_l(1,lp))
+                c6l(lc,lr) = dtdp * (cna_l(2,ld)-cospar*cna_l(2,lp))
+                c7l(lc,lr) = dtdp * (cna_l(3,ld)-cospar*cna_l(3,lp))
+                c5l(lc,lr) = dtdp * (cna_l(4,ld)-cospar*cna_l(4,lp))
+                c0l(lc,lr) = dtdp * (cna_l(6,ld)-cospar*cna_l(6,lp))
+                c1l(lc,lr) = dtdp * (cnb_l(1,ld)+cospar*cnb_l(1,lp))
+                c3l(lc,lr) = dtdp * (cnb_l(2,ld)+cospar*cnb_l(2,lp))
+                c4l(lc,lr) = dtdp * (cnb_l(3,ld)+cospar*cnb_l(3,lp))
+                c8l(lc,lr) = dtdp * (cna_l(5,ld)-cospar*cna_l(5,lp))
+                c11l(lc,lr) = 0.0
+                c10l(lc,lr) = (c8l(lc,lr)+dtdp*cospr2*cna_l(5,lp))
+     &                        / (4.0*ftp(i)*ftp(i))
+              end do
+            end do
+          end if
+C
+          if (modelk .ne. 1) then
+            off = int(i-1,int64)*int(lmns,int64)*int(lmns,int64)
+            do lr = 1,lmns
+              do lc = 1,lmns
+                idx = off + int(lr-1,int64)*int(lmns,int64)
+     &              + int(lc,int64)
+                c7(idx) = c7l(lc,lr)
+                c8(idx) = c8l(lc,lr)
+                c10(idx) = c10l(lc,lr)
+              end do
+            end do
+          end if
+C
+          do lr = 1,lmns
+            rmn = ms(lr)*fpp(i) - ns(lr)*ftp(i)
+            do lc = 1,lmns
+              pmn = ms(lc)*fpp(i) - ns(lc)*ftp(i)
+              t7 = c7l(lc,lr)
+              if (modelk .eq. 0 .or. modelk .eq. 2) t7 = pp(i)*t7
+              c9l(lc,lr) = t7 + t0*c5l(lc,lr) + t3*c6l(lc,lr)
+     &          + (t4-ql(lc)/si)*(t4-ql(lr)/si)*sqgbsq*c0l(lc,lr)
+     &          + (t4-(ql(lc)+ql(lr))/si)*c2l(lc,lr)
+     &          + pmn*rmn*c3l(lc,lr)
+     &          - rmn*(t2*c4l(lc,lr)+(t4-ql(lc)/si)*c1l(lc,lr))
+     &          - pmn*(t2*c4l(lr,lc)+(t4-ql(lr)/si)*c1l(lr,lc))
+            end do
+          end do
+C
+          if (llhspr .eq. 9) then
+            c7sc = merge(pp(i),1.0,modelk.eq.0.or.modelk.eq.2)
+            do lr = 1,m2
+              do lc = 1,m2
+                c_dbg(lc,lr,1,i) = c0l(lc,lr)
+                c_dbg(lc,lr,2,i) = c1l(lc,lr)
+                c_dbg(lc,lr,3,i) = c2l(lc,lr)
+                c_dbg(lc,lr,4,i) = c3l(lc,lr)
+                c_dbg(lc,lr,5,i) = c4l(lc,lr)
+                c_dbg(lc,lr,6,i) = c5l(lc,lr)
+                c_dbg(lc,lr,7,i) = c6l(lc,lr)
+                c_dbg(lc,lr,8,i) = c7l(lc,lr) * c7sc
+                c_dbg(lc,lr,9,i) = c8l(lc,lr)
+                c_dbg(lc,lr,10,i) = c9l(lc,lr)
+              end do
+            end do
+          end if
+C
+C         --- LHS PLASMA BLOCKS ---
+          t1 = fpp(i)*cj(i) - ftp(i)*ci(i)
+          t2 = fpp(i)*ftpp(i) - ftp(i)*fppp(i)
+          t4 = cj(i)*fppp(i) - ci(i)*ftpp(i)
+          t5 = t1 / si
+          gbts = tdss * t1
+C
+          if (i .eq. 1) then
+            do lc = 1,lmns
+              siic = 0.5 * dsvar / si**ql(lc)
+              pmn = ms(lc)*fpp(i) - ns(lc)*ftp(i)
+              cmn = ms(lc)*ci(i) - ns(lc)*cj(i)
+              do lr = lc,lmns
+                siir = 0.5 * dsvar / si**ql(lr)
+                siis = siic * siir / dsvar
+                rmn = ms(lr)*fpp(i) - ns(lr)*ftp(i)
+                dmn = ms(lr)*ci(i) - ns(lr)*cj(i)
+                atmp = t2ds *
+     &            (rmn*c1l(lc,lr)+pmn*c1l(lr,lc)-2.0*c2l(lc,lr)-
+     &             (2.0*t4-(ql(lc)+ql(lr))*t5)*c0l(lc,lr))
+                ftmp = gbts * c0l(lc,lr)
+                bl(lc,lr,i) = (ftmp-atmp+c9l(lc,lr)) * siis
+                bl(lr,lc,i) = bl(lc,lr,i)
+                c(lc,lr,i) = 0.0
+                c(lr,lc,i) = 0.0
+                g(lc,lr,i) = siir *
+     &            (+t2ds*cmn*c0l(lc,lr) + (pmn *
+     &             (rmn*c4l(lc,lr)-t1*c5l(lc,lr)-t2*c6l(lc,lr))
+     &             + cmn*(c2l(lc,lr)-rmn*c1l(lc,lr)
+     &                    +(t4-ql(lr)*t5)*c0l(lc,lr))) / t1)
+                g(lr,lc,i) = siic *
+     &            (+t2ds*dmn*c0l(lc,lr) + (rmn *
+     &             (pmn*c4l(lr,lc)-t1*c5l(lc,lr)-t2*c6l(lc,lr))
+     &             + dmn*(c2l(lc,lr)-pmn*c1l(lr,lc)
+     &                    +(t4-ql(lc)*t5)*c0l(lc,lr))) / t1)
+                e(lr,lc,i) = 0.0
+                e(lc,lr,i) = 0.0
+                bu(lc,lr,i) = 0.0
+                bu(lr,lc,i) = 0.0
+                d(lc,lr,i) =
+     &            (pmn*rmn*c6l(lc,lr)+cmn*dmn*c0l(lc,lr))/t1*dsvar
+                d(lr,lc,i) = d(lc,lr,i)
+              end do
+              bu(lc,lc,i) = -1.0
+            end do
+          else
+            do lc = 1,lmns
+              siic = 0.5 * dsvar / si**ql(lc)
+              pmn = ms(lc)*fpp(i) - ns(lc)*ftp(i)
+              cmn = ms(lc)*ci(i) - ns(lc)*cj(i)
+              do lr = lc,lmns
+                siir = 0.5 * dsvar / si**ql(lr)
+                siis = siic * siir / dsvar
+                rmn = ms(lr)*fpp(i) - ns(lr)*ftp(i)
+                dmn = ms(lr)*ci(i) - ns(lr)*cj(i)
+                atmp = t2ds *
+     &            (rmn*c1l(lc,lr)+pmn*c1l(lr,lc)-2.0*c2l(lc,lr)-
+     &             (2.0*t4-(ql(lc)+ql(lr))*t5)*c0l(lc,lr))
+                ftmp = gbts * c0l(lc,lr)
+                bu(lc,lr,i) = (ftmp+atmp+c9l(lc,lr)) * siis
+                bu(lr,lc,i) = bu(lc,lr,i)
+                bl(lc,lr,i) = (ftmp-atmp+c9l(lc,lr)) * siis
+                bl(lr,lc,i) = bl(lc,lr,i)
+                c(lc,lr,i) = siis *
+     &            (-ftmp+c9l(lc,lr)+t2ds*
+     &             (rmn*c1l(lc,lr)-pmn*c1l(lr,lc)+
+     &              (ql(lr)-ql(lc))*t5*c0l(lc,lr)))
+                c(lr,lc,i) = c(lc,lr,i) - 2.0*t2ds*siis*
+     &            (rmn*c1l(lc,lr)-pmn*c1l(lr,lc)+
+     &             (ql(lr)-ql(lc))*t5*c0l(lc,lr))
+                e(lc,lr,i) = siic *
+     &            (-t2ds*dmn*c0l(lc,lr) + (rmn *
+     &             (pmn*c4l(lr,lc)-t1*c5l(lc,lr)-t2*c6l(lc,lr))
+     &             + dmn*(c2l(lc,lr)-pmn*c1l(lr,lc)
+     &                    +(t4-ql(lc)*t5)*c0l(lc,lr))) / t1)
+                g(lc,lr,i) = siir *
+     &            (+t2ds*cmn*c0l(lc,lr) + (pmn *
+     &             (rmn*c4l(lc,lr)-t1*c5l(lc,lr)-t2*c6l(lc,lr))
+     &             + cmn*(c2l(lc,lr)-rmn*c1l(lc,lr)
+     &                    +(t4-ql(lr)*t5)*c0l(lc,lr))) / t1)
+                g(lr,lc,i) = e(lc,lr,i) + 2.0*t2ds*siic*dmn*c0l(lc,lr)
+                e(lr,lc,i) = g(lc,lr,i) - 2.0*t2ds*siir*cmn*c0l(lc,lr)
+                d(lc,lr,i) =
+     &            (pmn*rmn*c6l(lc,lr)+cmn*dmn*c0l(lc,lr))/t1*dsvar
+                d(lr,lc,i) = d(lc,lr,i)
+              end do
+            end do
+          end if
+C
+          if (ivac .eq. 0 .and. i .eq. ni .and. igreen .eq. 0) then
+            do lr = 1,lmns
+              do lc = 1,lmns
+                c(lc,lr,ni) = 0.0
+                g(lc,lr,ni) = 0.0
+                bl(lc,lr,ni) = 0.0
+              end do
+            end do
+            do lc = 1,lmns
+              bl(lc,lc,ni) = -3.0
+            end do
+          end if
+C
+C         --- RHS PLASMA BLOCKS (ACTIVE FOR I = 1..NI ONLY) ---
+          dsvar_r = -dsvar
+          do lc = 1,lmns
+            siic = 0.5 / si**ql(lc)
+            do lr = lc,lmns
+              siir = 0.5 / si**ql(lr)
+              siis = siic * siir
+              stmp = dsvar_r * siis * c8l(lc,lr)
+              bb(lc,lr,i) = stmp
+              bb(lr,lc,i) = stmp
+              bc(lc,lr,i) = stmp
+              be(lc,lr,i) = dsvar_r * siic * c11l(lc,lr)
+              be(lr,lc,i) = dsvar_r * siir * c11l(lr,lc)
+              bg(lr,lc,i) = be(lc,lr,i)
+              bg(lc,lr,i) = be(lr,lc,i)
+              if (i .eq. 1) then
+                bc(lc,lr,i) = 0.0
+                be(lc,lr,i) = 0.0
+                be(lr,lc,i) = 0.0
+              end if
+              if (ivac .eq. 0 .and. i .eq. ni .and. igreen .eq. 0) then
+                bc(lc,lr,i) = 0.0
+                bg(lc,lr,i) = 0.0
+                bg(lr,lc,i) = 0.0
+              end if
+              bd(lc,lr,i) = dsvar_r * c10l(lc,lr)
+              bd(lr,lc,i) = bd(lc,lr,i)
+              bc(lr,lc,i) = bc(lc,lr,i)
+            end do
+          end do
+        end if
+      end do
+!$omp end do
+      deallocate (fin_c,fin_s,fc_out,fs_out,fc_dum,fs_dum,cna_l,cnb_l,
+     &            c0l,c1l,c2l,c3l,c4l,c5l,c6l,c7l,c8l,c9l,c10l,c11l)
+!$omp end parallel
+C
+      deallocate (ld_tab,lp_tab)
+C
+C     Deterministic sequential pass for B(:,:,0:niv) and BB(:,:,0:ni)
+      do lr = 1,lmns
+        do lc = 1,lmns
+          b(lc,lr,0) = 0.0
+          bb(lc,lr,0) = 0.0
+        end do
+        b(lr,lr,0) = -2.0
+      end do
+      do i = 1,niv-1
+        do lr = 1,lmns
+          do lc = 1,lmns
+            b(lc,lr,i) = bl(lc,lr,i) + bu(lc,lr,i+1)
+          end do
+        end do
+      end do
+      if (ivac .gt. 0 .or. igreen .eq. 0) then
+        do lr = 1,lmns
+          do lc = 1,lmns
+            b(lc,lr,niv) = 0.0
+          end do
+          b(lr,lr,niv) = -4.0
+        end do
+      end if
+      do i = 1,ni-1
+        do lr = 1,lmns
+          do lc = 1,lmns
+            bb(lc,lr,i) = bb(lc,lr,i) + bb(lc,lr,i+1)
+          end do
+        end do
+      end do
+      if (ivac .eq. 0 .and. igreen .eq. 0) then
+        do lr = 1,lmns
+          do lc = 1,lmns
+            bb(lc,lr,ni) = 0.0
+          end do
+        end do
+      end if
+C
+C     Ordered sequential diagnostic prints matching FOURIN/LHSMAT/RHSMAT
+      if (llhspr .eq. 9) then
+        do i = 1,niv
+          if (i .gt. ni) then
+            do ld = 1,6
+              call tpr_print_matrix(c_dbg(1:m2,1:m2,ld,i),i,'i6')
+            end do
+            write (iunit_16,1002)
+          else
+            do ld = 1,10
+              call tpr_print_matrix(c_dbg(1:m2,1:m2,ld,i),i,'i6')
+            end do
+            write (iunit_16,1002)
+          end if
+        end do
+        deallocate (c_dbg)
+        do i = 1,niv
+          write (iunit_16,1001)
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = c(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          call tpr_print_matrix(c(:,:,i),i,'i6')
+          call tpr_print_matrix(d(:,:,i),i,'i6')
+          call tpr_print_matrix(e(:,:,i),i,'i6')
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = e(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          call tpr_print_matrix(g(:,:,i),i,'i6')
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = g(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          call tpr_print_matrix(bl(:,:,i),i,'i6')
+          call tpr_print_matrix(bu(:,:,i),i,'i6')
+          write (iunit_16,1003)
+        end do
+      end if
+C
+      if (lrhspr .eq. 9) then
+        write (iunit_16,1004)
+        write (iunit_16,1003)
+        do i = 1,ni
+          call tpr_print_matrix(bb(:,:,i),i,'i6')
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = bc(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          call tpr_print_matrix(bc(:,:,i),i,'i6')
+          call tpr_print_matrix(bd(:,:,i),i,'i6')
+          call tpr_print_matrix(be(:,:,i),i,'i6')
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = be(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          call tpr_print_matrix(bg(:,:,i),i,'i6')
+          do lr = 1,m2
+            do lc = 1,m2
+              tblk(lc,lr) = bg(lr,lc,i)
+            end do
+          end do
+          call tpr_print_matrix(tblk(1:m2,1:m2),i,'i6')
+          write (iunit_16,1003)
+        end do
+      end if
+      end subroutine mtaska_assemble
 CDIRD LIST
 C----------------------------------------------------------------------C
 C  20.07.88          LAST MODIFICATION 25.05.05   UHS: LHSMATM DATA D

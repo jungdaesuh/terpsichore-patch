@@ -21,59 +21,19 @@ C-----------------------------------------------------------------------
 C
       subroutine cospol(nper,nj,njk,lmnv,lss,lmap,tpi,dth,dph,mx,nx,msx,
      &                  nsx,tor,pol,tsin,tcos,tsc)
-C
-C
-C
-C.. Implicits ..
+
       implicit none
-C
-C.. Formal Arguments ..
       integer njk,lss,nper,nj,lmnv,lmap,mx(*),nx(*),msx(*),nsx(*)
-      real tpi,dth,dph,tor(*),pol(*),tsin(njk,*),tcos(njk,*),tsc(lss,*)
-C
-C.. Local Scalars ..
-      integer JK,L,LS
-C
-C.. External Calls ..
+      real tpi,dth,dph,tor(*),pol(*),tsin(*),tcos(*),tsc(*)
+      integer jk
       external ploteq
-C
-C.. Intrinsic Functions ..
-      intrinsic COS, MOD, SIN
-C
-C ... Executable Statements ...
-C
-C     COMPUTES POLOIDAL AND TOROIDAL ANGLES AND TRIGONOMETRIC FUNCTIONS.
-C
-C     WRITE(6,1005) NI,DS,TSI,TDS,TPONP
-C1005 FORMAT(/1X'LGIKVM: NI, DS, TSI, TDS, TPONP =',I3,1P4E12.4,/)
-C
-C
-C     PRECOMPUTE COS/SIN FOR EQUILIBRIUM M/N'S
-C
-      do JK = 1,NJK
-C
-C        POL(JK) = TPI * DTH * (MOD((JK+NJ),NJ)-1)
-        POL(JK) = TPI * DTH * MOD((JK-1),NJ)
-        TOR(JK) = TPI * DPH * ((JK-1)/NJ) / NPER
-        do L = 1,LMNV
-          TCOS(JK,L) = COS(MX(L)*POL(JK)-NX(L)*TOR(JK))
-          TSIN(JK,L) = SIN(MX(L)*POL(JK)-NX(L)*TOR(JK))
-        end do
+
+      do jk = 1,njk
+        pol(jk) = tpi * dth * mod(jk-1,nj)
+        tor(jk) = tpi * dph * ((jk-1)/nj) / nper
       end do
-C
-C
-C     WRITE EQUILIBRIUM COEFFICIENTS TO UNIT 17 FOR PLOTTING
-C
       lmap = 1
       call ploteq(lmap)
-C
-      do LS = 1,LsS
-C
-        do JK = 1,NJK
-          TSC(ls,jk) = COS(MSx(LS)*POL(jk)-NSx(LS)*TOR(jk))
-        end do
-C
-      end do
       end subroutine cospol
 C-----------------------------------------------------------------------
 C  27.03.88        LAST MODIFICATION 09.05.05     UHS: LGIKVM DATA D
@@ -83,101 +43,66 @@ C
      &                  fzv,fvjac,fsigmv,ftauv,fparpv,fperpv,r,z,ri,zi,
      &                  phvi,vjac,rv,zv,rvt,zvt,rvp,zvp,rvq,rvqt,sigmav,
      &                  tauv,parpv,perpv,gttv,gtpv,gppv,lmnb)
-C
-C
-C.. Implicits ..
+
       implicit none
-C
-C.. Formal Arguments ..
       integer njk,lmnv,lmnb,ni,nj,nper
-      integer, dimension(lmnv)   :: mx, nx
-      real, dimension(lmnb,0:ni) :: fvjac
-      real, dimension(lmnv,0:ni) :: frv ,fzv  ,fsigmv     ,ftauv,fparpv,
-     &                              fperpv
-      real, dimension(njk,0:ni)  :: r   ,z    ,ri    ,zi   ,phvi ,vjac ,
-     &                              rv  ,zv   ,rvt   ,rvp  ,zvt  ,zvp  ,
-     &                              rvq ,rvqt ,sigmav,tauv ,parpv,perpv,
-     &                              gttv,gtpv ,gppv
-!     real, dimension(njk,ni)    :: tcos,tsin
-      real, dimension(njk,lmnb)  :: tcos,tsin
-      real                       :: tpi ,dph
-C
-C.. Local Scalars ..
-      integer I,JK,L
-C
-C ... Executable Statements ...
-C
-C
-C     COMPUTES R,Z,     LOWER METRIC ELEMENTS AND EQUILIBRIUM
-C                         FUNCTIONS IN VMEC/FIT COORDINATES
-C     COMPUTE RV,ZV, ... ON INTEGER GRID
-C
-      do I = 0,NI
-C
-        do JK = 1,NJK
-C
-          RI(JK,I) = 0.
-          ZI(JK,I) = 0.
-          PHVI(JK,I) = DPH * ((JK-1)/NJ) * TPI / NPER
-          VJAC(JK,I)   = 0.
-          SIGMAV(JK,I) = 0.
-          TAUV(JK,I)   = 0.
-          PARPV(JK,I)  = 0.
-          PERPV(JK,I)  = 0.
-          RV(JK,I)  = 0.
-          ZV(JK,I)  = 0.
-          RVT(JK,I) = 0.
-          ZVT(JK,I) = 0.
-          RVP(JK,I) = 0.
-          ZVP(JK,I) = 0.
+      integer mx(lmnv),nx(lmnv)
+      real fvjac(lmnb,0:ni),frv(lmnv,0:ni),fzv(lmnv,0:ni),
+     &     fsigmv(lmnv,0:ni),ftauv(lmnv,0:ni),fparpv(lmnv,0:ni),
+     &     fperpv(lmnv,0:ni)
+      real, dimension(njk,0:ni) :: r,z,ri,zi,phvi,vjac,rv,zv,rvt,zvt,
+     &     rvp,zvp,rvq,rvqt,sigmav,tauv,parpv,perpv,gttv,gtpv,gppv
+      real tcos(*),tsin(*),tpi,dph
+      integer i,jk,nk
+      external tpr_fourier_syn_batch
+
+      nk = njk/nj
+!$omp parallel do schedule(static) private(jk)
+      do i = 0,ni
+        block
+          real fc(lmnv,8),fs(lmnv,3),values(njk,11),unused(1)
+          fc(:,1) = frv(:,i)
+          fc(:,2) = mx*fzv(:,i)
+          fc(:,3) = -nx*fzv(:,i)
+          fc(:,4) = fvjac(1:lmnv,i)
+          fc(:,5) = fsigmv(:,i)
+          fc(:,6) = ftauv(:,i)
+          fc(:,7) = fparpv(:,i)
+          fc(:,8) = fperpv(:,i)
+          fs(:,1) = fzv(:,i)
+          fs(:,2) = -mx*frv(:,i)
+          fs(:,3) = nx*frv(:,i)
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnv,mx,nx,8,
+     &         fc,unused,.true.,.false.,values(1,1))
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnv,mx,nx,3,
+     &         unused,fs,.false.,.true.,values(1,9))
+          rv(:,i) = values(:,1)
+          zvt(:,i) = values(:,2)
+          zvp(:,i) = values(:,3)
+          vjac(:,i) = values(:,4)
+          sigmav(:,i) = values(:,5)
+          tauv(:,i) = values(:,6)
+          parpv(:,i) = values(:,7)
+          perpv(:,i) = values(:,8)
+          zv(:,i) = values(:,9)
+          rvt(:,i) = values(:,10)
+          rvp(:,i) = values(:,11)
+        end block
+
+        do jk = 1,njk
+          ri(jk,i) = 0.
+          zi(jk,i) = 0.
+          phvi(jk,i) = dph * ((jk-1)/nj) * tpi / nper
+          rvq(jk,i) = rv(jk,i)**2
+          rvqt(jk,i) = 2. * rv(jk,i) * rvt(jk,i)
+          gttv(jk,i) = rvt(jk,i)**2 + zvt(jk,i)**2
+          gppv(jk,i) = rvp(jk,i)**2 + zvp(jk,i)**2 + rvq(jk,i)
+          gtpv(jk,i) = rvt(jk,i)*rvp(jk,i) + zvt(jk,i)*zvp(jk,i)
+          r(jk,i) = 0.
+          z(jk,i) = 0.
         end do
-C
-        do L = 1,LMNV
-C
-          do JK = 1,NJK
-C
-            VJAC(JK,I)   = VJAC(JK,I)   + FVJAC(L,I)*TCOS(JK,L)
-            SIGMAV(JK,I) = SIGMAV(JK,I) + FSIGMV(L,I)*TCOS(JK,L)
-            TAUV(JK,I)   = TAUV(JK,I)   + FTAUV(L,I)*TCOS(JK,L)
-            PARPV(JK,I)  = PARPV(JK,I)  + FPARPV(L,I)*TCOS(JK,L)
-            PERPV(JK,I)  = PERPV(JK,I)  + FPERPV(L,I)*TCOS(JK,L)
-            RV(JK,I)     = RV(JK,I)     + FRV(L,I)*TCOS(JK,L)
-            ZV(JK,I)     = ZV(JK,I)     + FZV(L,I)*TSIN(JK,L)
-CPERF          RVT(JK,I) = RVT(JK,I) - FRV (L,I) * TPI*MX(L)*TSIN(JK,L)
-CPERF          ZVT(JK,I) = ZVT(JK,I) + FZV (L,I) * TPI*MX(L)*TCOS(JK,L)
-CPERF          RVP(JK,I) = RVP(JK,I) + FRV (L,I) * TPI*NX(L)*TSIN(JK,L)
-CPERF          ZVP(JK,I) = ZVP(JK,I) - FZV (L,I) * TPI*NX(L)*TCOS(JK,L)
-            RVT(JK,I)    = RVT(JK,I)    - FRV(L,I)*MX(L)*TSIN(JK,L)
-            ZVT(JK,I)    = ZVT(JK,I)    + FZV(L,I)*MX(L)*TCOS(JK,L)
-            RVP(JK,I)    = RVP(JK,I)    + FRV(L,I)*NX(L)*TSIN(JK,L)
-            ZVP(JK,I)    = ZVP(JK,I)    - FZV(L,I)*NX(L)*TCOS(JK,L)
-          end do
-C
-        end do
-C     IF (I.EQ.0) WRITE(16,*)((JK,RV(JK,I),ZV(JK,I)),JK=1,NJK)
-C
-C
-Cpara      DO 140 I = 0,NI
-        do JK = 1,NJK
-C
-          RVQ(JK,I) = RV(JK,I)**2
-          RVQT(JK,I) = 2. * RV(JK,I) * RVT(JK,I)
-          GTTV(JK,I) = (RVT(JK,I)**2+ZVT(JK,I)**2)
-          GPPV(JK,I) = (RVP(JK,I)**2+ZVP(JK,I)**2+RVQ(JK,I))
-CPERF$                  + TPONPQ *    RVQ(JK,I)          )
-          GTPV(JK,I) = (RVT(JK,I)*RVP(JK,I)+ZVT(JK,I)*ZVP(JK,I))
-CPERF$                  + TPONPQ *    RVQ(JK,I)          )
-        end do
-C
-C     INITIALIZE R/Z ON HALF-INTEGER GRID
-        if (i .gt. 0) then
-          do jk = 1,njk
-            r(jk,i) = 0.
-            z(jk,i) = 0.
-          end do
-        end if
-C
       end do
+!$omp end parallel do
       end subroutine lgikvm
 C-----------------------------------------------------------------------
 C  17.11.89        LAST MODIFICATION 15.06.16     UHS: mtaskl DATA   D
@@ -203,39 +128,27 @@ C.. Formal Arguments ..
 !     &        nl(*),lsx(-36:72,-42:42,0:1)
       real dtdp,s(0:*),ftp(*),fpp(*),civ(*),cjv(*),vvp(*),wmagv(*),
      &     pol(*),tor(*),fr(lmnb,*),fz(lmnb,*),frv(lmnv,0:*),
-     &     fzv(lmnv,0:*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(njk,*),
-     &     tsin(njk,*),tsss(njk,*),r(njk,0:*),z(njk,0:*),zv(njk,0:*),
+     &     fzv(lmnv,0:*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(*),
+     &     tsin(*),tsss(*),r(njk,0:*),z(njk,0:*),zv(njk,0:*),
      &     zvt(njk,0:*),rvq(njk,0:*),rvqt(njk,0:*),vjac(njk,0:*),
      &     vl(njk,*),gttv(njk,0:*),gtpv(njk,0:*),gppv(njk,0:*),
-     &     vbp(njk,0:*),vbt(njk,0:*),vbsq(njk,0:*),tsc(lss,*),vlt(*),
+     &     vbp(njk,0:*),vbt(njk,0:*),vbsq(njk,0:*),tsc(*),vlt(*),
      &     vlp(*),psivt(*),psivp(*),pgppv(*),pgttv(*)
       real, dimension(njk,0:ni) :: sigmav ,parpv
       real, dimension(ni)       :: parpav
-      real pgtpv(*),al(lmnl,*),gla(3,*),dna(lmnl,2,*),dnb(lmnl,2,*)
+      real pgtpv(*),al(*),gla(*),dna(*),dnb(*)
 C
 C.. External Calls ..
-      external intext, lamcal_trp, trgfun
+      external intext, lamcal_trp
 C
 C ... Executable Statements ...
 C
 C
 C     COMPUTE R/Z ON THE HALF INTEGER GRID.
 C
-C      do 10 l = 1,lmnv
       call intext(ni,njk,lmnv,lmnb,mx,fr,fz,frv,fzv,tcos,tsin,r,z)
-C 10   continue
-C
-C     PREPARE COEFFICIENTS FOR LAMBDA CALCULATION.
-C     CALL LAMNEW TO DETERMINE FOURIER AMPLITUDES OF LAMBDA.
-C     CALCULATE LAMBDA, COVARIANT B-FIELDS, B SQUARED AND
-C     CURRENT FLUXES.
-C      do 20 l = 1,lmnl
-      call trgfun(njk,lmnl,ml,nl,pol,tor,tcos,tsin,tsss)
-C 20   continue
-C
-C      do 30 i = 1,ni
-C 30   continue
-C
+
+C     Solve for lambda and reconstruct the covariant field.
       call lamcal_trp(ni,njk,lmnl,lss,nper,nprocs,mmaxdf,nmaxdf,llampr,
      &            dtdp,s,ftp,fpp,civ,cjv,vvp,wmagv,ml,nl,fvl,fvli,tcos,
      &            tsin,tsss,zv,zvt,rvq,rvqt,vjac,vl,gttv,gtpv,gppv,vbp,
@@ -248,90 +161,63 @@ C-----------------------------------------------------------------------
 C
       subroutine INTEXT(ni,njk,lmnv,lmnb,mx,fr,fz,frv,fzv,tcos,tsin,r,
      &                  z)
-C
-C
-C.. Implicits ..
+
+      use tpr_param, only: nj
+      use physeq, only: nper,tpi
+      use triggs, only: nx
       implicit none
-C
-C.. Formal Arguments ..
-      integer lmnv,lmnb,njk,ni,mx(*)
+      integer lmnv,lmnb,njk,ni,mx(lmnv)
       real fr(lmnb,*),fz(lmnb,*),frv(lmnv,0:*),fzv(lmnv,0:*),
-     &     tcos(njk,*),tsin(njk,*),r(njk,0:*),z(njk,0:*)
-C
-C.. Local Scalars ..
-      integer I,JK,l
+     &     tcos(*),tsin(*),r(njk,0:*),z(njk,0:*)
+      integer i,l,nk
       real fim,fip
-C
-C ... Executable Statements ...
-C
-C
-C     COMPUTE R/Z ON HALFGRID USING INTER/EXTRAPOLATED VALUES OF FR/Z
-C
-C     INTERPOLATE FOURIER AMPL.
-C
-      do l = 1,lmnv
-        if (MX(L) .eq. 0) then
-          FR(L,1) = 0.5 * (FRV(L,1)+FRV(L,0))
-          FZ(L,1) = 0.5 * (FZV(L,1)+FZV(L,0))
-        else
-          fim = 0.5**(mx(l)/2.)
-          FR(L,1) = fim * FRV(L,1)
-          FZ(L,1) = fim * FZV(L,1)
-        end if
-C
-        do I = 2,NI
-C
-          fip = 0.5 * ((I-.5)/(I))**(MX(L)/2.)
-          fim = 0.5 * ((I-.5)/(I-1))**(MX(L)/2.)
-          FR(L,I) = fip*FRV(L,I) + fim*FRV(L,I-1)
-          FZ(L,I) = fip*FZV(L,I) + fim*FZV(L,I-1)
-        end do
-C
-C     REAL SPACE
-C
-        do I = 1,NI
-          do JK = 1,NJK
-            R(JK,I) = R(JK,I) + TCOS(JK,L)*FR(L,I)
-            Z(JK,I) = Z(JK,I) + TSIN(JK,L)*FZ(L,I)
+      external tpr_fourier_syn_batch
+
+      nk = njk/nj
+!$omp parallel do schedule(static) private(l,fim,fip)
+      do i = 1,ni
+        block
+          real fc(lmnv,2),fs(lmnv,2),values(njk,2)
+          do l = 1,lmnv
+            if (i == 1) then
+              if (mx(l) == 0) then
+                fr(l,1) = 0.5 * (frv(l,1)+frv(l,0))
+                fz(l,1) = 0.5 * (fzv(l,1)+fzv(l,0))
+              else
+                fim = 0.5**(mx(l)/2.)
+                fr(l,1) = fim * frv(l,1)
+                fz(l,1) = fim * fzv(l,1)
+              end if
+            else
+              fip = 0.5 * ((i-.5)/i)**(mx(l)/2.)
+              fim = 0.5 * ((i-.5)/(i-1))**(mx(l)/2.)
+              fr(l,i) = fip*frv(l,i) + fim*frv(l,i-1)
+              fz(l,i) = fip*fzv(l,i) + fim*fzv(l,i-1)
+            end if
           end do
-        end do
-C
+          fc(:,1) = fr(1:lmnv,i)
+          fc(:,2) = 0.
+          fs(:,1) = 0.
+          fs(:,2) = fz(1:lmnv,i)
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnv,mx,nx,2,
+     &         fc,fs,.true.,.true.,values)
+          r(:,i) = r(:,i) + values(:,1)
+          z(:,i) = z(:,i) + values(:,2)
+        end block
       end do
+!$omp end parallel do
       end subroutine intext
 C-----------------------------------------------------------------------
 C  18.12.89        LAST MODIFICATION 01.02.94     UHS: trgfun DATA   D
 C-----------------------------------------------------------------------
 C
       subroutine trgfun(njk,lmnl,ml,nl,pol,tor,tcos,tsin,tsss)
-C
-C
-C.. Implicits ..
+
       implicit none
-C
-C.. Formal Arguments ..
       integer njk,lmnl,ml(*),nl(*)
-      real pol(*),tor(*),tcos(njk,*),tsin(njk,*),tsss(njk,*)
-C
-C.. Local Scalars ..
-      integer JK,l
-      real Tc
-C
-C.. Intrinsic Functions ..
-      intrinsic COS, sin
-C
-C ... Executable Statements ...
-C
-C
-C     COMPUTE TRIGFCT FOR LAMBDA
-C
-      do l = 1,lmnl
-        do JK = 1,NJK
-          Tc = COS(ML(L)*POL(JK)-NL(L)*TOR(JK))
-          TCOS(JK,L) = +ML(L)*TC
-          TSIN(JK,L) = -NL(L)*Tc
-          TSss(JK,L) = sin(ml(l)*pol(jk)-NL(L)*Tor(jk))
-        end do
-      end do
+      real pol(*),tor(*),tcos(*),tsin(*),tsss(*)
+
+C     Retain the legacy entry point. Lambda uses separable transforms.
       end subroutine trgfun
 C-----------------------------------------------------------------------
 C  17.11.89        LAST MODIFICATION 11.04.24     UHS: lamcal DATA   D
@@ -343,127 +229,80 @@ C
      &                  gttv,gtpv,gppv,vbp,vbt,vbsq,tsc,lsx,lmnb,vlt,
      &                  vlp,psivt,psivp,sigmav,parpv,parpav,pgppv,pgttv,
      &                  pgtpv,al,gla,dna,dnb)
-C
-C      common /lamcom/    PGPPV(njk ),PGTTV(njk ),PGTPV(njk )
-Cl1t      parameter (njkloc=4320)
-C      parameter (njkloc=2880)
-C
-C
-C.. Implicits ..
-      implicit none
-C
-C.. Formal Arguments ..
-      integer lmnb,njk,lss,lmnl,ni,nper,nprocs,llampr,ml(*),nl(*),
-     &     mmaxdf,nmaxdf,lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
-!     &        lsx(-55:263,-42:42,0:1)
-!     &        lsx(-36:72,-42:42,0:1)
 
-      real, dimension(njk,0:ni) :: sigmav  ,parpv
-      real, dimension(ni)       :: parpav
+      use tpr_param, only: nj,iunit_16
+      use physeq, only: tpi
+      implicit none
+      integer lmnb,njk,lss,lmnl,ni,nper,nprocs,llampr,ml(lmnl),nl(lmnl),
+     &     mmaxdf,nmaxdf,lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
+      real sigmav(njk,0:ni),parpv(njk,0:ni),parpav(ni)
       real dtdp,s(0:*),ftp(*),fpp(*),civ(*),cjv(*),vvp(*),wmagv(*),
-     &     fvl(lmnb,*),fvli(lmnb,0:*),tcos(njk,*),tsin(njk,*),
-     &     tsss(njk,*),zv(njk,0:*),zvt(njk,0:*),rvq(njk,0:*),
-     &     rvqt(njk,0:*),vjac(njk,0:*),vl(njk,*),gttv(njk,0:*),
-     &     gtpv(njk,0:*),gppv(njk,0:*),vbp(njk,0:*),vbt(njk,0:*),
-     &     vbsq(njk,0:*),tsc(lss,*),vlt(*),vlp(*),psivt(*),psivp(*),
-     &     pgppv(*),pgttv(*),pgtpv(*),al(lmnl,*),gla(3,*),dna(lmnl,2,*),
-     &     dnb(lmnl,2,*)
-C
-C.. Local Scalars ..
-      integer i,JK,L
-      real :: dvol,FPPI,FTPI,RVQS,tsi,ZVS, sigovjac
-C
-C.. External Calls ..
-      external LAMNEW
-C
-C ... Executable Statements ...
-C
-C
-C     COMPUTE VJAC ETC and geometrical factors ON HALFGRID
-C
-Cpara      DO 200 I = NI,1,-1
-Cpara      DO 300 I = npr,NI,nprocs
+     &     fvl(lmnb,*),fvli(lmnb,0:*),tcos(*),tsin(*),tsss(*),
+     &     zv(njk,0:*),zvt(njk,0:*),rvq(njk,0:*),rvqt(njk,0:*),
+     &     vjac(njk,0:*),vl(njk,*),gttv(njk,0:*),gtpv(njk,0:*),
+     &     gppv(njk,0:*),vbp(njk,0:*),vbt(njk,0:*),vbsq(njk,0:*),
+     &     tsc(*),vlt(*),vlp(*),psivt(*),psivp(*),pgppv(*),pgttv(*),
+     &     pgtpv(*),al(*),gla(*),dna(*),dnb(*)
+      integer i,jk,l,nk
+      external lamnew,tpr_fourier_syn_batch
+
+      nk = njk/nj
+!$omp parallel do schedule(static) private(jk)
       do i = 1,ni
-C
-        tsi = 1. / (s(i)-s(i-1))
-        do JK = 1,NJK
-C
-          sigovjac = sigmav(jk,i) / vjac(jk,i)
-          ZVS = TSI * (ZV(JK,I)-ZV(JK,I-1))
-          RVQS = TSI * (RVQ(JK,I)-RVQ(JK,I-1))
-C           VJAC(JK,I) = 0.25* ( (RVQT(JK,I)+RVQT(JK,I-1))*ZVS
-C    $                           -RVQS      *(ZVT(JK,I)+ZVT(JK,I-1)))
-C    $                       * TPONP
-          pGTTV(JK) = 0.5 * (GTTV(JK,I)+GTTV(JK,I-1)) * sigovjac
-          pGTPV(JK) =-0.5 * (GTPV(JK,I)+GTPV(JK,I-1)) * sigovjac
-          pGPPV(JK) = 0.5 * (GPPV(JK,I)+GPPV(JK,I-1)) * sigovjac
-C
-        end do
-C--sh-000831  200    CONTINUE
-C
-C     COMPUTE NEW COEFFICIENTS FOR LAMBDA, EXTRAPOLATE FOR I=1,2
-C
-        call LAMNEW(I,ni,njk,lmnl,lss,nper,mmaxdf,nmaxdf,llampr,ftp,fpp,
-     &              ml,nl,fvl,fvli,tcos,tsin,tsc,lsx,pgttv,pgtpv,pgppv,
-     &              lmnb,al,gla,dna,dnb)
-C
-C     COMPUTE DERIVATIVES AND COMBIN. WITH LAMBDA
-C     INITIALIZE R AND Z ON HALF INTEGER GRID.
-C
-        do JK = 1,NJK
-C
-          VL(JK,I) = 0.
-          VLT(JK) = 0.
-          VLP(JK) = 0.
-        end do
-C
-        do L = 1,LMNL
-          do JK = 1,NJK
-            VL(JK,I) = VL(JK,I) + FVL(L,I)*tsss(jk,l)
-            VLT(JK) = VLT(JK) + FVL(L,I)*TCOS(JK,L)
-            VLP(JK) = VLP(JK) + FVL(L,I)*TSIN(JK,L)
+        block
+          real metric(njk,3),lambda(njk,3),fc(lmnl,2),unused(1)
+          real dvol,sigovjac,psi_t,psi_p
+
+          do jk = 1,njk
+            sigovjac = sigmav(jk,i) / vjac(jk,i)
+            metric(jk,1) = 0.5*(gppv(jk,i)+gppv(jk,i-1))*sigovjac
+            metric(jk,2) =-0.5*(gtpv(jk,i)+gtpv(jk,i-1))*sigovjac
+            metric(jk,3) = 0.5*(gttv(jk,i)+gttv(jk,i-1))*sigovjac
+          end do
+          call lamnew(i,ni,njk,lmnl,lss,nper,mmaxdf,nmaxdf,0,ftp,
+     &         fpp,ml,nl,fvl,fvli,tcos,tsin,tsc,lsx,metric(1,3),
+     &         metric(1,2),metric(1,1),lmnb,al,gla,dna,dnb)
+
+          fc(:,1) = ml*fvl(1:lmnl,i)
+          fc(:,2) = -nl*fvl(1:lmnl,i)
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnl,ml,nl,2,
+     &         fc,unused,.true.,.false.,lambda(1,2))
+          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnl,ml,nl,1,
+     &         unused,fvl(1,i),.false.,.true.,lambda(1,1))
+          vl(:,i) = lambda(:,1)
+
+          civ(i) = 0.
+          cjv(i) = 0.
+          vvp(i) = 0.
+          wmagv(i) = 0.
+          parpav(i) = 0.
+          dvol = (s(i)-s(i-1))*dtdp
+          do jk = 1,njk
+            psi_t = ftp(i) + lambda(jk,2)
+            psi_p = -fpp(i) + lambda(jk,3)
+            vbp(jk,i) = metric(jk,1)*psi_t+metric(jk,2)*psi_p
+            vbt(jk,i) = -(metric(jk,2)*psi_t+metric(jk,3)*psi_p)
+            vbsq(jk,i) =
+     &        (vbp(jk,i)*psi_t-vbt(jk,i)*psi_p)/vjac(jk,i)
+     &        /sigmav(jk,i)
+            civ(i) = civ(i) - dtdp*vbp(jk,i)
+            cjv(i) = cjv(i) + dtdp*vbt(jk,i)
+            vvp(i) = vvp(i) - dtdp*vjac(jk,i)
+            wmagv(i) = wmagv(i) + 0.5*vbsq(jk,i)*vjac(jk,i)*dvol
+            parpav(i) = parpav(i) + dtdp*vjac(jk,i)*parpv(jk,i)
+          end do
+        end block
+      end do
+!$omp end parallel do
+
+      if (llampr == 1) then
+        do i = 1,ni
+          do l = 1,lmnl
+            write (iunit_16,1000) i,l,ml(l),nl(l),fvl(l,i),fvli(l,i)
           end do
         end do
-C
-        FTPI = FTP(I)
-        FPPI = FPP(I)
-C
-        do JK = 1,NJK
-C
-          PSIVT(JK) = FTPI + VLT(JK)
-          PSIVP(JK) = -FPPI + VLP(JK)
-        end do
-C
-C     COMPUTE sigma*B(SUB)T=VBT, sigma*B(SUB)P=VBP, J, I, ETC.
-C
-        CIV(I) = 0.
-        CJV(I) = 0.
-        VVP(I) = 0.
-        WMAGV(I) = 0.
-        dvol = (s(i)-s(i-1)) * dtdp
-        parpav(i) = 0.
-C
-        do JK = 1,NJK
-C
-          VBP(JK,I) = (pGPPV(JK)*PSIVT(JK)+pgtpv(jk)*psivp(jk))
-C
-          VBT(JK,I) = -(pGTPV(JK)*PSIVT(JK)+pgttv(jk)*psivp(jk))
-C
-          VBSQ(JK,I) =
-     &      (vbp(jk,i)*psivt(jk)-vbt(jk,i)*psivp(jk)) / vjac(jk,i)
-     &      / sigmav(jk,i)
-C
-          CIV(I) = CIV(I) - DTDP*VBP(JK,I)
-          CJV(I) = CJV(I) + DTDP*VBT(JK,I)
-C
-          VVP(I) = VVP(I) - DTDP*VJAC(JK,I)
-          WMAGV(I) = WMAGV(I) + 0.5*VBSQ(JK,I)*VJAC(JK,I)*DVOL
-!
-          PARPAV(I) = PARPAV(I) + DTDP * VJAC(JK,I) * PARPV(JK,I)
-C
-        end do
-C
-      end do
+      end if
+ 1000 format (1x,'FVL',4i3,1p2e12.4)
       end subroutine lamcal_trp
 C-----------------------------------------------------------------------
 C  15.02.88          LAST MODIFICATION 15.06.16  UHS:  LAMNEW DATA D
@@ -472,159 +311,87 @@ C
       subroutine LAMNEW(I,ni,njk,lmnl,lss,nper,mmaxdf,nmaxdf,llampr,ftp,
      &                  fpp,ml,nl,fvl,fvli,tcos,tsin,tsc,lsx,pgttv,
      &                  pgtpv,pgppv,lmnb,al,gla,dna,dnb)
-Cpara      SUBROUTINE LAMNEW ( AL, I )
-C
-C-----------------------------------------------------------------------
-C
-C     SOLVES LINEAR 2D-PDE FOR COEFFICIENTS OF LAMBDA(FL)
-C
-C     VARIABLES: =THETA*FTP(S) -PHI* FPP(S) + LAM(U,V,S)
-C
-C-----------------------------------------------------------------------
-C
-C
-C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16,tpr_mode_product
+
+C     Solve the Fourier Galerkin system for lambda on one surface.
+      use tpr_param, only: nj,iunit_16,tpr_mode_product
+      use physeq, only: tpi
+      use triggs, only: msx,nsx
       implicit none
-C
-C.. Formal Arguments ..
-      integer lmnb,njk,lss,lmnl,I,ni,nper,llampr,ml(*),nl(*),
-     &        mmaxdf,nmaxdf,lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
-!     &        lsx(-55:263,-42:42,0:1)
-!     &        lsx(-36:72,-42:42,0:1)
-      real ftp(*),fpp(*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(njk,*),
-     &     tsin(njk,*),tsc(lss,*),pgttv(*),pgtpv(*),pgppv(*),al(lmnl,*),
-     &     gla(3,*),dna(lmnl,2,*),dnb(lmnl,2,*)
-C
-C.. Local Scalars ..
-      integer jk,L,lc,ld,lp,lr,ls,MODE
-      integer, dimension(lmnl) :: IPVT
-      real DET,FPP2,FTP2
-C
-C.. External Interfaces ..
-      interface
-        subroutine XMINV(AB,N,ND,IPVT,DET,M,MODE)
-          integer N,ND,IPVT(*),M,MODE
-          real AB(ND,*),DET
-        end subroutine XMINV
-      end interface
-C
-C ... Executable Statements ...
-C
-C
-C     COMPUTE GEOMETRICAL FACTORS
-C
-      FTP2 = 2. * FTP(I)
-      FPP2 = 2. * FPP(I)
-C
-C
-C     COMPUTE MATRIX ELEMENTS AND RHS
-C
-      do lr = 1,lss
-        do lc = 1,3
-          gla(lc,lr) = 0.0
-        end do
-      end do
-C--sh-000831      lmnl2 = 2*lmnl
-      do lc = 1,lmnl
+      integer lmnb,njk,lss,lmnl,i,ni,nper,llampr,ml(lmnl),nl(lmnl),
+     &     mmaxdf,nmaxdf,lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
+      real ftp(*),fpp(*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(*),
+     &     tsin(*),tsc(*),pgttv(njk),pgtpv(njk),pgppv(njk),al(*),
+     &     gla(*),dna(*),dnb(*)
+      integer l,lc,lr,ld,lp,nk,attempt,info,nneg,nzero,lwork
+      integer, allocatable :: ipiv(:)
+      real fpp2,ftp2
+      real gla_loc(3,lss),metric_modes(lss,3),unused(1)
+      real rhs_loc(lmnl),rhs_modes(lmnl,2)
+      real, allocatable :: al_loc(:,:),work(:),fields(:,:)
+      external tpr_fourier_anl_batch,tpr_dpotrf,tpr_dpotrs,
+     &         tpr_dsytrf_inertia,tpr_dsytrs
+
+      if (lmnl == 0) return
+      nk = njk/nj
+      allocate(fields(njk,3),al_loc(lmnl,lmnl))
+      fields(:,1) = pgppv
+      fields(:,2) = pgtpv
+      fields(:,3) = pgttv
+      call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.,lss,msx,nsx,3,
+     &     fields,.true.,.false.,metric_modes,unused)
+      gla_loc = transpose(metric_modes)
+      ftp2 = 2.*ftp(i)
+      fpp2 = 2.*fpp(i)
+      fields(:,1) = ftp2*pgppv-fpp2*pgtpv
+      fields(:,2) = -fpp2*pgttv+ftp2*pgtpv
+      call tpr_fourier_anl_batch(nj,nk,nper,tpi,1.,lmnl,ml,nl,2,
+     &     fields,.true.,.false.,rhs_modes,unused)
+
+C     The factor overwrites the upper triangle. Assemble it again only
+C     when the Cholesky solve requires the indefinite fallback.
+      do attempt = 1,2
+        rhs_loc = ml*rhs_modes(:,1)-nl*rhs_modes(:,2)
         do lr = 1,lmnl
-          dna(lc,1,lr) = 0.
-          dna(lc,2,lr) = 0.
-          dnb(lc,1,lr) = 0.
-          dnb(lc,2,lr) = 0.
+          do lc = 1,lr
+            ld = lsx(ml(lc)-ml(lr),(nl(lc)-nl(lr))/nper,0)
+            lp = lsx(ml(lc)+ml(lr),(nl(lc)+nl(lr))/nper,0)
+            al_loc(lc,lr) = -(
+     &          tpr_mode_product(ml(lc),ml(lr)) *
+     &          (gla_loc(1,ld)+gla_loc(1,lp))
+     &        - tpr_mode_product(ml(lc),nl(lr)) *
+     &          (gla_loc(2,ld)+gla_loc(2,lp))
+     &        - tpr_mode_product(ml(lr),nl(lc)) *
+     &          (gla_loc(2,ld)+gla_loc(2,lp))
+     &        + tpr_mode_product(nl(lc),nl(lr)) *
+     &          (gla_loc(3,ld)+gla_loc(3,lp)))
+          end do
         end do
-      end do
-C
-C      do 190 lc = 1,lmnl
-C      do 190 jk = 1,njk
-C      gla(lc,1,jk) = pgppv(jk) * tcos(jk,lc)
-C      gla(lc,2,jk) = pgtpv(jk) * tsin(jk,lc)
-C 190  continue
-C
-C      call mxm(gla,lmnl2,tcos,njk,dna,lmnl)
-C
-C      do 191 lc = 1,lmnl
-C      do 191 jk = 1,njk
-C      gla(lc,1,jk) = pgtpv(jk) * tcos(jk,lc)
-C      gla(lc,2,jk) = pgttv(jk) * tsin(jk,lc)
-C 191  continue
-C
-C      call mxm(gla,lmnl2,tsin,njk,dnb,lmnl)
-C
-      do jk = 1,njk
-        do ls = 1,lss
-          gla(1,ls) = gla(1,ls) + pgppv(jk)*tsc(ls,jk)
-          gla(2,ls) = gla(2,ls) + pgtpv(jk)*tsc(ls,jk)
-          gla(3,ls) = gla(3,ls) + pgttv(jk)*tsc(ls,jk)
-        end do
-      end do
-C
-      do lc = 1,lmnl
-        do lr = 1,lmnl
-          ld = lsx(ml(lc)-ml(lr),(nl(lc)-nl(lr))/nper,0)
-          lp = lsx(ml(lc)+ml(lr),(nl(lc)+nl(lr))/nper,0)
-          dna(lc,1,lr) = tpr_mode_product(ml(lc),ml(lr)) *
-     &                   (gla(1,ld)+gla(1,lp))
-          dna(lc,2,lr) = -tpr_mode_product(ml(lc),nl(lr)) *
-     &                   (gla(2,ld)+gla(2,lp))
-          dnb(lr,1,lc) = dna(lc,2,lr)
-          dnb(lc,2,lr) = tpr_mode_product(nl(lc),nl(lr)) *
-     &                   (gla(3,ld)+gla(3,lp))
-        end do
-      end do
-C
-      do lc = 1,lmnl
-        do Lr = 1,LMNL+3
-C
-          AL(LC,LR) = 0.0
-C
-        end do
-      end do
-C
-      do lc = 1,lmnl
-        do lr = 1,lmnl
-          al(lc,lr) =
-     &      al(lc,lr) + dna(lc,1,lr) + dna(lc,2,lr) + dnb(lc,1,lr) +
-     &      dnb(lc,2,lr)
-        end do
-      end do
-C
-      do JK = 1,NJK
-        do lr = 1,lmnl
-C
-          AL(LR,LMNL+1) =
-     &      AL(LR,LMNL+1) - TCOS(JK,LR)*(+FTP2*PGPPV(JK)-FPP2*PGTPV(JK))
-     &      - TSIN(JK,LR)*(-FPP2*PGTTV(JK)+FTP2*PGTPV(JK))
-C
-        end do
-      end do
-C
-C--sh-000831c           WRITE( 6,1002) I,LR,ML(LR),NL(LR)
-C--sh-000831c           WRITE( 6,1003)(AL(LR,LW),LW=1,LMNL)
-C--sh-000831C           WRITE(16,1002) I,LR,ML(LR),NL(LR)
-C--sh-000831C           WRITE(16,1003)(AL(LR,LW),LW=1,LMNL)
-C--sh-000831C
-C--sh-000831  300       CONTINUE
-C--sh-000831 1002 FORMAT (1X,'AL(LR,LW):',4I3)
-C--sh-000831 1003 FORMAT (1X,1P7E10.3)
-C
-C     SOLVE SYSTEM
-C
-      MODE = 0
-C-CRAY/YMP      CALL MINV ( AL(1,1), LMNL, LMNL, AL(1,LMNL+2)
-      call XMINV(AL(1,1),LMNL,LMNL,IPVT,DET,1,MODE)
-C
-C     STORE NEW LAMBDA
-C
-      do L = 1,LMNL
-C
-        FVL(L,I) = AL(L,LMNL+1)
-        if (I.le.NI .and. LLAMPR.eq.1) then
-C
- 1000     format (1x,'FVL',4i3,1p2e12.4)
-          write (iunit_16,1000) I, L, ML(L), NL(L), FVL(L,I), FVLI(L,I)
+        if (attempt == 1) then
+          call tpr_dpotrf('U',lmnl,al_loc,lmnl,info)
+          if (info == 0) then
+            call tpr_dpotrs('U',lmnl,1,al_loc,lmnl,rhs_loc,lmnl,info)
+            if (info == 0) exit
+          end if
+        else
+          lwork = max(1,64*lmnl)
+          allocate(ipiv(lmnl),work(lwork))
+          call tpr_dsytrf_inertia('U',lmnl,al_loc,lmnl,ipiv,work,
+     &                            lwork,nneg,nzero,info)
+          if (info /= 0 .or. nzero > 0) then
+            error stop 'LAMNEW: singular linear system'
+          end if
+          call tpr_dsytrs('U',lmnl,1,al_loc,lmnl,ipiv,rhs_loc,lmnl,info)
+          if (info /= 0) error stop 'LAMNEW: singular linear system'
         end if
       end do
+
+      fvl(1:lmnl,i) = rhs_loc
+      if (i <= ni .and. llampr == 1) then
+        do l = 1,lmnl
+          write (iunit_16,1000) i,l,ml(l),nl(l),fvl(l,i),fvli(l,i)
+        end do
+      end if
+ 1000 format (1x,'FVL',4i3,1p2e12.4)
       end subroutine lamnew
 C-----------------------------------------------------------------------
 C  15.12.89        LAST MODIFICATION 29.04.24     UHS: vforce DATA D
@@ -652,14 +419,14 @@ C.. Formal Arguments ..
 !     &        lfrz(0:36,nmin:nmax)
       real dsvac,s(0:*),vvp(*),ftp(*),fpp(*),civ(*),cjv(*),civp(*),
      &     cjvp(*),pth(*),pvpi(*),equiv(*),pvp(*),pol(*),tor(*),
-     &     tcos(njk,*),tsin(njk,*),rpvi(*),vpvi(*),zpvi(*),rtpvi(*),
+     &     tcos(*),tsin(*),rpvi(*),vpvi(*),zpvi(*),rtpvi(*),
      &     vtpvi(*),ztpvi(*),rppvi(*),vppvi(*),zppvi(*),rspvi(*),
      &     vspvi(*),zspvi(*),rstpvi(*),vstpvi(*),zstpvi(*),rsppvi(*),
      &     vsppvi(*),zsppvi(*)
       real, dimension(ni) :: parpav ,parpvi
 C
 C.. Local Scalars ..
-      integer I,jk,l,m,n
+      integer I,jk,m,n
       real EQUIN,FPPI,FTPI,tsi
 C
 C.. Local Arrays ..
@@ -670,12 +437,13 @@ C     CELL'S VALUE FOR EVERY PRINTED ROW.
       real, dimension(ni) :: VVPH
 C
 C.. Intrinsic Functions ..
-      intrinsic ABS, COS, MAX, REAL, SIN, exp
+      intrinsic ABS, MAX, REAL, exp
 C
 C ... Executable Statements ...
 C
 C
 C
+!$omp parallel do schedule(static) private(tsi,ftpi,fppi,equin)
       do I = 1,NI-1
 C
         tsi = 2. / (s(i+1)-s(i-1))
@@ -692,6 +460,7 @@ C
      &           - VVPH(I)*PVPI(I)) / EQUIN
         PVP(I) = (CJVP(I)*FPPI-CIVP(I)*FTPI+PARPVI(I)) / VVPH(I)
       end do
+!$omp end parallel do
  1002 format (
      &//1x,'***** LGIKVM, RECONSTRUCTED EQUILIBRIUM *****',
      &/1x,'HALF MESH QUANTITIES, DEFINED ON I = 1 ... NI-1',
@@ -713,31 +482,6 @@ C     WHATEVER THE ALLOCATOR LEFT IN PVP/PVPI/PARPVI/CJVP/CIVP/EQUIV.
         write (iunit_16,1003)
      & I, VVP(I),PVP(I),PVPI(I),-PARPVI(I)/VVPH(I),CJVP(I),CIVP(I),
      & EQUIV(I)
-      end do
-C
-C     COMPUTE COS/SIN FOR BC SET
-C
-C     EXTRA MODES FOR BALLOONING
-C      nminb = lnbaln
-C      nmaxb = lnbalx
-C      do 112 m=mm+1,lmxbal
-C      if (lskewn .gt. 0) then
-C      lskewn = min0(lskewn,ni)
-C      rmcent = m * fpp(lskewn) / (ftp(lskewn)*nper)
-C      mcent  = nint(rmcent)
-C      nminb = mcent + lnbaln
-C      nmaxb = mcent + lnbalx
-C      endif
-C      do 112 n=nminb,nmaxb
-C         lmnb = lmnb + 1
-C         mb(lmnb) = m
-C  112    nb(lmnb) = n * nper
-C
-      do l = 1,lmnb
-        do jk = 1,njk
-          TCOS(JK,L) = COS(MB(L)*POL(JK)-NB(L)*TOR(JK))
-          TSIN(JK,L) = SIN(MB(L)*POL(JK)-NB(L)*TOR(JK))
-        end do
       end do
 C
 C     reinitialise lfrz array
