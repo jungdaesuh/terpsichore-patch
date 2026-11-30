@@ -68,4 +68,23 @@ gfortran -fdefault-real-8 -O0 -std=legacy -Wl,--gc-sections \
   -o "$scratch_dir/test_eigresid_scaling"
 "$scratch_dir/test_eigresid_scaling"
 
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
+  -c "$repo_root/srcs/tpr_linalg_native.f" \
+  -o "$scratch_dir/tpr_linalg_native.o"
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
+  -c "$repo_root/srcs/tpr_fourier.f" \
+  -o "$scratch_dir/tpr_fourier.o"
+gfortran -fdefault-real-8 -O0 -std=legacy -ffunction-sections \
+  -I"$scratch_dir" -c "$repo_root/srcs/tprgl5_block_ap.f" \
+  -o "$scratch_dir/tprgl5_block_ap.o"
+gfortran -fdefault-real-8 -O0 -ffunction-sections \
+  -I"$scratch_dir" -c "$repo_root/tests/numerics/test_modelk2_parity.f90" \
+  -o "$scratch_dir/test_modelk2_parity.o"
+gfortran -fdefault-real-8 -O0 -Wl,--gc-sections \
+  "$scratch_dir/test_modelk2_parity.o" \
+  "$scratch_dir/tprgl5_block_ap.o" "$scratch_dir/tpr_fourier.o" \
+  "$scratch_dir/tpr_linalg_native.o" "$scratch_dir/tpr_modules_ap.o" \
+  -o "$scratch_dir/test_modelk2_parity"
+"$scratch_dir/test_modelk2_parity"
+
 printf '%s\n' "Numerics regressions passed (scratch: $scratch_dir)"

@@ -360,10 +360,10 @@ C
               fin_c(jk,5) = a0v
               fin_c(jk,6) = a3v
               fin_c(jk,7) = a8v
-              fin_c(jk,8) = a11v
+              fin_c(jk,8) = a10v
               fin_s(jk,1) = a1v
               fin_s(jk,2) = a4v
-              fin_s(jk,3) = a10v
+              fin_s(jk,3) = a11v
             end do
             nf_c = 8
             nf_s = 3
@@ -390,10 +390,10 @@ C
               fin_c(jk,5) = a0v
               fin_c(jk,6) = a3v
               fin_c(jk,7) = a8v
-              fin_c(jk,8) = a11v
+              fin_c(jk,8) = a10v
               fin_s(jk,1) = a1v
               fin_s(jk,2) = a4v
-              fin_s(jk,3) = a10v
+              fin_s(jk,3) = a11v
             end do
             nf_c = 8
             nf_s = 3
@@ -415,10 +415,10 @@ C
                 cna_l(6,lr) = fc_out(lr,5)
                 cnb_l(2,lr) = fc_out(lr,6)
                 cnb_l(5,lr) = fc_out(lr,7)
-                cnb_l(6,lr) = fc_out(lr,8)
+                cnb_l(4,lr) = fc_out(lr,8)
                 cnb_l(1,lr) = fs_out(lr,1)
                 cnb_l(3,lr) = fs_out(lr,2)
-                cnb_l(4,lr) = fs_out(lr,3)
+                cnb_l(6,lr) = fs_out(lr,3)
               end do
             else
               do lr = 1,lss
@@ -1524,10 +1524,10 @@ Cmxm      do 246 lc=1,lmns
             do lr = 1,lss
               cnb(1,lr) = cnb(1,lr) + a1(jk)*tss(lr,jk)
               cnb(3,lr) = cnb(3,lr) + a4(jk)*tss(lr,jk)
-              cnb(4,lr) = cnb(4,lr) + a10(jk)*tss(lr,jk)
+              cnb(4,lr) = cnb(4,lr) + a10(jk)*tsc(lr,jk)
               cnb(2,lr) = cnb(2,lr) + a3(jk)*tsc(lr,jk)
               cnb(5,lr) = cnb(5,lr) + a8(jk)*tsc(lr,jk)
-              cnb(6,lr) = cnb(6,lr) + a11(jk)*tsc(lr,jk)
+              cnb(6,lr) = cnb(6,lr) + a11(jk)*tss(lr,jk)
             end do
           end do
 C
