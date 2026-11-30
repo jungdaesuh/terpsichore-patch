@@ -1,4 +1,5 @@
 program test_modelk2_parity
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use tpr_param, only: iunit_16, int64
   implicit none
 
@@ -37,22 +38,22 @@ program test_modelk2_parity
         c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,cna,cnb,modelk)
       integer :: ni,ivac,njk,lmns,lss,nper,mmaxdf,nmaxdf,llhspr
       integer :: lssd,lssl,modelk
-      integer :: ms(lmns),ns(lmns)
+      integer :: ms(*),ns(*)
       integer :: lsx(-mmaxdf:mmaxdf,-nmaxdf:nmaxdf,0:1)
       real :: dtdp,cospar,cospr2
-      real :: s(0:ni+ivac),ftp(ni+1),fpp(ni+1),ftpp(ni+1),fppp(ni+1)
-      real :: ci(ni),cj(ni),cip(ni),cjp(ni),pp(ni),ql(lmns)
-      real :: bjac(njk,0:ni+ivac),bjacs(njk,0:ni),gssu(njk,0:ni+ivac)
-      real :: sigbs(njk,0:ni),gparp(njk,ni),gperp(njk,ni),sigmab(njk,ni)
-      real :: taub(njk,ni),pphotj(njk,ni),parjp(njk,ni),parkur(njk,ni)
-      real :: gssl(njk,0:ni+ivac),gstl(njk,0:ni+ivac),gspl(njk,0:ni+ivac)
-      real :: gttl(njk,0:ni+ivac),gtpl(njk,0:ni+ivac),gppl(njk,0:ni+ivac)
-      real :: tss(lssd,njk),tsc(max(lssl,lssd),njk)
-      real :: c0(lmns,lmns,ni),c1(lmns,lmns,ni),c2(lmns,lmns,ni)
-      real :: c3(lmns,lmns,ni),c4(lmns,lmns,ni),c5(lmns,lmns,ni)
-      real :: c6(lmns,lmns,ni),c7(lmns,lmns,ni),c8(lmns,lmns,ni)
-      real :: c9(lmns,lmns,ni),c10(lmns,lmns,ni),c11(lmns,lmns,ni)
-      real :: cna(6,0:lssd),cnb(6,0:lssd)
+      real :: s(0:*),ftp(*),fpp(*),ftpp(*),fppp(*)
+      real :: ci(*),cj(*),cip(*),cjp(*),pp(*),ql(*)
+      real :: bjac(njk,0:*),bjacs(njk,0:*),gssu(njk,0:*),sigbs(njk,0:*)
+      real :: gparp(njk,ni),gperp(njk,ni),sigmab(njk,ni),taub(njk,ni)
+      real :: pphotj(njk,ni),parjp(njk,ni),parkur(njk,ni)
+      real :: gssl(njk,0:*),gstl(njk,0:*),gspl(njk,0:*)
+      real :: gttl(njk,0:*),gtpl(njk,0:*),gppl(njk,0:*)
+      real :: tss(lssd,*),tsc(max(lssl,lssd),*)
+      real :: c0(lmns,lmns,*),c1(lmns,lmns,*),c2(lmns,lmns,*)
+      real :: c3(lmns,lmns,*),c4(lmns,lmns,*),c5(lmns,lmns,*)
+      real :: c6(lmns,lmns,*),c7(lmns,lmns,*),c8(lmns,lmns,*)
+      real :: c9(lmns,lmns,*),c10(lmns,lmns,ni),c11(lmns,lmns,ni)
+      real :: cna(6,0:*),cnb(6,0:*)
     end subroutine FOURIN
   end interface
 
@@ -271,8 +272,14 @@ contains
     off = int(isurf - 1, int64) * int(lmns, int64) * int(lmns, int64)
     max_c11 = 0.0
     do lr2 = 1, lmns
-      if (c10(lr2, lr2, isurf) <= 0.1) error stop 'non-positive diagonal C10'
-      if (bd(lr2, lr2, isurf) >= -0.1 * dsvar) error stop 'unexpected BD diagonal sign/scale'
+      if (.not. (ieee_is_finite(c10(lr2, lr2, isurf)) .and. &
+          c10(lr2, lr2, isurf) > 0.1)) then
+        error stop 'non-positive or non-finite diagonal C10'
+      end if
+      if (.not. (ieee_is_finite(bd(lr2, lr2, isurf)) .and. &
+          bd(lr2, lr2, isurf) < -0.1 * dsvar)) then
+        error stop 'unexpected or non-finite BD diagonal sign/scale'
+      end if
       do lc2 = 1, lmns
         idx = off + int(lr2 - 1, int64) * int(lmns, int64) + int(lc2, int64)
         got_c8 = c8_pk(idx)
@@ -280,19 +287,35 @@ contains
         siic = 0.5 / si**ql(lc2)
         got_be = be(lc2, lr2, isurf) / (dsvar_r * siic)
         got_bg = bg(lr2, lc2, isurf) / (dsvar_r * siic)
-        if (abs(c8(lc2, lr2, isurf) - c8_ref(lc2, lr2)) > 1.0e-12) error stop 'FOURIN C8 mismatch'
-        if (abs(c10(lc2, lr2, isurf) - c10_ref(lc2, lr2)) > 1.0e-12) error stop 'FOURIN C10 mismatch'
-        if (abs(c11(lc2, lr2, isurf) - c11_ref(lc2, lr2)) > 1.0e-12) error stop 'FOURIN C11 mismatch'
-        if (abs(got_c8 - c8_ref(lc2, lr2)) > 1.0e-12) error stop 'MTASKA C8 mismatch'
-        if (abs(got_c10 - c10_ref(lc2, lr2)) > 1.0e-12) error stop 'MTASKA C10 mismatch'
-        if (abs(got_be - c11_ref(lc2, lr2)) > 1.0e-12) error stop 'MTASKA BE mismatch'
-        if (abs(got_bg - c11_ref(lc2, lr2)) > 1.0e-12) error stop 'MTASKA BG mismatch'
-        if (abs(bd(lc2, lr2, isurf) - dsvar_r * c10_ref(lc2, lr2)) > 1.0e-12) error stop 'MTASKA BD mismatch'
+        call assert_close('FOURIN C8 mismatch', c8(lc2, lr2, isurf), c8_ref(lc2, lr2))
+        call assert_close('FOURIN C10 mismatch', c10(lc2, lr2, isurf), c10_ref(lc2, lr2))
+        call assert_close('FOURIN C11 mismatch', c11(lc2, lr2, isurf), c11_ref(lc2, lr2))
+        call assert_close('MTASKA C8 mismatch', got_c8, c8_ref(lc2, lr2))
+        call assert_close('MTASKA C10 mismatch', got_c10, c10_ref(lc2, lr2))
+        call assert_close('MTASKA BE mismatch', got_be, c11_ref(lc2, lr2))
+        call assert_close('MTASKA BG mismatch', got_bg, c11_ref(lc2, lr2))
+        call assert_close('MTASKA BD mismatch', bd(lc2, lr2, isurf), dsvar_r * c10_ref(lc2, lr2))
+        if (.not. ieee_is_finite(got_be)) error stop 'non-finite MTASKA BE'
         max_c11 = max(max_c11, abs(got_be))
       end do
     end do
-    if (max_c11 < 1.0e-4) error stop 'C11 collapsed to zero'
-    if (abs(c11_ref(1, 2) - c11_ref(2, 1)) < 1.0e-4) error stop 'expected non-symmetric C11 test fixture'
+    if (.not. (ieee_is_finite(max_c11) .and. max_c11 >= 1.0e-4)) then
+      error stop 'C11 collapsed to zero or non-finite'
+    end if
+    if (.not. (ieee_is_finite(c11_ref(1, 2)) .and. ieee_is_finite(c11_ref(2, 1)) .and. &
+        abs(c11_ref(1, 2) - c11_ref(2, 1)) >= 1.0e-4)) then
+      error stop 'expected finite non-symmetric C11 test fixture'
+    end if
   end subroutine check_one_case
+
+  subroutine assert_close(label, got, expect)
+    character(len=*), intent(in) :: label
+    real, intent(in) :: got, expect
+
+    if (.not. (ieee_is_finite(got) .and. ieee_is_finite(expect) .and. &
+        abs(got - expect) <= 1.0e-12)) then
+      error stop label
+    end if
+  end subroutine assert_close
 
 end program test_modelk2_parity
