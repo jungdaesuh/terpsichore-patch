@@ -1701,6 +1701,7 @@ C
      &                    BF,BG,BH,ALAM,X,Y,R,RY,RESIDUAL,RELRESID,
      &                    RELGATE,RESIDUAL_OK,MD,ND,ND1,MDY)
       use COMPAM
+      use tpr_param, only: relgate_override
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
 C
@@ -1735,7 +1736,12 @@ C
       RELGATE = HUGE(1.0)
       RESIDUAL_OK = .false.
       if (.not. ieee_is_finite(EPSPAM) .or. EPSPAM .le. 0.0) return
-      RELGATE = SQRT(EPSPAM)
+      if (relgate_override .gt. 0.0) then
+        if (.not. ieee_is_finite(relgate_override)) return
+        RELGATE = relgate_override
+      else
+        RELGATE = SQRT(EPSPAM)
+      end if
       if (.not. ieee_is_finite(ALAM)) return
 
 C     Pre-scan the vector and both pencils.  SCALEDSSQ represents each
@@ -1873,7 +1879,11 @@ C     below SQRT(EPSPAM).  Compared in logs, that is 0.5*LOG(EPSPAM).
       LOGREL = LOG(RSCALE) + 0.5*LOG(RSSQ) + LOGPSCALE -
      &         LOG(ABSALAM) - LOG(BSCALE) - LOG(BVSCALE) -
      &         0.5*LOG(BVSSQ)
-      RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      if (relgate_override .gt. 0.0) then
+        RESIDUAL_OK = LOGREL .le. LOG(RELGATE)
+      else
+        RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      end if
       if (LOGREL .ge. LOGHUGE) then
         RELRESID = HUGE(1.0)
       else if (LOGREL .le. LOGTINY) then
@@ -2045,6 +2055,7 @@ C     EIGRESID above is left untouched for standalone ABI/test parity.
      &                        R,RY,RESIDUAL,RELRESID,RELGATE,
      &                        RESIDUAL_OK,MD,ND,ND1,MDY,NI_RHS)
       use COMPAM
+      use tpr_param, only: relgate_override
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
 C
@@ -2079,7 +2090,12 @@ C
       RELGATE = HUGE(1.0)
       RESIDUAL_OK = .false.
       if (.not. ieee_is_finite(EPSPAM) .or. EPSPAM .le. 0.0) return
-      RELGATE = SQRT(EPSPAM)
+      if (relgate_override .gt. 0.0) then
+        if (.not. ieee_is_finite(relgate_override)) return
+        RELGATE = relgate_override
+      else
+        RELGATE = SQRT(EPSPAM)
+      end if
       if (.not. ieee_is_finite(ALAM)) return
 
       NB_RHS = MIN(NI_RHS, ND)
@@ -2197,7 +2213,11 @@ C     BA=BC^T, BF=BE^T, BH=BG^T; vacuum RHS slices I > NB_RHS are zero.
       LOGREL = LOG(RSCALE) + 0.5*LOG(RSSQ) + LOGPSCALE -
      &         LOG(ABSALAM) - LOG(BSCALE) - LOG(BVSCALE) -
      &         0.5*LOG(BVSSQ)
-      RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      if (relgate_override .gt. 0.0) then
+        RESIDUAL_OK = LOGREL .le. LOG(RELGATE)
+      else
+        RESIDUAL_OK = LOGREL .le. 0.5*LOG(EPSPAM)
+      end if
       if (LOGREL .ge. LOGHUGE) then
         RELRESID = HUGE(1.0)
       else if (LOGREL .le. LOGTINY) then

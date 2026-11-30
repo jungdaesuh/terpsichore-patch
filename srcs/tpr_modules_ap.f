@@ -53,10 +53,21 @@ C     test because IVAC=0 legitimately selects the fixed-boundary path.
       integer :: NI = 0, IVAC = 0, NVI = 0, NJ = 0, NK = 0, NJK = 0,
      &           LSSL = 0, LSSD = 0, MMAXDF = 0, NMAXDF = 0,
      &           MD = 0, MDY = 0, ND = 0, ND1 = 0, NA = 0
-C     Equilibrium input/callers use M=0:36; stability input/callers use
-C     M=0:55.  The shared storage uses the wider stability extent.
-      integer, parameter :: LFRZ_EQ_MMAX = 36
+C     Equilibrium input/callers allow M=0:LFRZ_EQ_MMAX (100); stability
+C     input/callers use M=0:LFRZ_STAB_MMAX (55).  Shared LFRZ_MMAX covers
+C     both extents while 37-column legacy decks keep their old width.
+      integer, parameter :: LFRZ_EQ_MMAX = 100
       integer, parameter :: LFRZ_STAB_MMAX = 55
+      integer, parameter :: LFRZ_MMAX =
+     &                      MAX(LFRZ_EQ_MMAX,LFRZ_STAB_MMAX)
+C     Opt-in radial derivative mode (TERPS_RADIAL_DERIV=v1_sqrt_s):
+C     3-pt weighted quadratic sqrt(s) stencil in METRIC and no linear SIGBS(:,1)
+C     extrapolation in BOPHYS; rejected on INSOL=1 (linear r/a).
+      logical :: lradial_v1_sqrt_s = .false.
+C     Opt-in publication residual gate override (TERPS_RELGATE=<val>):
+C     positive finite value replaces SQRT(EPSPAM) in EIGRESID/EIGRESID_SYM
+C     without altering EPSPAM iteration stopping.  0.0 means default.
+      real :: relgate_override = 0.0
 C
 !     Added by S. Lazerson for STELLOPT
 C     Record lengths are retained only to verify standalone delivery;

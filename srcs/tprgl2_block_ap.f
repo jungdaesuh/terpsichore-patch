@@ -318,7 +318,7 @@ C              WITH BJAC, ETC. (PRELIMINARY VERSION)
 C
 C
 C.. Implicits ..
-      use tpr_param, only: nj
+      use tpr_param, only: nj, lradial_v1_sqrt_s
       use physeq, only: nper,tpi
       implicit none
 C
@@ -371,7 +371,9 @@ C
 !$omp parallel do schedule(static) private(jk)
       do i = 1,ni
         block
-          real fc(lmnb,9),fs(lmnb,4),values(njk,13),unused(1)
+          integer l,i1,i2,i3
+          real sh,x1,x2,x3,w1,w2,w3,power,a1,a2,a3
+          real fc(lmnb,10),fs(lmnb,6),values(njk,16),unused(1)
           real phvt_loc(njk),phvp_loc(njk),phvsjk,rsjk,zsjk,tsi
 
           fc(:,1) = fr(:,i)
@@ -387,10 +389,48 @@ C
           fs(:,2) = -mb*fr(:,i)
           fs(:,3) = nb*fr(:,i)
           fs(:,4) = fphv(:,i)
-          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,9,
-     &         fc,unused,.true.,.false.,values(1,1))
-          call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,4,
-     &         unused,fs,.false.,.true.,values(1,10))
+          if (lradial_v1_sqrt_s) then
+            sh = 0.5 * (s(i)+s(i-1))
+            i1 = max(1,min(i-1,ni-2))
+            i2 = i1+1
+            i3 = i1+2
+            x1 = 0.5 * (s(i1)+s(i1-1))
+            x2 = 0.5 * (s(i2)+s(i2-1))
+            x3 = 0.5 * (s(i3)+s(i3-1))
+            w1 = (2.*sh-x2-x3) / ((x1-x2)*(x1-x3))
+            w2 = (2.*sh-x1-x3) / ((x2-x1)*(x2-x3))
+            w3 = (2.*sh-x1-x2) / ((x3-x1)*(x3-x2))
+            do l = 1,lmnb
+              power = 0.5 * mod(mb(l),2)
+              a1 = w1 * (sh/x1)**power
+              a2 = w2 * (sh/x2)**power
+              a3 = w3 * (sh/x3)**power
+              fc(l,10) = a1*fr(l,i1)+a2*fr(l,i2)+a3*fr(l,i3)
+     &                 + power*fr(l,i)/sh
+              fs(l,5) = a1*fz(l,i1)+a2*fz(l,i2)+a3*fz(l,i3)
+     &                + power*fz(l,i)/sh
+              fs(l,6) = a1*fphv(l,i1)+a2*fphv(l,i2)+a3*fphv(l,i3)
+     &                + power*fphv(l,i)/sh
+            end do
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,10,
+     &           fc,unused,.true.,.false.,values(1,1))
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,6,
+     &           unused,fs,.false.,.true.,values(1,11))
+            z(:,i) = values(:,11)
+            rt(:,i) = values(:,12)
+            rp(:,i) = values(:,13)
+            phv(:,i) = phv(:,i) + values(:,14)
+          else
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,9,
+     &           fc,unused,.true.,.false.,values(1,1))
+            call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,4,
+     &           unused,fs,.false.,.true.,values(1,10))
+            z(:,i) = values(:,10)
+            rt(:,i) = values(:,11)
+            rp(:,i) = values(:,12)
+            phv(:,i) = phv(:,i) + values(:,13)
+            tsi = 1. / (s(i)-s(i-1))
+          end if
           r(:,i) = values(:,1)
           bsq(:,i) = values(:,2)
           gparp(:,i) = values(:,3)
@@ -400,19 +440,20 @@ C
           zp(:,i) = values(:,7)
           phvt_loc = values(:,8)
           phvp_loc = 1. + values(:,9)
-          z(:,i) = values(:,10)
-          rt(:,i) = values(:,11)
-          rp(:,i) = values(:,12)
-          phv(:,i) = phv(:,i) + values(:,13)
-          tsi = 1. / (s(i)-s(i-1))
 C
         do JK = 1,NJK
 C
-C     S - DIFFERENCING
+C     S - DIFFERENCING (DEFAULT) OR HALF-GRID SQRT(S) DERIVATIVES
 C
-          RSJK = (RI(JK,I)-RI(JK,I-1)) * TSI
-          ZSJK = (ZI(JK,I)-ZI(JK,I-1)) * TSI
-          PHVSJK = (PHVI(JK,I)-PHVI(JK,I-1)) * TSI
+          if (lradial_v1_sqrt_s) then
+            RSJK = values(JK,10)
+            ZSJK = values(JK,15)
+            PHVSJK = values(JK,16)
+          else
+            RSJK = (RI(JK,I)-RI(JK,I-1)) * TSI
+            ZSJK = (ZI(JK,I)-ZI(JK,I-1)) * TSI
+            PHVSJK = (PHVI(JK,I)-PHVI(JK,I-1)) * TSI
+          end if
           RS(JK,I) = RSJK
           ZS(JK,I) = ZSJK
           RSQ(JK,I) = R(JK,I)**2
@@ -500,7 +541,8 @@ C-----------------------------------------------------------------------
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, lscreen_trp, nj
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, lradial_v1_sqrt_s,
+     &                     iunit_16, lscreen_trp, nj
       use physeq, only: nper,tpi
       implicit none
 C
@@ -651,7 +693,12 @@ C
       write (iunit_16,1036) rplmin, mboo
       do n = nmin,nmax
  1037   format (5x,37i2,i6)
-        write (iunit_16,1037) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
+ 1038   format (5x,101i2,i6)
+        if (mm .le. 36) then
+          write (iunit_16,1037) (lfrz(m,n), m = 0,36), n
+        else
+          write (iunit_16,1038) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
+        end if
       end do
 C
 !$omp parallel do schedule(static) private(tsi,ftpi,fppi,equin)
@@ -840,9 +887,11 @@ C     Report differences in radial and mode order.
         end do
       end if
  1006 format (1x,3i4,1p2e20.8,1p3e10.2)
-      do JK = 1,NJK
-        SIGBS(JK,1) = 2.*SIGBS(JK,2) - SIGBS(JK,3)
-      end do
+      if (.not. lradial_v1_sqrt_s) then
+        do JK = 1,NJK
+          SIGBS(JK,1) = 2.*SIGBS(JK,2) - SIGBS(JK,3)
+        end do
+      end if
 C
       if (lpress .ne. -9) then
         call mercie_sep(ni,njk,lmnb,dtdp,ftp,fpp,ftpp,fppp,ci,cj,pp,

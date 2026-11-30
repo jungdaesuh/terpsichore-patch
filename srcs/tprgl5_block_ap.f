@@ -60,7 +60,7 @@ C.. Local Scalars ..
      &     gbts,siic,siir,siis,pmn,rmn,cmn,dmn,sip,sim,tdsvac,tdsvsq,
      &     fppfpp,ftpfpp,ftpftp,atmp,ftmp,f1tmp,f2tmp,h1tmp,h2tmp,htmp,
      &     stmp,sigtau,gsplm,pgradt,a0v,a1v,a2v,a3v,a4v,a5v,a6v,a7v,
-     &     a8v,a10v,a11v,c7sc
+     &     a8v,a10v,a11v,c7sc,bs_geom,bsq_metric
 C
 C.. Shared & Per-Thread Local Arrays ..
       integer, allocatable :: ld_tab(:,:),lp_tab(:,:)
@@ -130,7 +130,8 @@ C
 !$omp&         siic,siir,siis,pmn,rmn,cmn,dmn,sip,sim,tdsvac,tdsvsq,
 !$omp&         fppfpp,ftpfpp,ftpftp,atmp,ftmp,f1tmp,f2tmp,h1tmp,
 !$omp&         h2tmp,htmp,stmp,sigtau,gsplm,pgradt,a0v,a1v,a2v,a3v,
-!$omp&         a4v,a5v,a6v,a7v,a8v,a10v,a11v,c7sc,fin_c,fin_s,
+!$omp&         a4v,a5v,a6v,a7v,a8v,a10v,a11v,c7sc,bs_geom,bsq_metric,
+!$omp&         fin_c,fin_s,
 !$omp&         fc_out,fs_out,fc_dum,fs_dum,cna_l,cnb_l,c0l,c1l,c2l,
 !$omp&         c3l,c4l,c5l,c6l,c7l,c8l,c9l,c10l,c11l)
       allocate (fin_c(njk,8),fin_s(njk,3),fc_out(lss_a,8),
@@ -380,6 +381,13 @@ C
               a6v = gssu(jk,i) / sigmab(jk,i)
               a7v = bjac(jk,i)*bjacs(jk,i)
               a8v = bjac(jk,i)*bjac(jk,i)*gssl(jk,i)
+              if (modelk .eq. 4) then
+                bs_geom = fpp(i)*gstl(jk,i) + ftp(i)*gspl(jk,i)
+                bsq_metric = (fpp(i)**2*gttl(jk,i) +
+     &            2.0*fpp(i)*ftp(i)*gtpl(jk,i) +
+     &            ftp(i)**2*gppl(jk,i)) / bjac(jk,i)
+                a8v = a8v - bjac(jk,i)*bs_geom**2/bsq_metric
+              end if
               a10v = bjac(jk,i)*bjac(jk,i)*a6v / sqgbsq
               a11v = -bjac(jk,i)*bjac(jk,i)*
      &               (ci(i)*gstl(jk,i)+cj(i)*gspl(jk,i)) / sqgbsq
@@ -492,7 +500,8 @@ C
             do lc = 1,lmns
               pmn = ms(lc)*fpp(i) - ns(lc)*ftp(i)
               t7 = c7l(lc,lr)
-              if (modelk .eq. 0 .or. modelk .eq. 2) t7 = pp(i)*t7
+              if (modelk .eq. 0 .or. modelk .eq. 2 .or.
+     &            modelk .eq. 4) t7 = pp(i)*t7
               c9l(lc,lr) = t7 + t0*c5l(lc,lr) + t3*c6l(lc,lr)
      &          + (t4-ql(lc)/si)*(t4-ql(lr)/si)*sqgbsq*c0l(lc,lr)
      &          + (t4-(ql(lc)+ql(lr))/si)*c2l(lc,lr)
@@ -503,7 +512,8 @@ C
           end do
 C
           if (llhspr .eq. 9) then
-            c7sc = merge(pp(i),1.0,modelk.eq.0.or.modelk.eq.2)
+            c7sc = merge(pp(i),1.0,modelk.eq.0.or.modelk.eq.2.or.
+     &                   modelk.eq.4)
             do lr = 1,m2
               do lc = 1,m2
                 c_dbg(lc,lr,1,i) = c0l(lc,lr)
@@ -1255,6 +1265,7 @@ C.. Local Scalars ..
       integer I,jk,lc,ld,lmd,lmp,lp,lr,ndd,ndp,niv,npr,nprocs
       real PMN,RMN,SI,T0,T2,T3,T4,T7,T8
       REAL :: SIGTAU ,PGRADT  ,GSPLM  ,SQGBSQ
+      real :: BS_GEOM, BSQ_METRIC
 C
 C.. Intrinsic Functions ..
       intrinsic ABS, MIN, mod
@@ -1447,7 +1458,7 @@ C      SI = (I-.5) * DS
      &            (CI(I) * GSTL(JK,I) + CJ(I) * GSPL(JK,I)) / SQGBSQ
 !     &            (CI(I) * GSTL(JK,I) + CJ(I) * GSPLM) / SQGBSQ
        END DO
-      ELSE IF (MODELK == 2) THEN    ! NI MODEL WITH PHYSICAL KINETIC ENERGY
+      ELSE IF (MODELK == 2 .OR. MODELK == 4) THEN
        DO JK=1,NJK
          GSPLM = (SIGBS(JK,I) / SIGMAB(JK,I) -FPP(I)*GSTL(JK,I)) /FTP(I)
          A0(JK) = 1.0 / SIGMAB(JK,I)
@@ -1459,6 +1470,13 @@ C      SI = (I-.5) * DS
          A6(JK) = GSSU(JK,I) / SIGMAB(JK,I)
          A7(JK) = BJAC(JK,I) * BJACS(JK,I)
          A8(JK) = BJAC(JK,I) * BJAC(JK,I) * GSSL(JK,I)
+         IF (MODELK == 4) THEN
+          BS_GEOM = FPP(I)*GSTL(JK,I) + FTP(I)*GSPL(JK,I)
+          BSQ_METRIC = (FPP(I)**2*GTTL(JK,I) +
+     &      2.*FPP(I)*FTP(I)*GTPL(JK,I) + FTP(I)**2*GPPL(JK,I)) /
+     &      BJAC(JK,I)
+          A8(JK) = A8(JK) - BJAC(JK,I)*BS_GEOM**2/BSQ_METRIC
+         END IF
          A10(JK) = BJAC(JK,I) * BJAC(JK,I) * A6(JK) / SQGBSQ
          A11(JK)= - BJAC(JK,I) * BJAC(JK,I) *
      &            (CI(I) * GSTL(JK,I) + CJ(I) * GSPL(JK,I)) / SQGBSQ
@@ -1605,7 +1623,8 @@ C     NI MODELS STORE THE PRESSURE-INDEPENDENT C7/PP IN C7.
 C     RESTORE PP HERE FOR THE FORCE OPERATOR, RETAINING ITS FINITE
 C     FLAT-PRESSURE LIMIT FOR THE LATER PARALLEL RECONSTRUCTION.
               T7 = C7(LC,LR,I)
-              IF (MODELK == 0 .OR. MODELK == 2) T7 = PP(I)*T7
+              IF (MODELK == 0 .OR. MODELK == 2 .OR.
+     &            MODELK == 4) T7 = PP(I)*T7
               C9(LC,LR,I) = T7 + T0 * C5(LC,LR,I)
      &                     + T3 * C6(LC,LR,I)
      &        + (T4-QL(LC)/SI)*(T4-QL(LR)/SI)*SQGBSQ * C0(LC,LR,I)
@@ -1627,7 +1646,8 @@ C
             call tpr_print_matrix(C6(:,:,i),i,'i6')
             call tpr_print_matrix(
      &        C7(:min(2,lmns),:min(2,lmns),i) *
-     &        merge(pp(i),1.,modelk==0.or.modelk==2),i,'i6')
+     &        merge(pp(i),1.,modelk==0.or.modelk==2.or.modelk==4),
+     &        i,'i6')
             call tpr_print_matrix(C8(:,:,i),i,'i6')
             call tpr_print_matrix(C9(:,:,i),i,'i6')
             write (iunit_16,1002)

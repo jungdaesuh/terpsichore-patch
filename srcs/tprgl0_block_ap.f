@@ -282,7 +282,9 @@ C
 C
       call tpr_set_blas_threads(1)
       call tpr_reset_output_records
-      lrun_error    = .false.
+      lradial_v1_sqrt_s = .false.
+      relgate_override  = 0.0
+      lrun_error        = .false.
       wp_global     = tpr_result_unset
       wk_global     = tpr_result_unset
       omega_global  = tpr_result_unset
@@ -667,6 +669,7 @@ C-----------------------------------------------------------------------
 C
       subroutine EQINVM
 C
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use tpr_param
       use physeq
       use radfct
@@ -685,19 +688,20 @@ C.. Local Scalars ..
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
      &        ierr_lfrz,ierr_fmap,ierr_prof,ierr_mode,ierr_rprof,
-     &        ierr_four,ierr_wallm,ierr_wallf,iosdeck
+     &        ierr_four,ierr_wallm,ierr_wallf,iosdeck,radlen,radstat,
+     &        gatelen,gatestat,iosgate,iosextra
       character zdat1*24,zdat3*24
 C     One deck line, read as text so the optional dimension record can be
 C     told from the comment banner before it is decoded.
-      character deckln*132
+      character deckln*132,lfrzln*256,radopt*32,gateopt*64,gateextra*8
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
-     &    ,SMNC,TMNC,PBMNC,PPMNC,XNMODE
+     &    ,SMNC,TMNC,PBMNC,PPMNC,XNMODE,gateval
 C
 C.. Local Arrays ..
       integer IP_997, IP_36, IP_30, IP_999
-      parameter( IP_997=997, IP_36=36, IP_30=30, IP_999=999 )
+      parameter( IP_997=997, IP_36=LFRZ_EQ_MMAX, IP_30=30, IP_999=999 )
       real ENM1_RECIP_TOL
 C     ENM1 is serialized by converter format 1PE12.5 (six significant
 C     digits).  Allow its maximum relative rounding error plus margin.
@@ -706,7 +710,8 @@ C.. External Calls ..
       external fdate
 C
 C.. Intrinsic Functions ..
-      intrinsic ATAN, COS, NINT, REAL, abs, sqrt, SUM, trim
+      intrinsic ATAN, COS, INDEX, NINT, REAL, abs, adjustl, sqrt, SUM,
+     &          trim
 !      include 'tprcom.inc'
 C
 C ... Executable Statements ...
@@ -715,17 +720,6 @@ C ... Executable Statements ...
       real, allocatable :: FLI(:,:,:)  ,RF(:,:,:)  ,ZF(:,:,:),VJB(:,:,:)
      &                    ,SMNF(:,:,:) ,TMNF(:,:,:)
      &                    ,PBMNF(:,:,:),PPMNF(:,:,:)
-       allocate (       FLI(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,    RF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,    ZF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,   VJB(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,  SMNF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,  TMNF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              , PBMNF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              , PPMNF(0:IP_36,-IP_30:IP_30,IP_997)
-     &              ,stat=ierr_fmap)
-       if (ierr_fmap .ne. 0) call tpr_allocation_failure(
-     &     'EQINVM VMEC FOURIER MAPS',ierr_fmap)
       allocate ( AIOTAH(IP_997),AMASS(IP_997),PRES(IP_997),PHIP1(IP_997)
      &           ,   VOL(IP_997),VPMOM(IP_997),stat=ierr_prof)
       if (ierr_prof .ne. 0) call tpr_allocation_failure(
@@ -746,24 +740,80 @@ C ... Executable Statements ...
          AMASS(i) = 0.0
          PHIP1(i) = 0.0
          PRES(i) = 0.0
-         AMASS(i) = 0.0
          VOL(i) = 0.0
          VPMOM(i) = 0.0
       end do
-      do k=1,IP_997
-         do j=-IP_30,IP_30
-            do i=0,IP_36
-               FLI(i,j,k)   = 0.0
-               RF(i,j,k)    = 0.0
-               VJB(i,j,k)   = 0.0
-               ZF(i,j,k)    = 0.0
-               SMNF(i,j,k)  = 0.0
-               TMNF(i,j,k)  = 0.0
-               PBMNF(i,j,k) = 0.0
-               PPMNF(i,j,k) = 0.0
-            end do
-         end do
-      end do
+      lradial_v1_sqrt_s = .false.
+      radopt = ' '
+      radlen = 0
+      radstat = 0
+      call get_environment_variable('TERPS_RADIAL_DERIV', radopt,
+     &                              length=radlen, status=radstat)
+      if (radstat .eq. -1 .or. radstat .gt. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_RADIAL_DERIV value'
+        if (lscreen_trp) write (6,*)
+     &       'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_RADIAL_DERIV value'
+        call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
+        return
+      else if (radstat .eq. 0 .and. radlen .gt. 0) then
+        if (trim(radopt) .eq. 'default') then
+          lradial_v1_sqrt_s = .false.
+        else if (trim(radopt) .eq. 'v1_sqrt_s') then
+          lradial_v1_sqrt_s = .true.
+        else
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &         'TERPS_RADIAL_DERIV=',trim(radopt)
+          if (lscreen_trp) write (6,*)
+     &         'TERPSICHORE INPUT ERROR: invalid ',
+     &         'TERPS_RADIAL_DERIV=',trim(radopt)
+          call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
+          return
+        end if
+      end if
+      relgate_override = 0.0
+      gateopt = ' '
+      gatelen = 0
+      gatestat = 0
+      call get_environment_variable('TERPS_RELGATE', gateopt,
+     &                              length=gatelen, status=gatestat)
+      if (gatestat .eq. -1 .or. gatestat .gt. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_RELGATE value'
+        if (lscreen_trp) write (6,*)
+     &       'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_RELGATE value'
+        call tpr_input_error('invalid TERPS_RELGATE value')
+        return
+      else if (gatestat .eq. 0 .and. gatelen .gt. 0) then
+        if (trim(adjustl(gateopt)) .eq. 'default') then
+          relgate_override = 0.0
+        else
+          gateval = 0.0
+          if (index(trim(gateopt), '/') .gt. 0 .or.
+     &        index(trim(gateopt), ',') .gt. 0) then
+            iosgate = 1
+          else
+            read (gateopt, *, iostat=iosgate) gateval
+            if (iosgate .eq. 0) then
+              read (gateopt, *, iostat=iosextra) gateval, gateextra
+              if (iosextra .eq. 0) iosgate = 1
+            end if
+          end if
+          if (iosgate .ne. 0 .or. .not. ieee_is_finite(gateval) .or.
+     &        gateval .le. 0.0) then
+            write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &           'TERPS_RELGATE=',trim(gateopt)
+            if (lscreen_trp) write (6,*)
+     &           'TERPSICHORE INPUT ERROR: invalid ',
+     &           'TERPS_RELGATE=',trim(gateopt)
+            call tpr_input_error('invalid TERPS_RELGATE value')
+            return
+          end if
+          relgate_override = gateval
+        end if
+      end if
 C
 C
 C
@@ -949,6 +999,27 @@ C     Only the documented radial coordinate selectors are implemented.
         call tpr_input_error('INSOL must be 0, 1 or 2')
         return
       end if
+      if (lradial_v1_sqrt_s .and. INSOL .eq. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &       'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &       'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
+        call tpr_input_error(
+     &       'incompatible radial derivative mode for INSOL=1')
+        return
+      end if
+      if (lradial_v1_sqrt_s) then
+        write (iunit_16,*) 'TERPSICHORE COMPAT: ',
+     &       'TERPS_RADIAL_DERIV=v1_sqrt_s active'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE COMPAT: ',
+     &       'TERPS_RADIAL_DERIV=v1_sqrt_s active'
+      end if
+      if (relgate_override .gt. 0.0) then
+ 1032   format (' TERPSICHORE COMPAT: TERPS_RELGATE =',1pe13.5,
+     &          ' active')
+        write (iunit_16,1032) relgate_override
+        if (lscreen_trp) write (6,1032) relgate_override
+      end if
 C     INPUT FOR SOLOV'EV EQUILIBRIA
 C--sh-000831      QONAX  = 0.35
       if (INSOL .gt. 0) then
@@ -1078,20 +1149,36 @@ C     IF (LFRZ(M,N) = 1, LMNB   = LMNB  +1, M/N(LMNB) = M/N
 C
       write (iunit_16,1002)
       IF (lscreen_trp) write (6,1002)
-      allocate (lfrz(0:LFRZ_STAB_MMAX,-NMAXDF:NMAXDF),stat=ierr_lfrz)
+      allocate (lfrz(0:LFRZ_MMAX,-NMAXDF:NMAXDF),stat=ierr_lfrz)
       if (ierr_lfrz .ne. 0) call tpr_allocation_failure(
      &     'EQINVM LFRZ',ierr_lfrz)
+      lfrz = 0
 C
       do N = NMIN,NMAX
 C
  1003   format (5x,37i2,i3)
+ 1025   format (5x,101i2,i3)
 C
-        read (iunit_in,1003,err=9000,end=9000)
-     &     (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX)
+        read (iunit_in,1023,err=9000,end=9000) lfrzln
+        if (mm .le. 36 .and. len_trim(lfrzln) .le. 100) then
+          if (len_trim(lfrzln) .lt. 5 + 2*(mm + 1)) goto 9000
+          read (lfrzln,1003,err=9000,end=9000) (LFRZ(M,N), M = 0,36)
+        else
+          if (len_trim(lfrzln) .lt. 207) goto 9000
+          read (lfrzln,1025,err=9000,end=9000)
+     &       (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX)
+        end if
  1004   format (6x,37i2,i3)
-        write (iunit_16,1004) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
-        IF (lscreen_trp) write (6,1004)
-     &       (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
+ 1026   format (6x,101i2,i3)
+        if (mm .le. 36) then
+          write (iunit_16,1004) (LFRZ(M,N), M = 0,36), N
+          IF (lscreen_trp) write (6,1004)
+     &         (LFRZ(M,N), M = 0,36), N
+        else
+          write (iunit_16,1026) (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
+          IF (lscreen_trp) write (6,1026)
+     &         (LFRZ(M,N), M = 0,LFRZ_EQ_MMAX), N
+        end if
       end do
  1006 format (//,4i12,//,4i12,//,4i12,//,4i12,//,4i12)
 C
@@ -1279,6 +1366,25 @@ C... FORMERLY Variables in Common Block /VMCFOU/ ...
       LCL = 0
 C
       if (INSOL .eq. 0) then
+        allocate (       FLI(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,    RF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,    ZF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,   VJB(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,  SMNF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,  TMNF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               , PBMNF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               , PPMNF(0:IP_36,-IP_30:IP_30,NRHO)
+     &               ,stat=ierr_fmap)
+        if (ierr_fmap .ne. 0) call tpr_allocation_failure(
+     &       'EQINVM VMEC FOURIER MAPS',ierr_fmap)
+        FLI = 0.0
+        RF = 0.0
+        ZF = 0.0
+        VJB = 0.0
+        SMNF = 0.0
+        TMNF = 0.0
+        PBMNF = 0.0
+        PPMNF = 0.0
         xlc = 0. !
         do J = 1,NRHO
 C--sh-000831        LJ=(J-1)*MPNT
@@ -1403,6 +1509,7 @@ C
             end do
           end do
         end do
+        deallocate (FLI,RF,ZF,VJB,SMNF,TMNF,PBMNF,PPMNF)
       else
 C
         LCX = 0
@@ -1412,8 +1519,6 @@ C
           NX(LCX) = 0
         end do
         LMNV = LCX
-
-       deallocate (RF,ZF,VJB,SMNF,TMNF,PBMNF,PPMNF)
 C
 C      FOURIER ANALYSIS OF R AND Z ON INTEGER GRID POINTS (SOLOV'EV).
 C
@@ -2496,7 +2601,10 @@ C
         return
       end if
 !
-      if (MODELK ==3) then
+      if (MODELK == 4) then
+      IF (lscreen_trp) write (6,1016) MODELK
+      write (iunit_16,1016) MODELK
+      else if (MODELK ==3) then
       IF (lscreen_trp) write (6,1007) MODELK
       else if (MODELK == 2) then
       IF (lscreen_trp) write (6,1008) MODELK
@@ -2519,7 +2627,9 @@ C
  1010 format(/,4x,'NON-INTERACTING ENERGETIC PARTICLE MODEL
      & WITH REDUCED KINETIC ENERGY: modelk = ',i2)
  1015 format(/////,4x,'MODELK CHOSEN INCORRECTLY IN INPUT FILE:
-     & SHOULD BE 0, 1, 2 or 3 INSTEAD OF : modelk = ',i2)
+     & SHOULD BE 0, 1, 2, 3 OR 4 INSTEAD OF : modelk = ',i2)
+ 1016 format(/////,4x,'NI GAMMA=0 PARALLEL-ENRICHED PHYSICAL QUOTIENT',
+     & ' KINETIC ENERGY: modelk = ',i2)
 C
       if (mod(nper,nsta) .ne. 0) then
  991    format (
@@ -2794,7 +2904,7 @@ C.. Local Scalars ..
       integer :: I,LC,LR,m2,istat
       real :: dsvar,gmer,gmerc,gmerni,gmecni,qedge,qsurf,sgn,wpi,wki
 C.. Local Arrays ..
-      real, allocatable :: tmp(:), tmpy(:)
+      real, allocatable :: tmp(:), tmpy(:), dx(:), sblk(:,:)
       real :: tblk(2,2), zblk(2,2)
 C.. External Calls ..
       external tpr_dgemv
@@ -2804,7 +2914,8 @@ C.. Intrinsic Functions ..
 C
 C ... Executable Statements ...
 C
-      allocate (tmp(lmns),tmpy(lmns),stat=istat)
+      allocate (tmp(lmns),tmpy(lmns),dx(lmns),sblk(lmns,lmns),
+     &          stat=istat)
       if (istat .ne. 0) call tpr_allocation_failure(
      &     'ENERGY WORK',istat)
       WP = 0.0
@@ -2813,35 +2924,51 @@ C
       do I = 1,NI+ivac
         dsvar = ni * (s(i)-s(i-1))
         wpi = 0.0
-        call tpr_dgemv('N',lmns,lmns,1.0,BU(1,1,I),MD,XI(1,I-1),1,
+        do LC = 1,LMNS
+          dx(LC) = XI(LC,I) - XI(LC,I-1)
+        end do
+        do LR = 1,LMNS
+          do LC = 1,LMNS
+            sblk(LC,LR) = BU(LC,LR,I) + BL(LC,LR,I) +
+     &                    CC(LC,LR,I) + CC(LR,LC,I)
+          end do
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,sblk,lmns,XI(1,I-1),1,
      &                 0.0,tmp,1)
         do LC = 1,LMNS
           wpi = wpi + XI(LC,I-1)*tmp(LC)
         end do
-        call tpr_dgemv('N',lmns,lmns,1.0,BL(1,1,I),MD,XI(1,I),1,
-     &                 0.0,tmp,1)
+        do LR = 1,LMNS
+          do LC = 1,LMNS
+            sblk(LC,LR) = BL(LC,LR,I) + CC(LC,LR,I)
+          end do
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,sblk,lmns,dx,1,0.0,tmp,1)
         do LC = 1,LMNS
-          wpi = wpi + XI(LC,I)*tmp(LC)
+          wpi = wpi + 2.0*XI(LC,I-1)*tmp(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,BL(1,1,I),MD,dx,1,0.0,tmp,1)
+        do LC = 1,LMNS
+          wpi = wpi + dx(LC)*tmp(LC)
+        end do
+        do LR = 1,LMNS
+          do LC = 1,LMNS
+            sblk(LC,LR) = EI(LR,LC,I) + GI(LC,LR,I)
+          end do
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,sblk,lmns,XI(1,I-1),1,
+     &                 0.0,tmpy,1)
+        do LC = 1,LMNS
+          wpi = wpi + 2.0*ETA(LC,I)*tmpy(LC)
+        end do
+        call tpr_dgemv('N',lmns,lmns,1.0,GI(1,1,I),MDY,dx,1,0.0,tmpy,1)
+        do LC = 1,LMNS
+          wpi = wpi + 2.0*ETA(LC,I)*tmpy(LC)
         end do
         call tpr_dgemv('N',lmns,lmns,1.0,DI(1,1,I),MDY,ETA(1,I),1,
      &                 0.0,tmpy,1)
         do LC = 1,LMNS
           wpi = wpi + ETA(LC,I)*tmpy(LC)
-        end do
-        call tpr_dgemv('N',lmns,lmns,1.0,CC(1,1,I),MD,XI(1,I),1,
-     &                 0.0,tmp,1)
-        do LC = 1,LMNS
-          wpi = wpi + 2.0*XI(LC,I-1)*tmp(LC)
-        end do
-        call tpr_dgemv('N',lmns,lmns,1.0,EI(1,1,I),MD,ETA(1,I),1,
-     &                 0.0,tmp,1)
-        do LC = 1,LMNS
-          wpi = wpi + 2.0*XI(LC,I-1)*tmp(LC)
-        end do
-        call tpr_dgemv('N',lmns,lmns,1.0,GI(1,1,I),MDY,XI(1,I),1,
-     &                 0.0,tmpy,1)
-        do LC = 1,LMNS
-          wpi = wpi + 2.0*ETA(LC,I)*tmpy(LC)
         end do
 C
         if (I .le. NI) then
@@ -2877,7 +3004,7 @@ C
         WPSI(I) = wpi / dsvar
         WP = WP + WPSI(I)*dsvar
       end do
-      deallocate (tmp,tmpy)
+      deallocate (tmp,tmpy,dx,sblk)
 C
       if (.not.ieee_is_finite(WP) .or.
      &    .not.ieee_is_finite(WK) .or. WK <= 0. .or.
@@ -3019,9 +3146,9 @@ C
 C
 C.. Implicits ..
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-      USE tpr_param, ONLY: LFRZ_STAB_MMAX, iunit_16, iunit_22,
-     &                     iunit_23, lscreen_trp, tpr_output_ok,
-     &                     tpr_input_error
+      USE tpr_param, ONLY: LFRZ_MMAX, LFRZ_STAB_MMAX, iunit_16,
+     &                     iunit_22, iunit_23, lscreen_trp,
+     &                     tpr_output_ok, tpr_input_error
       use iso_fortran_env, only: int64
       implicit none
 C
@@ -3037,7 +3164,7 @@ C.. Formal Arguments
       integer, dimension(lmns) :: ms,ns
 !      integer, dimension(0:36,-36:36) :: lfrz
 !      integer, dimension(0:55,-42:42) :: lfrz
-      integer, dimension(0:LFRZ_STAB_MMAX,-nmaxdf:nmaxdf) :: lfrz
+      integer, dimension(0:LFRZ_MMAX,-nmaxdf:nmaxdf) :: lfrz
 !     integer, dimension(0:mmaxdf/2,-nmaxdf:nmaxdf) :: lfrz
       real :: omega2,xplo,parity,WP,WK,curfac
       real, dimension(0:nvi) :: s
@@ -3057,10 +3184,10 @@ C
 C.. Local Scalars ..
       integer I,LC,LR,mstab,m,n,write_status
       integer(int64) :: record_length, c_off, c_idx
-      real CMN,ETAMAX,SI,T2DS,XIMAX,C7P
+      real CMN,ETAMAX,SI,T2DS,XIMAX,C7P,AXREG,ETREG
 C
 C.. Intrinsic Functions ..
-      intrinsic ABS, MAX, MERGE
+      intrinsic ABS, MAX, MERGE, SQRT
 !      include 'tprcom.inc'
 C
 C ... Executable Statements ...
@@ -3149,6 +3276,14 @@ C      SI = (I - .5) * DS
           AM(I) = 0.5 * (XI(LC,I)+XI(LC,I-1)) / SI**QL(LC)
 C        AM(I) =  XI(LC,I)
           pvp(I) = ETA(LC,I)
+          if (I.eq.1.and.MS(LC).eq.1.and.QL(LC).eq.0.5) then
+C           ETA remains its midpoint value. The regular first-cell lift
+C           couples its singular coordinate part to the radial motion.
+            call TPR_AXIS_CELL(S(I),SI,FTP(1),XI(LC,I),
+     &                         ETA(LC,I),AXREG,ETREG)
+            AM(I) = sqrt(SI)*AXREG
+            pvp(I) = ETREG/sqrt(SI)
+          end if
           pvpi(I) = RMU(LC,I)
         end do
 C
@@ -3236,6 +3371,20 @@ C
      &                 modelk
       if (.not.tpr_output_ok(write_status,record_length)) return
       end subroutine parvec
+      subroutine TPR_AXIS_CELL(H,S,FTP0,XI1,ETA1,XREG,ETAREG)
+C     M=1, QN=1/2 first-cell lift in native Boozer coordinates.
+C     Return x/sqrt(s) and sqrt(s)*eta, finite even at s=0.
+C     ETA1 is the original solver midpoint value, not the regular
+C     remainder. Both assembled forms retain the same midpoint rule.
+C     Frozen DSHAPE has constant FTP; other inputs need their axis FTP.
+      implicit none
+      real H,S,FTP0,XI1,ETA1,XREG,ETAREG,SH,LEAD,REMAINDER
+      SH = 0.5*H
+      XREG = XI1/H
+      LEAD = 0.5*FTP0*XREG
+      REMAINDER = ETA1-LEAD/sqrt(SH)
+      ETAREG = LEAD+REMAINDER*S/sqrt(SH)
+      end subroutine TPR_AXIS_CELL
 CDIRD NOLIST
 C-----------------------------------------------------------------------
 C  /24.01.89/ UHS        LAST MODIFIED /26.07.04/    UHS FILTERM DATA D

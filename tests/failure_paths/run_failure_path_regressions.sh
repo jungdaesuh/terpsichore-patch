@@ -106,8 +106,35 @@ assert_fixture_line 50 '6.5000e+00'
 assert_fixture_line 57 'NSTA =      3'
 assert_fixture_line 93 '1   1500  -6.000E-05  1.0000E-04      0'
 
-make_case equilibrium_mm_37 -e '4s/^[[:space:]]*14/         37/'
-require_failure equilibrium_mm_37 'invalid equilibrium mode bound'
+make_case equilibrium_mm_101 -e '4s/^[[:space:]]*14/        101/'
+require_failure equilibrium_mm_101 'invalid equilibrium mode bound'
+
+mkdir "$case_root/radial_deriv_bogus"
+cp "$source_deck" "$case_root/radial_deriv_bogus/input.data"
+cp "$source_equilibrium" "$case_root/radial_deriv_bogus/fort.18"
+TERPS_RADIAL_DERIV=bogus require_failure radial_deriv_bogus \
+  'invalid TERPS_RADIAL_DERIV value'
+
+for bad_gate in bogus 0 -1e-5 '1e-5 extra' '1e-5/2' NaN; do
+  slug=${bad_gate//[^a-zA-Z0-9]/_}
+  mkdir "$case_root/relgate_${slug}"
+  cp "$source_deck" "$case_root/relgate_${slug}/input.data"
+  cp "$source_equilibrium" "$case_root/relgate_${slug}/fort.18"
+  TERPS_RELGATE="$bad_gate" require_failure "relgate_${slug}" \
+    'invalid TERPS_RELGATE value'
+done
+
+make_case modelk_5 -e '55s/MODELK =      0/MODELK =      5/'
+require_failure modelk_5 'invalid MODELK'
+
+make_case insol1_v1_sqrt_s \
+  -e '4s/^[[:space:]]*14   -10   +10/         14     0     0/' \
+  -e '4s/     1     0$/     1     1/' \
+  -e '7s/    73    16/     1     0/' \
+  -e '47s/1.6001e+00/1.0000e+00/' \
+  -e '57s/NSTA =      3/NSTA =      1/'
+TERPS_RADIAL_DERIV=v1_sqrt_s require_failure insol1_v1_sqrt_s \
+  'incompatible radial derivative mode for INSOL=1'
 
 make_case nj_zero -e '7s/^[[:space:]]*91/          0/'
 require_failure nj_zero 'invalid angular grid dimensions'
@@ -137,7 +164,7 @@ require_failure nper_mode_overflow \
   'equilibrium field period overflows mode indices'
 
 make_equilibrium_case xm_out_of_range \
-  -e '2s/0.00000000000000E+00/3.70000000000000E+01/'
+  -e '2s/0.00000000000000E+00/1.01000000000000E+02/'
 require_failure xm_out_of_range 'invalid equilibrium Fourier M mode'
 
 make_equilibrium_case xm_nonintegral \

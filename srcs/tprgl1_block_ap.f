@@ -409,12 +409,12 @@ C     PRINT THESE AND OTHER FLUX SURFACE QUANTITIES.
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: LFRZ_STAB_MMAX, iunit_16, lscreen_trp
+      USE tpr_param, ONLY: LFRZ_MMAX, iunit_16, lscreen_trp
       implicit none
 C
 C.. Formal Arguments ..
       integer njk,nmin,nmax,ni,lmnb,ivac,mmaxdf,nmaxdf,mb(*),nb(*)
-     &       ,lfrz(0:LFRZ_STAB_MMAX,-nmaxdf:nmaxdf),lmeshv
+     &       ,lfrz(0:LFRZ_MMAX,-nmaxdf:nmaxdf),lmeshv
      &
 !     &        lfrz(0:36,nmin:nmax)
       real dsvac,s(0:*),vvp(*),ftp(*),fpp(*),civ(*),cjv(*),civp(*),
@@ -487,7 +487,7 @@ C
 C     reinitialise lfrz array
 C
 !      do m = 0,36
-      do m = 0,LFRZ_STAB_MMAX
+      do m = 0,LFRZ_MMAX
         do n = nmin,nmax
           lfrz(m,n) = 0
         end do
