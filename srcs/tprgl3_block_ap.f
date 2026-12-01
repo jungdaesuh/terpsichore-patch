@@ -69,6 +69,7 @@ C
 C.. nowall = -2; CONDUCTING WALL MODEL PROPOSED BY A. TURNBULL
 C.. Implicits ..
       USE tpr_param, ONLY: iunit_16, iunit_19, lscreen_trp, lrun_error,
+     &                    lradial_parity_half,
      &                    tpr_mode_product,tpr_input_error
       implicit none
 C
@@ -86,12 +87,15 @@ C.. Formal Arguments ..
       real, dimension (lmnb,ni) :: fr,fz,fphv
 C
 C.. Local Scalars ..
-      integer jk,l,ln0,msign,lmnb1,k,j
+      integer jk,l,ln0,msign,lmnb1,k,j,i1,i2,i3
       real rmnpri,tsie,tsif,vmnpri,walrat,zmnpri,r00,twopi,pi,dxwlmn
      &    ,DSW,DPH,two,torwal,axis_tol,axis_amp,angle
+      real sb,x1,x2,x3,l1,l2,l3,w1,w2,w3,power
+      real c1,c2,c3,d1,d2,d3
 C
 C.. Local Arrays
       real rn1(nk),dxwl(nk)
+      real fr_pvi(lmnb),fz_pvi(lmnb),fphv_pvi(lmnb)
       real frw(lmnb),fzw(lmnb),fc(lmnb,10),fs(lmnb,8)
       real values(njk,18),unused(1)
       external tpr_fourier_syn_batch,tpr_fourier_anl
@@ -107,6 +111,36 @@ C     CALCULATE R/Z/PHI EXPRESSIONS ON THE PLASMA-VACUUM INTERFACE
 C     AND THEIR DERIVATIVES SUCH THAT THE GEOMETRY CONTINUES SMOOTHLY.
       ln0 = 0
       twopi = 8. * atan(1.0)
+      if (lradial_parity_half) then
+        sb = s(ni)
+        if (ni >= 3) then
+          i1 = ni - 2
+          i2 = ni - 1
+          i3 = ni
+          x1 = 0.5 * (s(i1) + s(i1-1))
+          x2 = 0.5 * (s(i2) + s(i2-1))
+          x3 = 0.5 * (s(i3) + s(i3-1))
+          l1 = (sb-x2)*(sb-x3) / ((x1-x2)*(x1-x3))
+          l2 = (sb-x1)*(sb-x3) / ((x2-x1)*(x2-x3))
+          l3 = (sb-x1)*(sb-x2) / ((x3-x1)*(x3-x2))
+          w1 = (2.*sb-x2-x3) / ((x1-x2)*(x1-x3))
+          w2 = (2.*sb-x1-x3) / ((x2-x1)*(x2-x3))
+          w3 = (2.*sb-x1-x2) / ((x3-x1)*(x3-x2))
+        else
+          i1 = 1
+          i2 = 2
+          i3 = 2
+          x1 = 0.5 * (s(1) + s(0))
+          x2 = 0.5 * (s(2) + s(1))
+          x3 = x2
+          l1 = (sb-x2) / (x1-x2)
+          l2 = (sb-x1) / (x2-x1)
+          l3 = 0.
+          w1 = 1. / (x1-x2)
+          w2 = 1. / (x2-x1)
+          w3 = 0.
+        end if
+      end if
 C     STATUS='REPLACE', not 'NEW': the name is hard-wired, so an
 C     embedding host that runs many cases in one working directory
 C     would abort on the second one.  The unit is closed as soon as
@@ -116,52 +150,80 @@ C     the spectrum is written, for the same reason.
          rewind (89)
          write(89, *) lmnb, nper
       do l = 1,lmnb
-        tsie = 1.5 / (s(ni)-s(ni-1))
-        tsif = 1.0 / (s(ni)-s(ni-2))
-        vmnpri = (fphvi(l,ni)-fphvi(l,ni-1))*tsie -
-     &           (fphv(l,ni)-fphv(l,ni-1))*tsif
-        rmnpri = (fri(l,ni)-fri(l,ni-1))*tsie -
-     &           (fr(l,ni)-fr(l,ni-1))*tsif
-        zmnpri = (fzi(l,ni)-fzi(l,ni-1))*tsie -
-     &           (fz(l,ni)-fz(l,ni-1))*tsif
-        fc(l,1) = fri(l,ni)
-        fc(l,2) = mb(l)*fphvi(l,ni)
-        fc(l,3) = mb(l)*fzi(l,ni)
-        fc(l,4) = -nb(l)*fphvi(l,ni)
-        fc(l,5) = -nb(l)*fzi(l,ni)
+        if (lradial_parity_half) then
+          power = 0.5 * mod(abs(mb(l)),2)
+          c1 = l1 * (sb/x1)**power
+          c2 = l2 * (sb/x2)**power
+          c3 = l3 * (sb/x3)**power
+          d1 = w1 * (sb/x1)**power
+          d2 = w2 * (sb/x2)**power
+          d3 = w3 * (sb/x3)**power
+          fr_pvi(l) = c1*fr(l,i1) + c2*fr(l,i2) + c3*fr(l,i3)
+          fz_pvi(l) = c1*fz(l,i1) + c2*fz(l,i2) + c3*fz(l,i3)
+          rmnpri = d1*fr(l,i1) + d2*fr(l,i2) + d3*fr(l,i3)
+     &           + power*fr_pvi(l)/sb
+          zmnpri = d1*fz(l,i1) + d2*fz(l,i2) + d3*fz(l,i3)
+     &           + power*fz_pvi(l)/sb
+          if (mb(l) == 0 .and. nb(l) == 0) then
+            fphv_pvi(l) = 0.
+            vmnpri = 0.
+          else
+            fphv_pvi(l) = c1*fphv(l,i1) + c2*fphv(l,i2)
+     &                  + c3*fphv(l,i3)
+            vmnpri = d1*fphv(l,i1) + d2*fphv(l,i2) + d3*fphv(l,i3)
+     &             + power*fphv_pvi(l)/sb
+          end if
+        else
+          fr_pvi(l) = fri(l,ni)
+          fz_pvi(l) = fzi(l,ni)
+          fphv_pvi(l) = fphvi(l,ni)
+          tsie = 1.5 / (s(ni)-s(ni-1))
+          tsif = 1.0 / (s(ni)-s(ni-2))
+          vmnpri = (fphvi(l,ni)-fphvi(l,ni-1))*tsie -
+     &             (fphv(l,ni)-fphv(l,ni-1))*tsif
+          rmnpri = (fri(l,ni)-fri(l,ni-1))*tsie -
+     &             (fr(l,ni)-fr(l,ni-1))*tsif
+          zmnpri = (fzi(l,ni)-fzi(l,ni-1))*tsie -
+     &             (fz(l,ni)-fz(l,ni-1))*tsif
+        end if
+        fc(l,1) = fr_pvi(l)
+        fc(l,2) = mb(l)*fphv_pvi(l)
+        fc(l,3) = mb(l)*fz_pvi(l)
+        fc(l,4) = -nb(l)*fphv_pvi(l)
+        fc(l,5) = -nb(l)*fz_pvi(l)
         fc(l,6) = rmnpri
         fc(l,7) = mb(l)*vmnpri
         fc(l,8) = mb(l)*zmnpri
         fc(l,9) = -nb(l)*vmnpri
         fc(l,10) = -nb(l)*zmnpri
-        fs(l,1) = fphvi(l,ni)
-        fs(l,2) = fzi(l,ni)
-        fs(l,3) = -mb(l)*fri(l,ni)
-        fs(l,4) = nb(l)*fri(l,ni)
+        fs(l,1) = fphv_pvi(l)
+        fs(l,2) = fz_pvi(l)
+        fs(l,3) = -mb(l)*fr_pvi(l)
+        fs(l,4) = nb(l)*fr_pvi(l)
         fs(l,5) = vmnpri
         fs(l,6) = zmnpri
         fs(l,7) = -mb(l)*rmnpri
         fs(l,8) = nb(l)*rmnpri
 C... PRINT FOURIER COMPONENTS OF THE PVI
                 write (89,501)
-     &        l, mb(l), nb(l), fri(l,ni), rmnpri, fzi(l,ni), zmnpri,
-     &        fphvi(l,ni), vmnpri
+     &        l, mb(l), nb(l), fr_pvi(l), rmnpri, fz_pvi(l), zmnpri,
+     &        fphv_pvi(l), vmnpri
 C
         ln0 = ln0 + merge(1,0,mb(l)==0)
 !..THIS EVALUATES TOROIDALLY AVERAGED INNER AND OUTER PVI POSITIONS
         if (nb(l) .eq. 0) then
-              rmxpvi = rmxpvi + fri(l,ni)
+              rmxpvi = rmxpvi + fr_pvi(l)
             if (mod(mb(l),2) .eq. 0) then
-              rinpvi = rinpvi + fri(l,ni)
+              rinpvi = rinpvi + fr_pvi(l)
             else
-              rinpvi = rinpvi - fri(l,ni)
+              rinpvi = rinpvi - fr_pvi(l)
             end if
           if (nowall == 0) then
-              rmxwal = rmxwal + fri(l,ni) + dsvac*rmnpri
+              rmxwal = rmxwal + fr_pvi(l) + dsvac*rmnpri
             if (mod(mb(l),2) .eq. 0) then
-              rinwal = rinwal + fri(l,ni) + dsvac*rmnpri
+              rinwal = rinwal + fr_pvi(l) + dsvac*rmnpri
             else
-              rinwal = rinwal - fri(l,ni) - dsvac*rmnpri
+              rinwal = rinwal - fr_pvi(l) - dsvac*rmnpri
             end if
           end if
         end if
@@ -227,19 +289,19 @@ C--Preserve the unscaled m=0 components.
         rmxwal = 0.
         rinwal = 0.
         do l = 1,ln0
-          rmxwal = rmxwal + fri(l,ni)
-          rinwal = rinwal + fri(l,ni)
+          rmxwal = rmxwal + fr_pvi(l)
+          rinwal = rinwal + fr_pvi(l)
         end do
 !--- FOR NOWALL=-1, WE EVALUATE PVI AND WALL POSITIONS AT phi=0
 !--- PLANE RATHER THAN TOROIDALLY AVERAGED VALUES
         rmxpvi = rmxwal
         rinpvi = rinwal
         do l = ln0+1,lmnb
-          rmxpvi = rmxpvi + fri(l,ni)
-          rmxwal = rmxwal + awall*fri(l,ni)
+          rmxpvi = rmxpvi + fr_pvi(l)
+          rmxwal = rmxwal + awall*fr_pvi(l)
           msign = merge(1,-1,mod(mb(l),2)==0)
-          rinwal = rinwal + msign*awall*fri(l,ni)
-          rinpvi = rinpvi + msign*fri(l,ni)
+          rinwal = rinwal + msign*awall*fr_pvi(l)
+          rinpvi = rinpvi + msign*fr_pvi(l)
         end do
 !---CORRECT FOR TOROIDALLY MODULATED DISPLACEMENT OF CONDUCTING WALL
 !---THAT OCCURS IN SYSTEMS WITH HELICAL AXES.
@@ -254,8 +316,8 @@ C--Preserve the unscaled m=0 components.
        lmnb1 = 0
        do l=1,ln0
          if (abs(nb(l)).eq.nper)then
-           if (max(abs(fri(l,ni)),abs(fzi(l,ni))).gt.axis_amp)then
-             axis_amp=max(abs(fri(l,ni)),abs(fzi(l,ni)))
+           if (max(abs(fr_pvi(l)),abs(fz_pvi(l))).gt.axis_amp)then
+             axis_amp=max(abs(fr_pvi(l)),abs(fz_pvi(l)))
              lmnb1=l
            end if
          end if
@@ -300,14 +362,14 @@ C--Average major radius
        end if
        r00 = 0.
        do l=1,lmnb
-         if(mb(l)==0 .and. nb(l)==0)r00=fri(l,ni)
+         if(mb(l)==0 .and. nb(l)==0)r00=fr_pvi(l)
        end do
        rn1 = 0.
 C--Diameter of each cross section
 ! MODIFICATION SUGGESTED BY A. TURNBULL Sept. 2011
        do l=1,lmnb
         do k=1,NK
-          RN1(k) = RN1(k) + 0.5 * fri(l,ni) *
+          RN1(k) = RN1(k) + 0.5 * fr_pvi(l) *
      &             (cos(-tpr_mode_product(nb(l),k-1)*DPH)-
      &              cos(mb(l)*pi-tpr_mode_product(nb(l),k-1)*DPH))
         end do

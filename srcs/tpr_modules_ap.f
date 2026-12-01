@@ -16,6 +16,8 @@
       module tpr_param
       use iso_c_binding, only: c_int
       use iso_fortran_env, only: int64, iostat_end
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,
+     &                                         ieee_is_nan
       interface
         function tpr_fsync(file_descriptor) bind(C,name='fsync')
      &    result(sync_status)
@@ -60,10 +62,23 @@ C     both extents while 37-column legacy decks keep their old width.
       integer, parameter :: LFRZ_STAB_MMAX = 55
       integer, parameter :: LFRZ_MMAX =
      &                      MAX(LFRZ_EQ_MMAX,LFRZ_STAB_MMAX)
-C     Opt-in radial derivative mode (TERPS_RADIAL_DERIV=v1_sqrt_s):
-C     3-pt weighted quadratic sqrt(s) stencil in METRIC and no linear SIGBS(:,1)
-C     extrapolation in BOPHYS; rejected on INSOL=1 (linear r/a).
+C     Opt-in radial derivative modes (TERPS_RADIAL_DERIV):
+C       v1_sqrt_s   : 3-pt parity-Lagrange metric derivative + SIGBS(:,1)
+C       parity_half : unified parity-factorized INTEXT/LAMCAL/METRIC/PVI
+C     Both are rejected on INSOL=1 (linear r/a).
       logical :: lradial_v1_sqrt_s = .false.
+      logical :: lradial_parity_half = .false.
+C     Equilibrium reconstruction gate (TERPS_EQ_GATE=strict) and
+C     standalone fort.18 checker state.
+      logical :: leq_gate_strict = .false.
+      logical :: leq_check_only = .false.
+      integer :: insol_eq = 0
+      character(len=16) :: eq_check_status = 'UNSET'
+      real :: eq_check_min_vp = 0.0
+      real :: eq_check_max_vp = 0.0
+      real :: eq_check_pp1 = 0.0
+      real :: eq_check_pvpi1 = 0.0
+      real :: eq_check_equi1 = 0.0
 C     Opt-in publication residual gate override (TERPS_RELGATE=<val>):
 C     positive finite value replaces SQRT(EPSPAM) in EIGRESID/EIGRESID_SYM
 C     without altering EPSPAM iteration stopping.  0.0 means default.
@@ -301,6 +316,154 @@ C       even when the runtime forgets a previous write error.
         if (output_unit.eq.iunit_23 .and. .not.output_failed)
      &    call tpr_verify_output_records(output_name,output_failed)
       end subroutine tpr_flush_close
+
+C     Parse TERPS_RADIAL_DERIV and TERPS_EQ_GATE into module flags.
+C     Shared by EQINVM and standalone tpr_eq_check.x; fails closed via
+C     tpr_input_error on any unrecognized or truncated value.
+      subroutine tpr_parse_eq_env(write_unit16)
+        implicit none
+        logical, intent(in) :: write_unit16
+        character(len=32) :: radopt, eqopt
+        integer :: radlen, radstat, eqlen, eqstat
+
+        lradial_v1_sqrt_s = .false.
+        lradial_parity_half = .false.
+        leq_gate_strict = .false.
+        radopt = ' '
+        radlen = 0
+        radstat = 0
+        call get_environment_variable('TERPS_RADIAL_DERIV', radopt,
+     &                                length=radlen, status=radstat)
+        if (radstat .eq. -1 .or. radstat .gt. 1) then
+          if (write_unit16) write (iunit_16,*)
+     &      'TERPSICHORE INPUT ERROR: invalid TERPS_RADIAL_DERIV value'
+          if (lscreen_trp) write (6,*)
+     &      'TERPSICHORE INPUT ERROR: invalid TERPS_RADIAL_DERIV value'
+          call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
+          return
+        else if (radstat .eq. 0 .and. radlen .gt. 0) then
+          if (trim(radopt) .eq. 'default' .or.
+     &        trim(radopt) .eq. 'legacy_s') then
+            lradial_v1_sqrt_s = .false.
+            lradial_parity_half = .false.
+          else if (trim(radopt) .eq. 'v1_sqrt_s') then
+            lradial_v1_sqrt_s = .true.
+            lradial_parity_half = .false.
+          else if (trim(radopt) .eq. 'parity_half') then
+            lradial_v1_sqrt_s = .false.
+            lradial_parity_half = .true.
+          else
+            if (write_unit16) write (iunit_16,*)
+     &        'TERPSICHORE INPUT ERROR: invalid TERPS_RADIAL_DERIV=',
+     &        trim(radopt)
+            if (lscreen_trp) write (6,*)
+     &        'TERPSICHORE INPUT ERROR: invalid TERPS_RADIAL_DERIV=',
+     &        trim(radopt)
+            call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
+            return
+          end if
+        end if
+
+        eqopt = ' '
+        eqlen = 0
+        eqstat = 0
+        call get_environment_variable('TERPS_EQ_GATE', eqopt,
+     &                                length=eqlen, status=eqstat)
+        if (eqstat .eq. -1 .or. eqstat .gt. 1) then
+          if (write_unit16) write (iunit_16,*)
+     &      'TERPSICHORE INPUT ERROR: invalid TERPS_EQ_GATE value'
+          if (lscreen_trp) write (6,*)
+     &      'TERPSICHORE INPUT ERROR: invalid TERPS_EQ_GATE value'
+          call tpr_input_error('invalid TERPS_EQ_GATE value')
+          return
+        else if (eqstat .eq. 0 .and. eqlen .gt. 0) then
+          if (trim(eqopt) .eq. 'default' .or.
+     &        trim(eqopt) .eq. 'warn') then
+            leq_gate_strict = .false.
+          else if (trim(eqopt) .eq. 'strict') then
+            leq_gate_strict = .true.
+          else
+            if (write_unit16) write (iunit_16,*)
+     &        'TERPSICHORE INPUT ERROR: invalid TERPS_EQ_GATE=',
+     &        trim(eqopt)
+            if (lscreen_trp) write (6,*)
+     &        'TERPSICHORE INPUT ERROR: invalid TERPS_EQ_GATE=',
+     &        trim(eqopt)
+            call tpr_input_error('invalid TERPS_EQ_GATE value')
+            return
+          end if
+        end if
+      end subroutine tpr_parse_eq_env
+
+C     Validate radial-derivative compatibility with INSOL and emit
+C     TERPSICHORE COMPAT lines once per run.
+      subroutine tpr_check_emit_eq_compat(insol_val)
+        implicit none
+        integer, intent(in) :: insol_val
+
+        if (lradial_v1_sqrt_s .and. insol_val .eq. 1) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
+          call tpr_input_error(
+     &         'incompatible radial derivative mode for INSOL=1')
+          return
+        end if
+        if (lradial_parity_half .and. insol_val .eq. 1) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &      'TERPS_RADIAL_DERIV=parity_half incompatible with INSOL=1'
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &      'TERPS_RADIAL_DERIV=parity_half incompatible with INSOL=1'
+          call tpr_input_error(
+     &         'incompatible radial derivative mode for INSOL=1')
+          return
+        end if
+        if (lradial_v1_sqrt_s) then
+          write (iunit_16,*) 'TERPSICHORE COMPAT: ',
+     &         'TERPS_RADIAL_DERIV=v1_sqrt_s active'
+          if (lscreen_trp) write (6,*) 'TERPSICHORE COMPAT: ',
+     &         'TERPS_RADIAL_DERIV=v1_sqrt_s active'
+        else if (lradial_parity_half) then
+          write (iunit_16,1040)
+          if (lscreen_trp) write (6,1040)
+        end if
+        if (leq_gate_strict) then
+          write (iunit_16,1041)
+          if (lscreen_trp) write (6,1041)
+        end if
+ 1040   format (' TERPSICHORE COMPAT: ',
+     &          'TERPS_RADIAL_DERIV=parity_half active')
+ 1041   format (' TERPSICHORE COMPAT: TERPS_EQ_GATE=strict active')
+      end subroutine tpr_check_emit_eq_compat
+
+C     Format a scientific scalar without whitespace or exponent drop.
+      subroutine tpr_format_sci(val, out_str)
+        implicit none
+        real, intent(in) :: val
+        character(len=*), intent(out) :: out_str
+        character(len=32) :: buf
+        real :: aval
+
+        if (.not. ieee_is_finite(val)) then
+          if (ieee_is_nan(val)) then
+            out_str = 'NaN'
+          else if (val .gt. 0.0) then
+            out_str = 'Inf'
+          else
+            out_str = '-Inf'
+          end if
+          return
+        end if
+        aval = abs(val)
+        if (val .eq. 0.0 .or.
+     &      (aval .ge. 1.0e-98 .and. aval .lt. 1.0e+99)) then
+          write (buf, '(es14.6)') val
+        else
+          write (buf, '(es15.6e3)') val
+        end if
+        out_str = adjustl(buf)
+      end subroutine tpr_format_sci
 
       end module tpr_param
 C
