@@ -141,16 +141,22 @@ def build_solovev_deck(qas3_deck: pathlib.Path, out_dir: pathlib.Path) -> pathli
 
 
 def main() -> None:
-    if len(sys.argv) != 4:
-        fail("usage: check_eq_parity_half.py <repo_root> <build_dir> <scratch_dir>")
+    if len(sys.argv) not in (4, 5):
+        fail(
+            "usage: check_eq_parity_half.py <repo_root> <build_dir> "
+            "<scratch_dir> [tpr_eq_check_fpe.x]"
+        )
     repo_root = pathlib.Path(sys.argv[1]).resolve()
     build_dir = pathlib.Path(sys.argv[2]).resolve()
     scratch_dir = pathlib.Path(sys.argv[3]).resolve()
+    tpr_ck_fpe = pathlib.Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None
 
     tpr_ap = build_dir / "tpr_ap.x"
     tpr_ck = build_dir / "tpr_eq_check.x"
     require(tpr_ap.is_file() and os.access(tpr_ap, os.X_OK), f"missing {tpr_ap}")
     require(tpr_ck.is_file() and os.access(tpr_ck, os.X_OK), f"missing {tpr_ck}")
+    if tpr_ck_fpe is not None:
+        require(tpr_ck_fpe.is_file() and os.access(tpr_ck_fpe, os.X_OK), f"missing {tpr_ck_fpe}")
 
     qas3_f18 = repo_root / "QAS3_fx_benchmark" / "fort.18"
     qas3_deck = repo_root / "QAS3_fx_benchmark" / "QAS3_fx_cur_bench_n1.data"
@@ -427,7 +433,154 @@ def main() -> None:
         [str(trunc_f18)],
     ]:
         run_cmd([str(tpr_ck), *bad_cli], expect_ok=False)
-    print("  PASS: fail-closed env var, INSOL=1, and CLI error handling")
+
+    # F-EQ-4: --help exits 0 and documents --nsurf 4 fast near-axis sweep
+    _, out_help, _, _ = run_cmd([str(tpr_ck), "--help"])
+    require("--nsurf 4" in out_help, f"--help missing --nsurf 4 note: {out_help!r}")
+
+    # F-EQ-2A: --lpress / --lcurrf CLI flags override --deck values
+    # axisym_deck has LPRESS=0 (giving PP1_SIGN_FLIP, PP1=+3.347792E+00 under v1_sqrt_s);
+    # overriding with --lpress 2 sets PP(1)=PVPI(1)=-3.473943E+00 -> STATUS=OK!
+    _, out_lp2, _, _ = run_cmd(
+        [str(tpr_ck), "--deck", str(axisym_deck), "--lpress", "2", "--tsv", str(axisym_f18)],
+        env_extra={"TERPS_RADIAL_DERIV": "v1_sqrt_s"},
+    )
+    cols_lp2 = out_lp2.strip().split("\t")
+    require(
+        cols_lp2[2] == "OK" and float(cols_lp2[5]) < 0.0,
+        f"--deck + --lpress 2 failed to override deck LPRESS=0: {cols_lp2}",
+    )
+    # Prove --lcurrf overrides deck's LCURRF: a deck with LCURRF=7 is rejected
+    # when --lcurrf is omitted, and succeeds when overridden by --lcurrf 2!
+    bad_lc_dk = scratch_dir / "deck_bad_lcurrf.data"
+    blc_lines = qas3_deck.read_text().splitlines()
+    blc_lines[41] = "           7           1           2           1"
+    bad_lc_dk.write_text("\n".join(blc_lines) + "\n")
+    _, _, err_blc, _ = run_cmd(
+        [str(tpr_ck), "--deck", str(bad_lc_dk), "--nsurf", "4", "--tsv", str(qas3_f18)],
+        expect_ok=False,
+    )
+    require("invalid LCURRF in deck" in err_blc, f"expected invalid LCURRF error: {err_blc!r}")
+    _, out_ok_lc, _, _ = run_cmd(
+        [
+            str(tpr_ck),
+            "--deck",
+            str(bad_lc_dk),
+            "--lcurrf",
+            "2",
+            "--tsv",
+            str(qas3_f18),
+        ],
+        env_extra={"TERPS_RADIAL_DERIV": "parity_half"},
+    )
+    require(
+        out_ok_lc.strip().split("\t")[2] == "OK",
+        f"--deck + --lcurrf 2 failed to override deck LCURRF=7: {out_ok_lc}",
+    )
+
+    # F-EQ-2B: --deck with INSOL=1 or INSOL=2 must fail closed via tpr_input_error
+    solov_insol2 = scratch_dir / "solov" / "solov_insol2.data"
+    sol2_lines = solov_deck.read_text().splitlines()
+    sol2_lines[3] = re.sub(r"     1     1$", "     1     2", sol2_lines[3])
+    solov_insol2.write_text("\n".join(sol2_lines) + "\n")
+    for bad_dk in (solov_deck, solov_insol2):
+        for env_dk in ({}, {"TERPS_RADIAL_DERIV": "parity_half"}):
+            _, out_bdk, err_bdk, _ = run_cmd(
+                [str(tpr_ck), "--deck", str(bad_dk), "--tsv", str(qas3_f18)],
+                env_extra=env_dk,
+                expect_ok=False,
+            )
+            require(out_bdk.strip() == "", "rejected INSOL/=0 --tsv must keep stdout empty")
+            require(
+                "TERPSICHORE INPUT ERROR:" in err_bdk,
+                f"INSOL/=0 deck missing TERPSICHORE INPUT ERROR: {err_bdk!r}",
+            )
+
+    # F-EQ-2C: truncated Boozer row in --deck (both MM<=36 and MM>36 formats) must fail closed
+    trunc_dk_36 = scratch_dir / "trunc_boozer_36.data"
+    dk36_lines = qas3_deck.read_text().splitlines()
+    dk36_lines[14] = "     1"
+    trunc_dk_36.write_text("\n".join(dk36_lines) + "\n")
+    _, _, err_tdk36, _ = run_cmd(
+        [str(tpr_ck), "--deck", str(trunc_dk_36), "--tsv", str(qas3_f18)], expect_ok=False
+    )
+    require("truncated deck Boozer row" in err_tdk36, f"expected truncated row error: {err_tdk36!r}")
+
+    trunc_dk_100 = scratch_dir / "trunc_boozer_100.data"
+    dk100_lines = qas3_deck.read_text().splitlines()
+    dk100_lines[3] = re.sub(r"^\s*14", "         64", dk100_lines[3])
+    # Keep rows shorter than 207 chars so 101i2 row-length check catches it
+    trunc_dk_100.write_text("\n".join(dk100_lines) + "\n")
+    _, _, err_tdk100, _ = run_cmd(
+        [str(tpr_ck), "--deck", str(trunc_dk_100), "--tsv", str(qas3_f18)], expect_ok=False
+    )
+    require("truncated deck Boozer row" in err_tdk100, f"expected 101i2 truncated row error: {err_tdk100!r}")
+
+    # F-EQ-3: FPE-trapped tpr_eq_check_fpe.x must fail closed without SIGFPE on
+    # nonpositive/missing edge R00, PHIP1(J+1)==0, GAM/=0 with PRES<0, and NaN
+    ck_fpe_bin = tpr_ck_fpe if tpr_ck_fpe is not None else tpr_ck
+    base_f18_lines = qas3_f18.read_text().splitlines()
+    hdr_q = base_f18_lines[0]
+    mpnt_q = int(hdr_q[60:64])
+    nrho_q = int(hdr_q[64:68])
+    edge_geom_idx = 1 + 2 * mpnt_q * (nrho_q - 1)
+    prof_j2_idx = 1 + 2 * mpnt_q * nrho_q + 1
+
+    # Case A: edge (0,0) XRC == 0.0
+    f18_r00_zero = scratch_dir / "fpe_r00_zero.fort.18"
+    l_a = list(base_f18_lines)
+    l_a[edge_geom_idx] = f" {0.0:22.14E}{0.0:22.14E}{0.0:22.14E}{0.0:22.14E}{0.0:22.14E}"
+    f18_r00_zero.write_text("\n".join(l_a) + "\n")
+
+    # Case B: missing (0,0) mode on edge surface NRHO (replace m=0 with m=2)
+    f18_no_r00 = scratch_dir / "fpe_no_r00.fort.18"
+    l_b = list(base_f18_lines)
+    l_b[edge_geom_idx] = f" {2.0:22.14E}{0.0:22.14E}{1.0e-3:22.14E}{0.0:22.14E}{0.0:22.14E}"
+    f18_no_r00.write_text("\n".join(l_b) + "\n")
+
+    # Case C: PHIP1(J+1) == 0.0 on J=1 (profile line 2)
+    f18_phip_zero = scratch_dir / "fpe_phip_zero.fort.18"
+    l_c = list(base_f18_lines)
+    pvals = [float(l_c[prof_j2_idx][1 + 22 * k : 1 + 22 * (k + 1)]) for k in range(5)]
+    pvals[3] = 0.0
+    l_c[prof_j2_idx] = " " + "".join(f"{v:22.14E}" for v in pvals)
+    f18_phip_zero.write_text("\n".join(l_c) + "\n")
+
+    # Case D: GAM = 1.6667 /= 0 with negative PRES(J+1) = -1.0e-3 (fractional power)
+    f18_gam_negp = scratch_dir / "fpe_gam_negp.fort.18"
+    l_d = list(base_f18_lines)
+    l_d[0] = hdr_q[:24] + f"{1.6667:12.5E}" + hdr_q[36:]
+    pvals_d = [float(l_d[prof_j2_idx][1 + 22 * k : 1 + 22 * (k + 1)]) for k in range(5)]
+    pvals_d[2] = -1.0e-3
+    l_d[prof_j2_idx] = " " + "".join(f"{v:22.14E}" for v in pvals_d)
+    f18_gam_negp.write_text("\n".join(l_d) + "\n")
+
+    # Case E: NaN token in geometry line
+    f18_nan = scratch_dir / "fpe_nan.fort.18"
+    l_e = list(base_f18_lines)
+    l_e[1] = "                   NaN" + l_e[1][22:]
+    f18_nan.write_text("\n".join(l_e) + "\n")
+
+    for tag_fpe, bad_f18 in [
+        ("r00_zero", f18_r00_zero),
+        ("no_r00", f18_no_r00),
+        ("phip_zero", f18_phip_zero),
+        ("gam_negp", f18_gam_negp),
+        ("nan_geom", f18_nan),
+    ]:
+        rc_f, out_f, err_f, _ = run_cmd(
+            [str(ck_fpe_bin), "--nsurf", "4", "--tsv", str(bad_f18)], expect_ok=False
+        )
+        require(
+            rc_f > 0 and rc_f != 136 and "Floating point exception" not in err_f and "SIGFPE" not in err_f,
+            f"FPE case {tag_fpe} crashed with signal instead of clean error (rc={rc_f}): {err_f!r}",
+        )
+        require(
+            "TERPSICHORE INPUT ERROR:" in err_f,
+            f"FPE case {tag_fpe} missing TERPSICHORE INPUT ERROR: {err_f!r}",
+        )
+
+    print("  PASS: fail-closed env var, --deck overrides/INSOL/row-length, FPE safety, & CLI checks")
 
 
 if __name__ == "__main__":

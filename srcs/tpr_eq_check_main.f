@@ -24,6 +24,7 @@ C     and emits the exact BOPHYS 'TERPSICHORE EQ CHECK:' receipt without
 C     requiring a deck.data file or running MTASKA_ASSEMBLE / PAMERA.
 C
       program TPR_EQ_CHECK
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use iso_fortran_env, only: error_unit, int64
       use tpr_param
       use physeq
@@ -42,6 +43,7 @@ C
       integer :: mm_cli, nmax_cli, nj_cli, nk_cli, nsurf_cli
       integer :: lpress_cli, lcurrf_cli
       logical :: has_mm, has_nmax, has_nj, has_nk, has_nsurf
+      logical :: has_lpress, has_lcurrf, has_r00_edge
       logical :: has_deck, ltsv
       character(len=512) :: arg, val_str, fort18_path, deck_path
       character(len=24) :: rad_label, s_minvp, s_maxvp
@@ -61,6 +63,7 @@ C
       integer :: max_n_eq, ierr, l_match
       real :: VOLI, ENM1, XM, XN, XRC, XZC, GMN
       real :: SMNC, TMNC, PBMNC, PPMNC, XNMODE, signz, DVDSJ, r00_edge
+      real :: log_am
 
       integer(int64) :: fsize, ibyte, p1
       integer :: nlines_tot, nlines_geom, nlines_need, iline, lidx
@@ -92,6 +95,8 @@ C
       has_nj = .false.
       has_nk = .false.
       has_nsurf = .false.
+      has_lpress = .false.
+      has_lcurrf = .false.
       has_deck = .false.
       ltsv = .false.
       fort18_path = ' '
@@ -172,6 +177,7 @@ C
      &        lpress_cli .ne. 1 .and. lpress_cli .ne. 2)) then
             call cli_err('invalid --lpress (expected 0, 1, or 2)')
           end if
+          has_lpress = .true.
           iarg = iarg + 2
         else if (trim(arg) .eq. '--lcurrf') then
           if (iarg + 1 .gt. nargs) then
@@ -184,6 +190,7 @@ C
      &        lcurrf_cli .ne. 9)) then
             call cli_err('invalid --lcurrf (expected 0, 1, 2, or 9)')
           end if
+          has_lcurrf = .true.
           iarg = iarg + 2
         else if (trim(arg) .eq. '--deck') then
           if (iarg + 1 .gt. nargs) call cli_err('missing --deck path')
@@ -212,8 +219,6 @@ C
       call tpr_parse_eq_env(.true.)
       if (lrun_error) call abort_eq_check(ltsv)
       insol_eq = 0
-      call tpr_check_emit_eq_compat(0)
-      if (lrun_error) call abort_eq_check(ltsv)
       leq_check_only = .true.
 
       PI = 4.0 * atan(1.0)
@@ -290,10 +295,18 @@ C
 
  40   format (1x,1pe22.12,1x,1p3e12.5,8i4,i1)
       call extract_line(fbuf, line_s(1), line_e(1), line_buf)
-      read (line_buf, 40, iostat=ios)
-     &     VOLI, GAM, ENM1, alpha, MPNT, NRHO, MPOL, NTOR, NTOR0, MN0,
-     &     NIT, IFSQ, KPRES
-      if (ios .ne. 0) then
+      if (index(line_buf, 'N') .gt. 0 .or.
+     &    index(line_buf, 'n') .gt. 0) then
+        ios = 1
+      else
+        read (line_buf, 40, iostat=ios)
+     &       VOLI, GAM, ENM1, alpha, MPNT, NRHO, MPOL, NTOR, NTOR0,
+     &       MN0, NIT, IFSQ, KPRES
+      end if
+      if (ios .ne. 0 .or. .not. ieee_is_finite(VOLI) .or.
+     &    .not. ieee_is_finite(GAM) .or.
+     &    .not. ieee_is_finite(ENM1) .or.
+     &    .not. ieee_is_finite(alpha)) then
         deallocate (fbuf, line_s, line_e)
         call tpr_input_error(
      &       'malformed or truncated equilibrium data (header)')
@@ -375,7 +388,8 @@ C
       max_n_eq = 0
       idx_10 = 0
       signz = 1.0
-      r00_edge = 1.0
+      r00_edge = 0.0
+      has_r00_edge = .false.
 
  52   format (1x,1p5e22.14)
  53   format (1x,1p4e22.14)
@@ -387,18 +401,28 @@ C
         do MN = 1, MPNT
           lidx = 1 + 2 * ((j_surf - 1) * MPNT + (MN - 1)) + 1
           call extract_line(fbuf, line_s(lidx), line_e(lidx), line_buf)
-          read (line_buf, 52, iostat=ios_geom)
-     &      xm_in(MN,islot), xn_in(MN,islot), xrc_in(MN,islot),
-     &      xzc_in(MN,islot), gmn_in(MN,islot)
+          if (index(line_buf, 'N') .gt. 0 .or.
+     &        index(line_buf, 'n') .gt. 0) then
+            ios_geom = 1
+          else
+            read (line_buf, 52, iostat=ios_geom)
+     &        xm_in(MN,islot), xn_in(MN,islot), xrc_in(MN,islot),
+     &        xzc_in(MN,islot), gmn_in(MN,islot)
+          end if
           if (ios_geom .ne. 0) then
             parse_err(1,islot) = 1
             exit
           end if
           call extract_line(fbuf, line_s(lidx+1), line_e(lidx+1),
      &                      line_buf2)
-          read (line_buf2, 53, iostat=ios_forc)
-     &      smn_in(MN,islot), tmn_in(MN,islot), pbm_in(MN,islot),
-     &      ppm_in(MN,islot)
+          if (index(line_buf2, 'N') .gt. 0 .or.
+     &        index(line_buf2, 'n') .gt. 0) then
+            ios_forc = 1
+          else
+            read (line_buf2, 53, iostat=ios_forc)
+     &        smn_in(MN,islot), tmn_in(MN,islot), pbm_in(MN,islot),
+     &        ppm_in(MN,islot)
+          end if
           if (ios_forc .ne. 0) then
             parse_err(2,islot) = 1
             exit
@@ -426,6 +450,21 @@ C
           XN = xn_in(MN,islot)
           XRC = xrc_in(MN,islot)
           XZC = xzc_in(MN,islot)
+          GMN = gmn_in(MN,islot)
+          SMNC = smn_in(MN,islot)
+          TMNC = tmn_in(MN,islot)
+          PBMNC = pbm_in(MN,islot)
+          PPMNC = ppm_in(MN,islot)
+          if (.not. (ieee_is_finite(XM) .and. ieee_is_finite(XN) .and.
+     &        ieee_is_finite(XRC) .and. ieee_is_finite(XZC) .and.
+     &        ieee_is_finite(GMN) .and. ieee_is_finite(SMNC) .and.
+     &        ieee_is_finite(TMNC) .and. ieee_is_finite(PBMNC) .and.
+     &        ieee_is_finite(PPMNC))) then
+            deallocate (fbuf, line_s, line_e)
+            call tpr_input_error(
+     &        'non-finite equilibrium Fourier coefficient')
+            call abort_eq_check(ltsv)
+          end if
           if (.not. (XM .ge. 0.0 .and.
      &               XM .le. real(LFRZ_EQ_MMAX))) then
             deallocate (fbuf, line_s, line_e)
@@ -436,6 +475,11 @@ C
           if (XM .ne. real(MRZ)) then
             deallocate (fbuf, line_s, line_e)
             call tpr_input_error('nonintegral equilibrium Fourier M')
+            call abort_eq_check(ltsv)
+          end if
+          if (abs(XN) .gt. real(IP_30 * NPER)) then
+            deallocate (fbuf, line_s, line_e)
+            call tpr_input_error('invalid equilibrium Fourier N mode')
             call abort_eq_check(ltsv)
           end if
           XNMODE = XN / real(NPER)
@@ -460,9 +504,16 @@ C
             if (MRZ .eq. 1 .and. NRZ .eq. 0) idx_10 = LCX
           end if
           if (j_surf .eq. NRHO) then
-            if (MRZ .eq. 0 .and. NRZ .eq. 0) r00_edge = XRC
-            if (MRZ .eq. 1 .and. NRZ .eq. 0 .and. XZC .ne. 0.0) then
-              signz = XZC / abs(XZC)
+            if (MRZ .eq. 0 .and. NRZ .eq. 0) then
+              has_r00_edge = .true.
+              r00_edge = XRC
+            end if
+            if (MRZ .eq. 1 .and. NRZ .eq. 0) then
+              if (XZC .lt. 0.0) then
+                signz = -1.0
+              else if (XZC .gt. 0.0) then
+                signz = 1.0
+              end if
             end if
           end if
           if (MRZ .gt. max_m_eq) max_m_eq = MRZ
@@ -470,12 +521,31 @@ C
         end do
       end do
 
+      if (.not. has_r00_edge .or. .not. ieee_is_finite(r00_edge) .or.
+     &    r00_edge .le. 100.0 * tiny(1.0) .or.
+     &    r00_edge .gt. 0.01 * huge(1.0)) then
+        deallocate (fbuf, line_s, line_e)
+        call tpr_input_error(
+     &    'invalid or nonpositive edge R00 in equilibrium')
+        call abort_eq_check(ltsv)
+      end if
+
       do J = 1, NRHO
         lidx = nlines_geom + J
         call extract_line(fbuf, line_s(lidx), line_e(lidx), line_buf)
-        read (line_buf, 52, iostat=ios)
-     &    AIOTAH(J), AMASS(J), PRES(J), PHIP1(J), VOL(J)
-        if (ios .ne. 0) then
+        if (index(line_buf, 'N') .gt. 0 .or.
+     &      index(line_buf, 'n') .gt. 0) then
+          ios = 1
+        else
+          read (line_buf, 52, iostat=ios)
+     &      AIOTAH(J), AMASS(J), PRES(J), PHIP1(J), VOL(J)
+        end if
+        if (ios .ne. 0 .or. .not. ieee_is_finite(AIOTAH(J)) .or.
+     &      .not. ieee_is_finite(AMASS(J)) .or.
+     &      .not. ieee_is_finite(PRES(J)) .or.
+     &      .not. ieee_is_finite(PHIP1(J)) .or.
+     &      .not. ieee_is_finite(VOL(J)) .or.
+     &      abs(VOL(J)) .gt. 1.0e140) then
           deallocate (fbuf, line_s, line_e)
           call tpr_input_error(
      &      'malformed or truncated equilibrium data (profiles)')
@@ -504,6 +574,24 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
         if (ios .ne. 0) then
           close (u_dk)
           call tpr_input_error('malformed deck header')
+          call abort_eq_check(ltsv)
+        end if
+        if (insol_dk .ne. 0) then
+          close (u_dk)
+          if (insol_dk .eq. 1 .and.
+     &        (lradial_v1_sqrt_s .or. lradial_parity_half)) then
+            call tpr_check_emit_eq_compat(1)
+          else
+            call tpr_input_error(
+     &        'tpr_eq_check requires a VMEC deck (INSOL must be 0)')
+          end if
+          call abort_eq_check(ltsv)
+        end if
+        if (mm_dk .lt. 0 .or. mm_dk .gt. LFRZ_EQ_MMAX .or.
+     &      nmin_dk .gt. nmax_dk .or. abs(nmin_dk) .gt. IP_30 .or.
+     &      abs(nmax_dk) .gt. IP_30) then
+          close (u_dk)
+          call tpr_input_error('invalid deck Boozer mode bounds')
           call abort_eq_check(ltsv)
         end if
         read (u_dk, 1023, iostat=ios) deckln
@@ -547,10 +635,20 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
             call tpr_input_error('truncated deck Boozer table')
             call abort_eq_check(ltsv)
           end if
-          if (MM .le. 36 .and. len_trim(lfrzln) .le. 100) then
+          if (mm_dk .le. 36 .and. len_trim(lfrzln) .le. 100) then
+            if (len_trim(lfrzln) .lt. 5 + 2*(mm_dk + 1)) then
+              close (u_dk)
+              call tpr_input_error('truncated deck Boozer row')
+              call abort_eq_check(ltsv)
+            end if
             read (lfrzln, '(5x,37i2)', iostat=ios)
      &        (lfrz(M,N), M = 0, 36)
           else
+            if (len_trim(lfrzln) .lt. 207) then
+              close (u_dk)
+              call tpr_input_error('truncated deck Boozer row')
+              call abort_eq_check(ltsv)
+            end if
             read (lfrzln, '(5x,101i2)', iostat=ios)
      &        (lfrz(M,N), M = 0, LFRZ_EQ_MMAX)
           end if
@@ -576,6 +674,23 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
         if (has_mm) MM = mm_cli
         if (has_nj) NJ = nj_cli
         if (has_nk) NK = nk_cli
+        if (has_lpress) LPRESS = lpress_cli
+        if (has_lcurrf) LCURRF = lcurrf_cli
+        MMAXDF = max(MMAXDF, 2*MM)
+        if (NJ .lt. 1 .or. NJ .gt. IP_999 .or.
+     &      NK .lt. 1 .or. NK .gt. IP_999) then
+          call tpr_input_error('invalid angular grid dimensions')
+          call abort_eq_check(ltsv)
+        end if
+        if (LPRESS .ne. 0 .and. LPRESS .ne. 1 .and. LPRESS .ne. 2) then
+          call tpr_input_error('invalid LPRESS in deck')
+          call abort_eq_check(ltsv)
+        end if
+        if (LCURRF .ne. 0 .and. LCURRF .ne. 1 .and.
+     &      LCURRF .ne. 2 .and. LCURRF .ne. 9) then
+          call tpr_input_error('invalid LCURRF in deck')
+          call abort_eq_check(ltsv)
+        end if
       else
         MM = mm_cli
         if (.not. has_mm .and. max_m_eq .gt. MM) MM = max_m_eq
@@ -610,6 +725,9 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
           end do
         end do
       end if
+
+      call tpr_check_emit_eq_compat(0)
+      if (lrun_error) call abort_eq_check(ltsv)
 
       NJK = NJ * NK
       dth = 1.0 / real(NJ)
@@ -723,13 +841,42 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
       s(0) = 0.0
       do J = 1, NSIN
         s(J) = real(J) / real(NI_FULL)
+        if (abs(PHIP1(J+1)) .le. 100.0 * tiny(1.0) .or.
+     &      abs(PHIP1(J+1)) .gt. 1.0e140 .or.
+     &      abs(AIOTAH(J+1)) .gt. 1.0e140 .or.
+     &      abs(PRES(J+1)) .gt. 1.0e140) then
+          call tpr_input_error(
+     &      'invalid or zero PHIP1/profile value in equilibrium')
+          call abort_eq_check(ltsv)
+        end if
         FTP(J) = PHIP1(J+1)
         FPP(J) = AIOTAH(J+1) * FTP(J)
         AIOTA(J) = FPP(J) / FTP(J)
         PTH(J) = PRES(J+1)
         DVDSJ = VOL(J+1)
         AM(J) = PTH(J) * DVDSJ
-        if (GAM .ne. 0.0) AM(J) = (PTH(J))**(1.0/GAM) * DVDSJ
+        if (GAM .ne. 0.0) then
+          if (abs(GAM) .le. 100.0 * tiny(1.0) .or.
+     &        PTH(J) .lt. 0.0 .or.
+     &        (PTH(J) .eq. 0.0 .and. GAM .lt. 0.0)) then
+            call tpr_input_error(
+     &        'invalid pressure or GAM in adiabatic equilibrium')
+            call abort_eq_check(ltsv)
+          else if (PTH(J) .eq. 0.0) then
+            AM(J) = 0.0
+          else
+            log_am = log(PTH(J)) / GAM
+            if (log_am .gt. 650.0) then
+              call tpr_input_error(
+     &          'overflow in adiabatic mass profile PTH**(1/GAM)')
+              call abort_eq_check(ltsv)
+            else if (log_am .lt. -650.0) then
+              AM(J) = 0.0
+            else
+              AM(J) = (PTH(J))**(1.0/GAM) * DVDSJ
+            end if
+          end if
+        end if
       end do
       FPP(NI+1) = 0.0
       FTP(NI+1) = 0.0
@@ -804,11 +951,14 @@ C     Determine Boozer table and grid parameters (from --deck or CLI).
       subroutine print_usage(unit_out)
         integer, intent(in) :: unit_out
         write (unit_out, '(a)')
-     &    'Usage: tpr_eq_check.x [--mm <MM>] [--lpress <0|1>] ' //
-     &    '[--lcurrf <0|1>] [--tsv] <fort18_path>'
+     &    'Usage: tpr_eq_check.x [--mm <MM>] [--lpress <0|1|2>] ' //
+     &    '[--lcurrf <0|1|2|9>] [--tsv] <fort18_path>'
         write (unit_out, '(a)')
      &    '  Optional: [--nmax <NMAX>] [--nj <NJ>] [--nk <NK>] ' //
      &    '[--nsurf <K>] [--deck <deck_path>]'
+        write (unit_out, '(a)')
+     &    '  Note: default evaluates full 1..NI to match tpr_ap.x ' //
+     &    'exact digits; pass --nsurf 4 for <0.2 s near-axis sweeps.'
       end subroutine print_usage
 
       subroutine cli_err(msg)

@@ -553,7 +553,8 @@ Cl1t     parameter (njkloc=4320)
 C--sh+000719>>>>>>>>>>
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: iunit_16, lscreen_trp, lrun_error
+      USE tpr_param, ONLY: iunit_16, lscreen_trp, lrun_error,
+     &                     tpr_allocation_failure
       implicit none
 C
 C.. Parameters ..
@@ -572,11 +573,12 @@ C.. Formal Arguments ..
       real zpwall(*),rvac(*)
 C
 C.. Local Scalars ..
-      integer i,jk,nwalt,failed_i
+      integer i,jk,nwalt,failed_i,ierr_vac
       real alphsq,bjacmx,dsvds,rkinv,rpvac,rsvac,rtvac,rvmin,svac0,
      &     svac1,svac2,svac3,svac4,svac5,svac6,svach,vpvac,vpwall,vsvac,
      &     vtvac,vtwall,vwall,zpvac,zsvac,ztvac
       real failed_rmin,failed_jac
+      real, allocatable :: rad(:)
 C
 C
 C.. Intrinsic Functions ..
@@ -595,13 +597,15 @@ C
       failed_i = 0
       failed_rmin = 0.
       failed_jac = 0.
-!$omp parallel do schedule(static) ordered
-!$omp& private(jk,nwalt,bjacmx,rpvac,rsvac,rtvac,rvmin,
+!$omp parallel private(i,jk,nwalt,bjacmx,rpvac,rsvac,rtvac,rvmin,
 !$omp& svac0,svac1,svac2,svac3,svac4,svac5,svac6,svach,
-!$omp& vpvac,vpwall,vsvac,vtvac,vtwall,vwall,zpvac,zsvac,ztvac)
+!$omp& vpvac,vpwall,vsvac,vtvac,vtwall,vwall,zpvac,zsvac,ztvac,
+!$omp& rad,ierr_vac)
+      allocate(rad(njk),stat=ierr_vac)
+      if (ierr_vac /= 0) call tpr_allocation_failure('VACMET RAD',
+     &     ierr_vac)
+!$omp do schedule(static) ordered
       do i = 1,ivac
-        block
-          real rad(njk)
 C      svach = 1. + dsvac * ((i - 0.5) / max0(ivac,1))**lmeshv
         nwalt = ABS(nowall)
         svach = 0.5 * (s(i+ni)+s(i+ni-1))
@@ -688,9 +692,10 @@ C--sh+000719<<<<<<<<<<
             end if
           end if
 !$omp end ordered
-        end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(rad)
+!$omp end parallel
  200  format (11x,i4,3x,1p3e15.6)
       if (failed_i == 0) return
       i = failed_i

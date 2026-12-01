@@ -189,7 +189,7 @@ C
 C.. Implicits ..
       USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, nj,
      &                     lradial_v1_sqrt_s, lradial_parity_half,
-     &                     leq_check_only
+     &                     leq_check_only, tpr_allocation_failure
       use physeq, only: tpi
       implicit none
 C
@@ -201,8 +201,9 @@ C.. Formal Arguments ..
      &     fri(lmnb,0:*),fzi(lmnb,0:*),fphvi(lmnb,0:*)
 C
 C.. Local Scalars ..
-      integer i,l,m,n,nk
-      real FIM,FIP,frzpmx
+      integer i,l,m,n,nk,ierr_ex
+      real FIM,FIP,frzpmx,unused(1)
+      real, allocatable :: fs(:,:),values(:,:)
 C
 C.. Intrinsic Functions ..
       intrinsic MAX, abs
@@ -301,10 +302,13 @@ C
       end do
 
       nk = njk/nj
-!$omp parallel do schedule(static)
+      unused(1) = 0.
+!$omp parallel private(i,fs,values,ierr_ex)
+      allocate(fs(lmnb,2),values(njk,3),stat=ierr_ex)
+      if (ierr_ex /= 0) call tpr_allocation_failure('EXTINT WORK',
+     &     ierr_ex)
+!$omp do schedule(static)
       do i = 0,ni
-        block
-          real fs(lmnb,2),values(njk,3),unused(1)
           fs(:,1) = fzi(:,i)
           fs(:,2) = fphvi(:,i)
           call tpr_fourier_syn(nj,nk,nper,tpi,lmnb,mb,nb,fri(1,i),
@@ -314,9 +318,10 @@ C
           ri(:,i) = ri(:,i) + values(:,1)
           zi(:,i) = zi(:,i) + values(:,2)
           phvi(:,i) = phvi(:,i) + values(:,3)
-        end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fs,values)
+!$omp end parallel
       end subroutine extint
 C-----------------------------------------------------------------------
 C  23.09.88        LAST MODIFICATION 15.02.12     UHS: METRICT DATA D
@@ -604,8 +609,8 @@ C.. Formal Arguments ..
       integer, dimension(lmnb)   :: mb    ,nb
 C
 C.. Local Scalars ..
-      integer I,JK,L,m,mboo,n,nk,ierr_vp
-      real difjac,dvol,equin,fppi,ftpi,tds,tsi,djpboo
+      integer I,JK,L,m,mboo,n,nk,ierr_vp,ierr_bo
+      real difjac,dvol,equin,fppi,ftpi,tds,tsi,djpboo,unused_bo(1)
       real vp_ratio,min_vp_ratio,max_vp_ratio,max_vp_dev
       real pp1,pvpi1,equi1
       logical vp_finite,pp1_flip,equi_warn,equi_strict
@@ -620,6 +625,7 @@ C     THE FILL LOOP HAS ENDED; A SCALAR WOULD HOLD ONLY THE LAST CELL'S
 C     VALUE FOR EVERY PRINTED ROW.
       real, dimension(ni)        :: VPH
       real, allocatable          :: vp_geom(:)
+      real, allocatable          :: fc_bo(:,:),fs_bo(:,:),fields_bo(:,:)
 C
 C.. External Calls ..
       external mercie_sep,tpr_fourier_anl_batch,
@@ -970,26 +976,31 @@ Cball      write (25,1656) (mb(l),l=1,lmnb), (nb(l),l=1,lmnb)
 C--sh-000831 1655 format (2i5,1p2e15.6)
 C--sh-000831 1656 format (12i6)
 C
-!$omp parallel do schedule(static)
+      unused_bo(1) = 0.
+!$omp parallel private(i,fc_bo,fs_bo,fields_bo,ierr_bo)
+      allocate(fc_bo(lmnb,3),fs_bo(lmnb,2),fields_bo(njk,3),
+     &         stat=ierr_bo)
+      if (ierr_bo /= 0) call tpr_allocation_failure('BOPHYS WORK',
+     &     ierr_bo)
+!$omp do schedule(static)
       do i = 1,ni
         block
           integer l
           real pmn,t7,t8
-          real fc(lmnb,3),fs(lmnb,2),fields(njk,3),unused(1)
 
           vjac(:,i) = (fpp(i)*cj(i)-ftp(i)*ci(i))/bsq(:,i)
           if (lcurrf == 9) then
             sigbs(:,i) = sigmab(:,i)*(fpp(i)*gstl(:,i)+ftp(i)*gspl(:,i))
-            fields(:,1) = vjac(:,i)
-            fields(:,2) = sigbs(:,i)
+            fields_bo(:,1) = vjac(:,i)
+            fields_bo(:,2) = sigbs(:,i)
 C           Only the Jacobian cosine and radial field sine are used.
             call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
-     &           mb,nb,2,fields,.true.,.true.,fc,fs)
-            fphv(:,i) = fc(:,1)
-            fsigbs(:,i) = fs(:,2)
+     &           mb,nb,2,fields_bo,.true.,.true.,fc_bo,fs_bo)
+            fphv(:,i) = fc_bo(:,1)
+            fsigbs(:,i) = fs_bo(:,2)
           else
             call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
-     &           mb,nb,1,vjac(1,i),.true.,.false.,fphv(1,i),unused)
+     &           mb,nb,1,vjac(1,i),.true.,.false.,fphv(1,i),unused_bo)
             fsigbs(:,i) = 0.
           end if
           fphv(lmnb0,i) = 0.5*fphv(lmnb0,i)
@@ -998,7 +1009,7 @@ C           Only the Jacobian cosine and radial field sine are used.
 
           do l = 1,lmnb
             pmn = mb(l)*fpp(i)-nb(l)*ftp(i)
-            fs(l,1) = -pmn*(fgparp(l,i)-fgperp(l,i))
+            fs_bo(l,1) = -pmn*(fgparp(l,i)-fgperp(l,i))
             if (lcurrf /= 9 .and. (mb(l) /= 0 .or. nb(l) /= 0)) then
               pmn = pmn/(pmn*pmn+djpboo*(pmn+fpp(i))*(pmn+fpp(i)))
               fsigbs(l,i) = (pp(i)*fbjac(l,i)+fgparp(l,i))*pmn
@@ -1015,28 +1026,31 @@ C           Only the Jacobian cosine and radial field sine are used.
           t7 = (cj(i)*fpp(i)-ci(i)*ftp(i))/(ftp(i)*ftp(i))
           t8 = cj(i)*cj(i)/(ftp(i)*ftp(i))
           gssu(:,i) = t7*sigmab(:,i)*gttl(:,i)-t8
-          fc(:,1) = ftaub(:,i)
-          fc(:,2) = fpark(:,i)
-          fc(:,3) = fparjp(:,i)
+          fc_bo(:,1) = ftaub(:,i)
+          fc_bo(:,2) = fpark(:,i)
+          fc_bo(:,3) = fparjp(:,i)
           call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,
-     &         merge(2,3,lcurrf==9),fc,unused,.true.,.false.,fields)
-          taub(:,i) = fields(:,1)
-          parkur(:,i) = fields(:,2)
+     &         merge(2,3,lcurrf==9),fc_bo,unused_bo,.true.,.false.,
+     &         fields_bo)
+          taub(:,i) = fields_bo(:,1)
+          parkur(:,i) = fields_bo(:,2)
           if (lcurrf == 9) then
             parjp(:,i) = parkur(:,i)/sigmab(:,i)
             call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,1,
-     &           unused,fs,.false.,.true.,pphotj(1,i))
+     &           unused_bo,fs_bo,.false.,.true.,pphotj(1,i))
           else
-            parjp(:,i) = fields(:,3)
-            fs(:,2) = fsigbs(:,i)
+            parjp(:,i) = fields_bo(:,3)
+            fs_bo(:,2) = fsigbs(:,i)
             call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,2,
-     &           unused,fs,.false.,.true.,fields)
-            pphotj(:,i) = fields(:,1)
-            sigbs(:,i) = fields(:,2)
+     &           unused_bo,fs_bo,.false.,.true.,fields_bo)
+            pphotj(:,i) = fields_bo(:,1)
+            sigbs(:,i) = fields_bo(:,2)
           end if
         end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fc_bo,fs_bo,fields_bo)
+!$omp end parallel
 
 C     Report differences in radial and mode order.
       if (lvmtpr == 1) then

@@ -53,12 +53,20 @@ if ar t "$build_dir/libterpsichore.a" | grep -Eqx 'materp_ap\.o|tpr_eq_check_mai
 fi
 printf '  PASS: Makefile builds tpr_ap.x, tpr_eq_check.x, and clean libterpsichore.a\n'
 
-# 2. Build & run Fortran unit/in-process driver under bounds + FPE traps
+# 2. Build & run Fortran unit/in-process driver + FPE-trapped tpr_eq_check_fpe.x
+#    Also verify compiling from a directory polluted with a stale tpr_param.mod
+#    succeeds because compilation runs inside unit_run with -J/-I isolated.
 dbg_dir="$scratch_dir/srcs_dbg"
-mkdir -p "$dbg_dir" "$scratch_dir/unit_run"
+stale_cwd="$scratch_dir/stale_mod_cwd"
+mkdir -p "$dbg_dir" "$scratch_dir/unit_run" "$stale_cwd"
+printf 'corrupt stale module file\n' >"$stale_cwd/tpr_param.mod"
+
 cp -R "$source_dir/." "$dbg_dir/"
 make -C "$dbg_dir" clean >/dev/null
-make -C "$dbg_dir" USE_OPENMP=1 DEBUG_CHECKS=1 "FFLAGS=-fdefault-real-8 -O0 -fbacktrace -fbounds-check" -j4 lib >/dev/null
+make -C "$dbg_dir" USE_OPENMP=1 DEBUG_CHECKS=1 \
+  "FFLAGS=-fdefault-real-8 -O0 -fbacktrace -fbounds-check -ffpe-trap=invalid,zero,overflow" \
+  -j4 lib tpr_eq_check.x >/dev/null
+mv "$dbg_dir/tpr_eq_check.x" "$dbg_dir/tpr_eq_check_fpe.x"
 
 read_make_variable() {
   local name=$1
@@ -66,10 +74,18 @@ read_make_variable() {
     "$dbg_dir/Makefile" | tail -1 | sed -e 's/#.*$//' -e 's/[[:space:]]*$//'
 }
 f90=$(read_make_variable F90)
-"$f90" -fdefault-real-8 -O0 -fbacktrace -fbounds-check -fcheck=all \
-  -ffpe-trap=invalid,zero,overflow -fopenmp \
-  -I"$dbg_dir" "$test_dir/test_eq_parity_unit.f90" \
-  "$dbg_dir/libterpsichore.a" -o "$scratch_dir/unit_run/test_eq_parity_unit.x"
+(
+  cd "$stale_cwd"
+  (
+    cd "$scratch_dir/unit_run"
+    "$f90" -fdefault-real-8 -O0 -fbacktrace -fbounds-check -fcheck=all \
+      -ffpe-trap=invalid,zero,overflow -fopenmp \
+      -J"$scratch_dir/unit_run" -I"$dbg_dir" \
+      "$test_dir/test_eq_parity_unit.f90" "$dbg_dir/libterpsichore.a" \
+      -o "$scratch_dir/unit_run/test_eq_parity_unit.x"
+  )
+)
+printf '  PASS: isolated unit compile ignores stale CWD .mod files\n'
 
 (
   cd "$scratch_dir/unit_run"
@@ -77,7 +93,8 @@ f90=$(read_make_variable F90)
 )
 
 # 3. End-to-end Python verifier (QAS3, axisym_wall, high-m plateau, strict gate, tpr_eq_check.x)
-python3 "$test_dir/check_eq_parity_half.py" "$repo_root" "$build_dir" "$scratch_dir/e2e"
+python3 "$test_dir/check_eq_parity_half.py" \
+  "$repo_root" "$build_dir" "$scratch_dir/e2e" "$dbg_dir/tpr_eq_check_fpe.x"
 
 # 4. OpenMP (t=1 vs t=4) & MALLOC_PERTURB_ (1 vs 85) byte-identity under parity_half
 run_det_case() {

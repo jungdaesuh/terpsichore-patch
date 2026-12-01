@@ -45,6 +45,7 @@ C
      &                  phvi,vjac,rv,zv,rvt,zvt,rvp,zvp,rvq,rvqt,sigmav,
      &                  tauv,parpv,perpv,gttv,gtpv,gppv,lmnb)
 
+      use tpr_param, only: tpr_allocation_failure
       implicit none
       integer njk,lmnv,lmnb,ni,nj,nper
       integer mx(lmnv),nx(lmnv)
@@ -53,15 +54,19 @@ C
      &     fperpv(lmnv,0:ni)
       real, dimension(njk,0:ni) :: r,z,ri,zi,phvi,vjac,rv,zv,rvt,zvt,
      &     rvp,zvp,rvq,rvqt,sigmav,tauv,parpv,perpv,gttv,gtpv,gppv
-      real tcos(*),tsin(*),tpi,dph
-      integer i,jk,nk
+      real tcos(*),tsin(*),tpi,dph,unused(1)
+      integer i,jk,nk,ierr_lg
+      real, allocatable :: fc(:,:),fs(:,:),values(:,:)
       external tpr_fourier_syn_batch
 
       nk = njk/nj
-!$omp parallel do schedule(static) private(jk)
+      unused(1) = 0.
+!$omp parallel private(i,jk,fc,fs,values,ierr_lg)
+      allocate(fc(lmnv,8),fs(lmnv,3),values(njk,11),stat=ierr_lg)
+      if (ierr_lg /= 0) call tpr_allocation_failure('LGIKVM WORK',
+     &     ierr_lg)
+!$omp do schedule(static)
       do i = 0,ni
-        block
-          real fc(lmnv,8),fs(lmnv,3),values(njk,11),unused(1)
           fc(:,1) = frv(:,i)
           fc(:,2) = mx*fzv(:,i)
           fc(:,3) = -nx*fzv(:,i)
@@ -88,7 +93,6 @@ C
           zv(:,i) = values(:,9)
           rvt(:,i) = values(:,10)
           rvp(:,i) = values(:,11)
-        end block
 
         do jk = 1,njk
           ri(jk,i) = 0.
@@ -103,7 +107,9 @@ C
           z(jk,i) = 0.
         end do
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fc,fs,values)
+!$omp end parallel
       end subroutine lgikvm
 C-----------------------------------------------------------------------
 C  17.11.89        LAST MODIFICATION 15.06.16     UHS: mtaskl DATA   D
@@ -448,7 +454,8 @@ C
      &                  pgtpv,pgppv,lmnb,al,gla,dna,dnb)
 
 C     Solve the Fourier Galerkin system for lambda on one surface.
-      use tpr_param, only: nj,iunit_16,tpr_mode_product
+      use tpr_param, only: nj,iunit_16,tpr_mode_product,
+     &                     tpr_allocation_failure
       use physeq, only: tpi
       use triggs, only: msx,nsx
       implicit none
@@ -457,18 +464,23 @@ C     Solve the Fourier Galerkin system for lambda on one surface.
       real ftp(*),fpp(*),fvl(lmnb,*),fvli(lmnb,0:*),tcos(*),
      &     tsin(*),tsc(*),pgttv(njk),pgtpv(njk),pgppv(njk),al(*),
      &     gla(*),dna(*),dnb(*)
-      integer l,lc,lr,ld,lp,nk,attempt,info,nneg,nzero,lwork
+      integer l,lc,lr,ld,lp,nk,attempt,info,nneg,nzero,lwork,ierr_ln
       integer, allocatable :: ipiv(:)
-      real fpp2,ftp2
-      real gla_loc(3,lss),metric_modes(lss,3),unused(1)
-      real rhs_loc(lmnl),rhs_modes(lmnl,2)
+      real fpp2,ftp2,unused(1)
+      real, allocatable :: gla_loc(:,:),metric_modes(:,:)
+      real, allocatable :: rhs_loc(:),rhs_modes(:,:)
       real, allocatable :: al_loc(:,:),work(:),fields(:,:)
       external tpr_fourier_anl_batch,tpr_dpotrf,tpr_dpotrs,
      &         tpr_dsytrf_inertia,tpr_dsytrs
 
       if (lmnl == 0) return
       nk = njk/nj
-      allocate(fields(njk,3),al_loc(lmnl,lmnl))
+      unused(1) = 0.
+      allocate(fields(njk,3),al_loc(lmnl,lmnl),gla_loc(3,lss),
+     &         metric_modes(lss,3),rhs_loc(lmnl),rhs_modes(lmnl,2),
+     &         stat=ierr_ln)
+      if (ierr_ln /= 0) call tpr_allocation_failure('LAMNEW WORK',
+     &     ierr_ln)
       fields(:,1) = pgppv
       fields(:,2) = pgtpv
       fields(:,3) = pgttv
