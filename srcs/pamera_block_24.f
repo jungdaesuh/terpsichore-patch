@@ -448,7 +448,7 @@ C
 C
       use AUXINT
       use COMPAM
-      use tpr_param, only: iunit_16, lrun_error
+      use tpr_param, only: iunit_16, lrun_error, lscreen_trp
 C
 C.. Implicits ..
       implicit none
@@ -468,12 +468,13 @@ C.. Formal Arguments ..
      &     X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
-      integer IK
+      integer IK,SOLVER_MODE,ENUM_MAX_ROOTS
       logical ITER_CONVERGED,RESIDUAL_OK
-      real RELGATE,RELRESID
+      real RELGATE,RELRESID,SIGMA_CEIL,CEIL_GROWTH
 C
 C.. External Calls ..
-      external CONTROL, EIGEN, EIGRESID_SYM, INITX0, OUTPUT, REDUCTX,
+      external CONTROL, EIGEN, EIGRESID_SYM, INITX0, OUTINERTIA,
+     &         OUTPUT, PAMERA_CERTIFIED, PAMERA_PARSE_ENV, REDUCTX,
      &         REDUCTY, REDX, REDY, SHIFT, SOLVEX, SOLVEY, STPFWD,
      &         UBXRHS
 C
@@ -486,12 +487,27 @@ C
       N = ND
       MY = MDY
       NS2 = (N+1) / 2
-      write (6,*) M, N, MY
 C
       NXPNEG = 0
       NYPNEG = 0
+      NEGEIG = 0
       RELRESID = 0.0
       RELGATE = 0.0
+C
+      call PAMERA_PARSE_ENV(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
+     &                      ENUM_MAX_ROOTS)
+      if (lrun_error) return
+C
+      if (lscreen_trp) write (6,*) M, N, MY
+C
+      if (SOLVER_MODE .gt. 0) then
+        call PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,ENUM_MAX_ROOTS,
+     &                        B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI,
+     &                        IPIV_D,IPIV_B,DX,DY,R,RY,ALAM,ALNORM,
+     &                        RNORM,XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,
+     &                        NI_RHS)
+        return
+      end if
 C
 C     1. EIGENVALUE SHIFT
 C
@@ -568,9 +584,12 @@ C     Do not turn an iteration cap into an eigenpair.  PAMERA has no
 C     status argument and its caller publishes artifacts immediately.
 C
       if (NITMAX .gt. 1 .and. .not. ITER_CONVERGED) then
-        write (6,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
-        write (6,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
-     &              NXCOMP+NYCOMP
+        call OUTINERTIA
+        if (lscreen_trp) then
+          write (6,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+          write (6,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
+     &                NXCOMP+NYCOMP
+        end if
         write (iunit_16,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
         write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
      &                    NXCOMP+NYCOMP
@@ -589,10 +608,13 @@ C     generalized-B blocks BB..BG; reduced A/B work arrays are not used.
      &                  RNORM,RELRESID,RELGATE,RESIDUAL_OK,MD,ND,ND1,
      &                  MDY,NI_RHS)
       if (.not. RESIDUAL_OK) then
-        write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-        write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',RELRESID,
-     &              RELGATE
-        write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+        call OUTINERTIA
+        if (lscreen_trp) then
+          write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+          write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                RELRESID,RELGATE
+          write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+        end if
         write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
         write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
      &                     RELRESID,RELGATE
@@ -673,12 +695,21 @@ C
       end subroutine shift
 CUHS DECK INITX0
       subroutine INITX0(X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
+      implicit none
+      integer MD,ND,ND1,MDY
+      real X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
+      external INITX0_CORE
+      call INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,.true.)
+      end subroutine initx0
+C
+      subroutine INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,EMIT_RECEIPT)
       use COMPAM
-      use tpr_param, only: tpr_allocation_failure, iunit_16
+      use tpr_param, only: tpr_allocation_failure, iunit_16, lscreen_trp
       implicit none
 C
 C.. Formal Arguments ..
       integer MD,ND,ND1,MDY
+      logical EMIT_RECEIPT
       real X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
@@ -704,8 +735,10 @@ C
 C
  1000 format (' PAMERA INITIAL RANDOM SEED =',i10,
      &        ' RANDOM_SEED VECTOR SIZE =',i5,' POLICY = FIXED')
-      write (6,1000) INIT_SEED,SEED_SIZE
-      write (iunit_16,1000) INIT_SEED,SEED_SIZE
+      if (EMIT_RECEIPT) then
+        if (lscreen_trp) write (6,1000) INIT_SEED,SEED_SIZE
+        write (iunit_16,1000) INIT_SEED,SEED_SIZE
+      end if
 C
       do K = 1,N+1
         do J = 1,M
@@ -720,16 +753,29 @@ C
           YOLD(J,K) = Y(J,K)
         end do
       end do
-      end subroutine initx0
+      end subroutine initx0_core
 CUHS DECK REDUCTY
       subroutine REDUCTY(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY)
+      implicit none
+      integer MD,ND,ND1,MDY
+      integer IPIV_D(MDY,ND)
+      real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &     E(MD,MDY,ND),G(MDY,MD,ND)
+      external REDUCTY_CORE
+      call REDUCTY_CORE(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY,.false.)
+      end subroutine reducty
+C
+      subroutine REDUCTY_CORE(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY,
+     &                        QUIET_SINGULAR)
       use AUXINT
       use COMPAM
-      use tpr_param, only: iunit_16, lrun_error, tpr_allocation_failure
+      use tpr_param, only: iunit_16, lrun_error, lscreen_trp,
+     &                     tpr_allocation_failure
       implicit none
 C
 C.. Formal Arguments ..
       integer MD,ND,ND1,MDY
+      logical QUIET_SINGULAR
       integer IPIV_D(MDY,ND)
       real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
      &     E(MD,MDY,ND),G(MDY,MD,ND)
@@ -842,11 +888,16 @@ C
 C
       do I = 1,N
         if (INFO_ARR(I) .ne. 0 .or. NZERO_ARR(I) .gt. 0) then
-          write (6,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT SURFACE',I,
-     &                ' INFO,NZERO =',INFO_ARR(I),NZERO_ARR(I)
-          write (iunit_16,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT',
-     &                       ' SURFACE',I,' INFO,NZERO =',INFO_ARR(I),
-     &                       NZERO_ARR(I)
+          if (.not. QUIET_SINGULAR) then
+            if (lscreen_trp) then
+              write (6,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT',
+     &                    ' SURFACE',I,' INFO,NZERO =',INFO_ARR(I),
+     &                    NZERO_ARR(I)
+            end if
+            write (iunit_16,*) ' PAMERA REDUCTY: SINGULAR D BLOCK AT',
+     &                         ' SURFACE',I,' INFO,NZERO =',INFO_ARR(I),
+     &                         NZERO_ARR(I)
+          end if
           lrun_error = .true.
           deallocate (NNEG_ARR,NZERO_ARR,INFO_ARR)
           return
@@ -854,16 +905,27 @@ C
         NYPNEG = NYPNEG + NNEG_ARR(I)
       end do
       deallocate (NNEG_ARR,NZERO_ARR,INFO_ARR)
-      end subroutine reducty
+      end subroutine reducty_core
 CUHS DECK REDUCTX
       subroutine REDUCTX(B,C,IPIV_B,MD,ND,ND1)
+      implicit none
+      integer MD,ND,ND1
+      integer IPIV_B(MD,ND1)
+      real B(MD,MD,ND1),C(MD,MD,ND)
+      external REDUCTX_CORE
+      call REDUCTX_CORE(B,C,IPIV_B,MD,ND,ND1,.false.)
+      end subroutine reductx
+C
+      subroutine REDUCTX_CORE(B,C,IPIV_B,MD,ND,ND1,QUIET_SINGULAR)
       use AUXINT
       use COMPAM
-      use tpr_param, only: iunit_16, lrun_error, tpr_allocation_failure
+      use tpr_param, only: iunit_16, lrun_error, lscreen_trp,
+     &                     tpr_allocation_failure
       implicit none
 C
 C.. Formal Arguments ..
       integer MD,ND,ND1
+      logical QUIET_SINGULAR
       integer IPIV_B(MD,ND1)
       real B(MD,MD,ND1),C(MD,MD,ND)
 C
@@ -963,10 +1025,14 @@ C
 !$omp end parallel sections
 C
       if (ERR_TOP .ne. 0 .or. ERR_BOT .ne. 0) then
-        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
-     &              ERR_BLK_TOP,ERR_BLK_BOT
-        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
-     &                     ERR_BLK_TOP,ERR_BLK_BOT
+        if (.not. QUIET_SINGULAR) then
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
+     &                  ERR_BLK_TOP,ERR_BLK_BOT
+          end if
+          write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
+     &                       ERR_BLK_TOP,ERR_BLK_BOT
+        end if
         lrun_error = .true.
         deallocate (WORK1,WORK2,W1,W2)
         return
@@ -979,10 +1045,14 @@ C
       call tpr_dsytrf_inertia('U',M,B(1,1,NS2),MD,IPIV_B(1,NS2),
      &                        WORK1,LWORK,NNEG_I,NZERO_I,INFO_I)
       if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
-        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
-     &              ' INFO,NZERO =',INFO_I,NZERO_I
-        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
-     &                     ' INFO,NZERO =',INFO_I,NZERO_I
+        if (.not. QUIET_SINGULAR) then
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
+     &                  ' INFO,NZERO =',INFO_I,NZERO_I
+          end if
+          write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2,
+     &                       ' INFO,NZERO =',INFO_I,NZERO_I
+        end if
         lrun_error = .true.
         deallocate (WORK1,WORK2,W1,W2)
         return
@@ -995,8 +1065,13 @@ C
       end do
       call tpr_dsytrs('U',M,M,B(1,1,NS2),MD,IPIV_B(1,NS2),W1,M,INFO_S)
       if (INFO_S .ne. 0) then
-        write (6,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,INFO_S
-        write (iunit_16,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,INFO_S
+        if (.not. QUIET_SINGULAR) then
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,INFO_S
+          end if
+          write (iunit_16,*) ' PAMERA REDUCTX: SOLVE FAILED AT',NS2,
+     &                       INFO_S
+        end if
         lrun_error = .true.
         deallocate (WORK1,WORK2,W1,W2)
         return
@@ -1007,17 +1082,21 @@ C
       call tpr_dsytrf_inertia('U',M,B(1,1,NS2+1),MD,IPIV_B(1,NS2+1),
      &                        WORK1,LWORK,NNEG_I,NZERO_I,INFO_I)
       if (INFO_I .ne. 0 .or. NZERO_I .gt. 0) then
-        write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2+1,
-     &              ' INFO,NZERO =',INFO_I,NZERO_I
-        write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2+1,
-     &                     ' INFO,NZERO =',INFO_I,NZERO_I
+        if (.not. QUIET_SINGULAR) then
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',NS2+1,
+     &                  ' INFO,NZERO =',INFO_I,NZERO_I
+          end if
+          write (iunit_16,*) ' PAMERA REDUCTX: SINGULAR B BLOCK AT',
+     &                       NS2+1,' INFO,NZERO =',INFO_I,NZERO_I
+        end if
         lrun_error = .true.
         deallocate (WORK1,WORK2,W1,W2)
         return
       end if
       NXPNEG = NXPNEG + NNEG_I
       deallocate (WORK1,WORK2,W1,W2)
-      end subroutine reductx
+      end subroutine reductx_core
 CUHS DECK UBXRHSL
       subroutine UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
       use COMPAM
@@ -1294,14 +1373,33 @@ C ... Executable Statements ...
       end subroutine solvey
 CUHS DECK STPFWD
       subroutine STPFWD(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY)
+      use tpr_param, only: iunit_16, lrun_error, lscreen_trp
+      implicit none
+      integer MD,ND,ND1,MDY
+      logical NORM_OK
+      real XNORM,X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
+      external OUTINERTIA, STPFWD_CORE
+      call STPFWD_CORE(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NORM_OK)
+      if (.not. NORM_OK) then
+        call OUTINERTIA
+        if (lscreen_trp) then
+          write (6,*) ' PAMERA STPFWD: INVALID EIGENVECTOR NORM =',XNORM
+        end if
+        write (iunit_16,*) ' PAMERA STPFWD: INVALID NORM =',XNORM
+        lrun_error = .true.
+        return
+      end if
+      end subroutine stpfwd
+C
+      subroutine STPFWD_CORE(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NORM_OK)
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use AUXINT
       use COMPAM
-      use tpr_param, only: iunit_16, lrun_error
       implicit none
 C
 C.. Formal Arguments ..
       integer MD,ND,ND1,MDY
+      logical NORM_OK
       real XNORM,X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
 C
 C.. Local Scalars ..
@@ -1311,25 +1409,33 @@ C.. Intrinsic Functions ..
       intrinsic ABS, SQRT
 C
 C ... Executable Statements ...
-C     Deterministic sequential norm accumulation.
+C     Deterministic sequential norm accumulation (bit-identical to 4bdb744).
+      NORM_OK = .false.
       XNORM = 0.0
       do K = 1,N+1
         do J = 1,M
+          if (.not. ieee_is_finite(X(J,K))) then
+            XNORM = X(J,K)
+            return
+          end if
           XNORM = XNORM + X(J,K)**2
         end do
       end do
       do K = 1,N
         do J = 1,MY
+          if (.not. ieee_is_finite(Y(J,K))) then
+            XNORM = Y(J,K)
+            return
+          end if
           XNORM = XNORM + Y(J,K)**2
         end do
       end do
-      if (.not. ieee_is_finite(XNORM) .or. XNORM .le. 0.0) then
-        write (6,*) ' PAMERA STPFWD: INVALID EIGENVECTOR NORM =',XNORM
-        write (iunit_16,*) ' PAMERA STPFWD: INVALID NORM =',XNORM
-        lrun_error = .true.
-        return
-      end if
+      if (.not. ieee_is_finite(XNORM)) return
+      if (XNORM .le. 0.0) return
       XNORM = SQRT(XNORM)
+      if (.not. ieee_is_finite(XNORM)) return
+      if (XNORM .le. 0.0) return
+      NORM_OK = .true.
 C
       NXCOMP = 0
       NYCOMP = 0
@@ -1353,7 +1459,7 @@ C
           YOLD(J,K) = Y(J,K)
         end do
       end do
-      end subroutine stpfwd
+      end subroutine stpfwd_core
 CUHS DECK CONTROL
       subroutine CONTROL(BI,CI,DI,EI,GI,DIX,DIY,R,RY,RNORM,XNORM,X,Y,
      &                   MD,ND,ND1,MDY)
@@ -1457,60 +1563,125 @@ CUHS DECK OUTPUT
 CUHS DECK OUTELS
       subroutine OUTELS(RNORM,XNORM)
       use AUXINT
-      use tpr_param, only: iunit_16
+      use tpr_param, only: iunit_16, lscreen_trp
       implicit none
       real RNORM,XNORM
  100  format (1x,'XNORM =',1pe10.5,3x,'RNORM =',f10.5)
-      write (6,FMT = 100) XNORM, RNORM
+      if (lscreen_trp) write (6,FMT = 100) XNORM, RNORM
       write (iunit_16,100) XNORM, RNORM
  120  format (
      &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i5,//1x,
      &'NUMBER OF NEGATIVE X - PIVOTS  =',i5,//1x,
      &'NUMBER OF NEGATIVE Y - PIVOTS  =',i5)
-      write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
+      if (lscreen_trp) write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
       write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
       end subroutine outels
-CUHS DECK OUTEIG
-      subroutine OUTEIG(ALAM,ALNORM,RNORM,RELRESID,RELGATE)
+C     OUTINERTIA emits EIGENVALUE SHIFT and Sylvester pivot counts once
+C     on post-factorization failure returns (before the failure string).
+      subroutine OUTINERTIA
       use AUXINT
       use COMPAM
-      use tpr_param, only: iunit_16
+      use tpr_param, only: iunit_16, lscreen_trp
+      implicit none
+ 100  format (
+     &/1x,'EIGENVALUE SHIFT              =',1pe15.5)
+ 120  format (
+     &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i20,//1x,
+     &'NUMBER OF NEGATIVE X - PIVOTS  =',i20,//1x,
+     &'NUMBER OF NEGATIVE Y - PIVOTS  =',i20)
+      if (lscreen_trp) then
+        write (6,FMT = 100) AL0
+        write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
+      end if
+      write (iunit_16,100) AL0
+      write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
+      end subroutine outinertia
+CUHS DECK OUTEIG
+      subroutine OUTEIG(ALAM,ALNORM,RNORM,RELRESID,RELGATE)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      use AUXINT
+      use COMPAM
+      use tpr_param, only: iunit_16, lscreen_trp
       implicit none
       real ALAM,ALNORM,RNORM,RELGATE,RELRESID
+      real CERT_TOL
+      logical UNIQUE_BELOW
+      character(len=32) INERTIA_STATUS,S_ALAM,S_AL0,S_NEGEIG
+      intrinsic ABS, ADJUSTL, HUGE, SIGN, TRIM
  100  format (
      &'1',/1x,'EIGENVALUE SHIFT              =',1pe15.5,//1x,
      &'RAYLEIGH QUOTIENT             =',e15.5,//1x,
      &'EIGENVALUE FROM NORMALIZATION =',e15.5)
-      write (6,FMT = 100) AL0, ALAM, ALNORM
+      if (lscreen_trp) write (6,FMT = 100) AL0, ALAM, ALNORM
       write (iunit_16,100) AL0, ALAM, ALNORM
  110  format (
      &//1x,'MAX. NUMBER OF ITERATIONS =',i5,//1x,
      &'ITERATIONS DONE           =',i5)
-      write (6,FMT = 110) NITMAX, NIT
+      if (lscreen_trp) write (6,FMT = 110) NITMAX, NIT
       write (iunit_16,110) NITMAX, NIT
  120  format (
      &//1x,'NUMBER OF NEGATIVE EIGENVALUES =',i20,//1x,
      &'NUMBER OF NEGATIVE X - PIVOTS  =',i20,//1x,
      &'NUMBER OF NEGATIVE Y - PIVOTS  =',i20)
-      write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
+      if (lscreen_trp) write (6,FMT = 120) NEGEIG, NXPNEG, NYPNEG
       write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
  130  format (
      &//1x,'NUMBER OF NON CONVERGED X COMPONENTS =',i5,//1x,
      &'NUMBER OF NON CONVERGED Y COMPONENTS =',i5)
-      write (6,FMT = 130) NXCOMP, NYCOMP
+      if (lscreen_trp) write (6,FMT = 130) NXCOMP, NYCOMP
       write (iunit_16,130) NXCOMP, NYCOMP
  140  format (
      &//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5,
      &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
-      write (6,FMT = 140) EPSPAM,RNORM
+      if (lscreen_trp) write (6,FMT = 140) EPSPAM,RNORM
       write (iunit_16,140) EPSPAM,RNORM
  145  format (
      &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe13.5,
      &' PUBLICATION GATE SQRT(EPSPAM) = ',1pe13.5)
-      write (6,FMT = 145) RELRESID,RELGATE
+      if (lscreen_trp) write (6,FMT = 145) RELRESID,RELGATE
       write (iunit_16,145) RELRESID,RELGATE
+C
+      CERT_TOL = 0.0
+      if (ieee_is_finite(ALAM) .and. ieee_is_finite(RELRESID)) then
+        if (RELRESID .ge. 0.0) then
+          if (RELRESID .le. 1.0 .or. ABS(ALAM) .le. 1.0) then
+            CERT_TOL = ABS(ALAM) * RELRESID
+          else
+            CERT_TOL = HUGE(1.0)
+          end if
+        end if
+      end if
+      UNIQUE_BELOW = .false.
+      if (NEGEIG .eq. 1 .and. ALAM .lt. AL0) then
+        if (SIGN(1.0,AL0) .eq. SIGN(1.0,ALAM)) then
+          UNIQUE_BELOW = (AL0 - ALAM) .gt. CERT_TOL
+        else
+          UNIQUE_BELOW = ALAM .lt. (AL0 - CERT_TOL)
+        end if
+      end if
+      if (NYPNEG .gt. 0 .and. AL0 .le. 0.0) then
+        INERTIA_STATUS = 'WARNING_INDEFINITE_MASS'
+      else if ((NEGEIG .ge. 1 .and. ALAM .ge. AL0) .or.
+     &         (NEGEIG .ge. 2 .and. ALAM .lt. AL0)) then
+        INERTIA_STATUS = 'WARNING_MISSED_LOWER_MODES'
+      else if (UNIQUE_BELOW) then
+        INERTIA_STATUS = 'CERTIFIED_UNIQUE_BELOW_SHIFT'
+      else
+        INERTIA_STATUS = 'LOWER_BOUND_CONSISTENT'
+      end if
+      write (S_ALAM,'(1pe16.8)') ALAM
+      write (S_AL0,'(1pe16.8)') AL0
+      write (S_NEGEIG,'(i0)') NEGEIG
+ 148  format (1x,'PAMERA INERTIA CHECK: STATUS=',a,' ALAM=',a,
+     &        ' AL0=',a,' NEGEIG=',a)
+      if (lscreen_trp) write (6,FMT = 148) TRIM(INERTIA_STATUS),
+     &  TRIM(ADJUSTL(S_ALAM)),TRIM(ADJUSTL(S_AL0)),
+     &  TRIM(ADJUSTL(S_NEGEIG))
+      write (iunit_16,148) TRIM(INERTIA_STATUS),
+     &  TRIM(ADJUSTL(S_ALAM)),TRIM(ADJUSTL(S_AL0)),
+     &  TRIM(ADJUSTL(S_NEGEIG))
  150  format ('1')
-      write (6,FMT = 150)
+      if (lscreen_trp) write (6,FMT = 150)
       write (iunit_16,150)
       end subroutine outeig
 CUHS DECK EIGEN                            LAST MODIFIED /12.12.88/
@@ -2276,6 +2447,1401 @@ C     forming reciprocals 1/ASCALE or 1/XSCALE (no-overflow contract).
         Y(J) = Y(J) + FACTOR*ACC
       end do
       end subroutine normalizedmxv_t
+C
+C     PAMERA_PARSE_STRICT_REAL validates a single finite floating-point
+C     token without whitespace, slashes, commas, or exponent overflow
+C     before invoking list-directed read (safe under -ffpe-trap=all).
+C
+      subroutine PAMERA_PARSE_STRICT_REAL(RAW_STR,VAL_OUT,OK_OUT)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      implicit none
+      character(len=*), intent(in) :: RAW_STR
+      real, intent(out) :: VAL_OUT
+      logical, intent(out) :: OK_OUT
+      character(len=128) :: S
+      character(len=1) :: CH
+      integer :: L,POS,NDIG_INT,NDIG_FRAC,NDOT,FIRST_NZ,DIG_IDX
+      integer :: EXP_SGN,EXP_VAL,NEXP_DIG,EFF_EXP,IOS,DCODE
+      intrinsic ADJUSTL, IACHAR, LEN_TRIM
+C
+      VAL_OUT = 0.0
+      OK_OUT = .false.
+      S = ADJUSTL(RAW_STR)
+      L = LEN_TRIM(S)
+      if (L .le. 0 .or. L .gt. 64) return
+C
+      POS = 1
+      if (S(POS:POS) .eq. '+' .or. S(POS:POS) .eq. '-') POS = POS + 1
+      if (POS .gt. L) return
+C
+      NDIG_INT = 0
+      NDIG_FRAC = 0
+      NDOT = 0
+      FIRST_NZ = 0
+      DIG_IDX = 0
+      do while (POS .le. L)
+        CH = S(POS:POS)
+        if (CH .eq. 'E' .or. CH .eq. 'e' .or.
+     &      CH .eq. 'D' .or. CH .eq. 'd') exit
+        if (CH .eq. '.') then
+          NDOT = NDOT + 1
+          if (NDOT .gt. 1) return
+        else if (CH .ge. '0' .and. CH .le. '9') then
+          DIG_IDX = DIG_IDX + 1
+          if (NDOT .eq. 0) then
+            NDIG_INT = NDIG_INT + 1
+          else
+            NDIG_FRAC = NDIG_FRAC + 1
+          end if
+          if (FIRST_NZ .eq. 0 .and. CH .ne. '0') FIRST_NZ = DIG_IDX
+        else
+          return
+        end if
+        POS = POS + 1
+      end do
+      if (NDIG_INT + NDIG_FRAC .le. 0) return
+C
+      EXP_VAL = 0
+      if (POS .le. L) then
+        POS = POS + 1
+        if (POS .gt. L) return
+        EXP_SGN = 1
+        if (S(POS:POS) .eq. '+') then
+          POS = POS + 1
+        else if (S(POS:POS) .eq. '-') then
+          EXP_SGN = -1
+          POS = POS + 1
+        end if
+        if (POS .gt. L) return
+        NEXP_DIG = 0
+        do while (POS .le. L)
+          CH = S(POS:POS)
+          if (CH .lt. '0' .or. CH .gt. '9') return
+          NEXP_DIG = NEXP_DIG + 1
+          if (NEXP_DIG .gt. 4) return
+          DCODE = IACHAR(CH) - IACHAR('0')
+          EXP_VAL = EXP_VAL * 10 + DCODE
+          POS = POS + 1
+        end do
+        EXP_VAL = EXP_SGN * EXP_VAL
+      end if
+C
+      if (FIRST_NZ .eq. 0) then
+        if (S(1:1) .eq. '-') then
+          VAL_OUT = -0.0
+        else
+          VAL_OUT = 0.0
+        end if
+        OK_OUT = .true.
+        return
+      end if
+C
+      EFF_EXP = EXP_VAL + NDIG_INT - FIRST_NZ
+      if (EFF_EXP .lt. -305 .or. EFF_EXP .gt. 305) return
+C
+      read (S(1:L),*,iostat=IOS) VAL_OUT
+      if (IOS .ne. 0) return
+      if (.not. ieee_is_finite(VAL_OUT)) return
+      OK_OUT = .true.
+      end subroutine pamera_parse_strict_real
+C
+C     PAMERA_PARSE_STRICT_INT parses a bounded signed decimal integer
+C     without overflow or trailing tokens.
+C
+      subroutine PAMERA_PARSE_STRICT_INT(RAW_STR,IVAL_OUT,OK_OUT)
+      implicit none
+      character(len=*), intent(in) :: RAW_STR
+      integer, intent(out) :: IVAL_OUT
+      logical, intent(out) :: OK_OUT
+      character(len=64) :: S
+      character(len=1) :: CH
+      integer :: L,POS,NDIG,IOS
+      intrinsic ADJUSTL, LEN_TRIM
+C
+      IVAL_OUT = 0
+      OK_OUT = .false.
+      S = ADJUSTL(RAW_STR)
+      L = LEN_TRIM(S)
+      if (L .le. 0 .or. L .gt. 9) return
+      POS = 1
+      if (S(POS:POS) .eq. '+' .or. S(POS:POS) .eq. '-') POS = POS + 1
+      if (POS .gt. L) return
+      NDIG = 0
+      do while (POS .le. L)
+        CH = S(POS:POS)
+        if (CH .lt. '0' .or. CH .gt. '9') return
+        NDIG = NDIG + 1
+        POS = POS + 1
+      end do
+      if (NDIG .le. 0 .or. NDIG .gt. 8) return
+      read (S(1:L),*,iostat=IOS) IVAL_OUT
+      if (IOS .ne. 0) return
+      OK_OUT = .true.
+      end subroutine pamera_parse_strict_int
+C
+C     PAMERA_PARSE_ENV parses TERPS_SOLVER_MODE, TERPS_SIGMA_CEIL,
+C     TERPS_SIGMA_CEIL_GROWTH, and TERPS_ENUM_MAX_ROOTS fresh at each
+C     PAMERA entry into local variables (zero global module state leak),
+C     failing closed via tpr_input_error on any invalid input.
+C
+      subroutine PAMERA_PARSE_ENV(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
+     &                            ENUM_MAX_ROOTS)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      use COMPAM, only: NITMAX
+      use PHYSEQ, only: WALF
+      use tpr_param, only: iunit_16, lscreen_trp, tpr_input_error
+      implicit none
+      integer, intent(out) :: SOLVER_MODE,ENUM_MAX_ROOTS
+      real, intent(out) :: SIGMA_CEIL,CEIL_GROWTH
+      character(len=256) :: MODE_RAW,CEIL_RAW,GRW_RAW,MAXK_RAW
+      character(len=32) :: MODE_STR,S_SIG,S_GRW
+      integer :: MSTAT,MLEN,CSTAT,CLEN,GSTAT,GLEN,KSTAT,KLEN
+      logical :: HAS_CEIL,HAS_GROWTH,PARSE_OK
+      real :: LOG_SIG,LOG_HUGE,LOG_TINY
+      external PAMERA_PARSE_STRICT_INT, PAMERA_PARSE_STRICT_REAL
+      intrinsic ABS, ADJUSTL, HUGE, LEN_TRIM, LOG, SQRT, TINY, TRIM
+C
+      SOLVER_MODE = 0
+      SIGMA_CEIL = 0.0
+      CEIL_GROWTH = 0.0
+      ENUM_MAX_ROOTS = 20
+C
+      MODE_RAW = ' '
+      MLEN = 0
+      MSTAT = 0
+      call get_environment_variable('TERPS_SOLVER_MODE',MODE_RAW,
+     &                              length=MLEN,status=MSTAT)
+      if (MSTAT .eq. -1 .or. MSTAT .gt. 1) then
+        call tpr_input_error('invalid TERPS_SOLVER_MODE value')
+        return
+      end if
+      if (MSTAT .eq. 0 .and. MLEN .gt. 0) then
+        MODE_RAW = ADJUSTL(MODE_RAW)
+        if (LEN_TRIM(MODE_RAW) .eq. 0 .or.
+     &      TRIM(MODE_RAW) .eq. 'default' .or.
+     &      TRIM(MODE_RAW) .eq. 'fixed_shift') then
+          SOLVER_MODE = 0
+        else if (TRIM(MODE_RAW) .eq. 'certified_min') then
+          SOLVER_MODE = 1
+          MODE_STR = 'certified_min'
+        else if (TRIM(MODE_RAW) .eq. 'certified_enum') then
+          SOLVER_MODE = 2
+          MODE_STR = 'certified_enum'
+        else
+          call tpr_input_error('invalid TERPS_SOLVER_MODE value')
+          return
+        end if
+      end if
+C
+      if (SOLVER_MODE .eq. 0) return
+C
+      if (NITMAX .le. 1) then
+        call tpr_input_error('certified solver requires NITMAX > 1')
+        return
+      end if
+C
+      CEIL_RAW = ' '
+      CLEN = 0
+      CSTAT = 0
+      call get_environment_variable('TERPS_SIGMA_CEIL',CEIL_RAW,
+     &                              length=CLEN,status=CSTAT)
+      if (CSTAT .eq. -1 .or. CSTAT .gt. 1) then
+        call tpr_input_error('invalid TERPS_SIGMA_CEIL value')
+        return
+      end if
+      HAS_CEIL = (CSTAT .eq. 0 .and. LEN_TRIM(CEIL_RAW) .gt. 0)
+C
+      GRW_RAW = ' '
+      GLEN = 0
+      GSTAT = 0
+      call get_environment_variable('TERPS_SIGMA_CEIL_GROWTH',GRW_RAW,
+     &                              length=GLEN,status=GSTAT)
+      if (GSTAT .eq. -1 .or. GSTAT .gt. 1) then
+        call tpr_input_error('invalid TERPS_SIGMA_CEIL_GROWTH value')
+        return
+      end if
+      HAS_GROWTH = (GSTAT .eq. 0 .and. LEN_TRIM(GRW_RAW) .gt. 0)
+C
+      if (.not. HAS_CEIL .and. .not. HAS_GROWTH) then
+        call tpr_input_error(
+     &    'certified solver requires explicit TERPS_SIGMA_CEIL or '//
+     &    'TERPS_SIGMA_CEIL_GROWTH')
+        return
+      end if
+      if (HAS_CEIL .and. HAS_GROWTH) then
+        call tpr_input_error(
+     &    'cannot set both TERPS_SIGMA_CEIL and '//
+     &    'TERPS_SIGMA_CEIL_GROWTH')
+        return
+      end if
+C
+      LOG_HUGE = LOG(HUGE(1.0))
+      LOG_TINY = LOG(TINY(1.0))
+      if (HAS_CEIL) then
+        call PAMERA_PARSE_STRICT_REAL(CEIL_RAW,SIGMA_CEIL,PARSE_OK)
+        if (.not. PARSE_OK) then
+          call tpr_input_error('invalid TERPS_SIGMA_CEIL value')
+          return
+        end if
+        if (SIGMA_CEIL .ge. 0.0) then
+          call tpr_input_error(
+     &      'TERPS_SIGMA_CEIL must be strictly negative')
+          return
+        end if
+        if (.not. ieee_is_finite(WALF)) then
+          call tpr_input_error('WALF normalization is not finite')
+          return
+        end if
+        if (WALF .lt. 0.0) then
+          call tpr_input_error('WALF normalization must be positive')
+          return
+        else if (WALF .gt. 0.0) then
+          LOG_SIG = LOG(ABS(SIGMA_CEIL)) - LOG(WALF)
+          if (LOG_SIG .ge. LOG_HUGE) then
+            call tpr_input_error('TERPS_SIGMA_CEIL/WALF overflows')
+            return
+          else if (LOG_SIG .le. LOG_TINY) then
+            CEIL_GROWTH = 0.0
+          else
+            CEIL_GROWTH = SQRT(ABS(SIGMA_CEIL) / WALF)
+          end if
+        else
+          CEIL_GROWTH = 0.0
+        end if
+      else
+        call PAMERA_PARSE_STRICT_REAL(GRW_RAW,CEIL_GROWTH,PARSE_OK)
+        if (.not. PARSE_OK) then
+          call tpr_input_error('invalid TERPS_SIGMA_CEIL_GROWTH value')
+          return
+        end if
+        if (CEIL_GROWTH .le. 0.0) then
+          call tpr_input_error(
+     &      'TERPS_SIGMA_CEIL_GROWTH must be strictly positive')
+          return
+        end if
+        if (.not. ieee_is_finite(WALF)) then
+          call tpr_input_error(
+     &      'WALF must be finite and positive for '//
+     &      'TERPS_SIGMA_CEIL_GROWTH')
+          return
+        end if
+        if (WALF .le. 0.0) then
+          call tpr_input_error(
+     &      'WALF must be finite and positive for '//
+     &      'TERPS_SIGMA_CEIL_GROWTH')
+          return
+        end if
+        LOG_SIG = 2.0 * LOG(CEIL_GROWTH) + LOG(WALF)
+        if (LOG_SIG .ge. LOG_HUGE .or. LOG_SIG .le. LOG_TINY) then
+          call tpr_input_error(
+     &      'TERPS_SIGMA_CEIL_GROWTH out of representable range')
+          return
+        end if
+        SIGMA_CEIL = -(CEIL_GROWTH * CEIL_GROWTH) * WALF
+      end if
+C
+      if (SOLVER_MODE .eq. 2) then
+        MAXK_RAW = ' '
+        KLEN = 0
+        KSTAT = 0
+        call get_environment_variable('TERPS_ENUM_MAX_ROOTS',MAXK_RAW,
+     &                                length=KLEN,status=KSTAT)
+        if (KSTAT .eq. -1 .or. KSTAT .gt. 1) then
+          call tpr_input_error('invalid TERPS_ENUM_MAX_ROOTS value')
+          return
+        end if
+        if (KSTAT .eq. 0 .and. LEN_TRIM(MAXK_RAW) .gt. 0) then
+          call PAMERA_PARSE_STRICT_INT(MAXK_RAW,ENUM_MAX_ROOTS,PARSE_OK)
+          if (.not. PARSE_OK) then
+            call tpr_input_error('invalid TERPS_ENUM_MAX_ROOTS value')
+            return
+          end if
+          if (ENUM_MAX_ROOTS .lt. 1 .or. ENUM_MAX_ROOTS .gt. 200) then
+            call tpr_input_error(
+     &        'TERPS_ENUM_MAX_ROOTS must be in 1..200')
+            return
+          end if
+        end if
+      end if
+C
+      write (S_SIG,'(1pe16.8)') SIGMA_CEIL
+      write (S_GRW,'(1pe16.8)') CEIL_GROWTH
+ 1000 format (' TERPSICHORE COMPAT: TERPS_SOLVER_MODE=',a,
+     &        ' active SIGMA_CEIL=',a,' (growth ',a,')')
+      write (iunit_16,1000) TRIM(MODE_STR),TRIM(ADJUSTL(S_SIG)),
+     &                      TRIM(ADJUSTL(S_GRW))
+      if (lscreen_trp) then
+        write (6,1000) TRIM(MODE_STR),TRIM(ADJUSTL(S_SIG)),
+     &                 TRIM(ADJUSTL(S_GRW))
+      end if
+      end subroutine pamera_parse_env
+C
+C     SHIFT_FROM_UNSHIFTED forms (B..G) = (BI..GI) - AL0*(BB..BG) in a
+C     single OpenMP-parallel pass over plasma and vacuum blocks.
+C
+      subroutine SHIFT_FROM_UNSHIFTED(B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                                BB,BC,BD,BE,BG,MD,ND,ND1,MDY,
+     &                                NI_RHS)
+      use COMPAM
+      implicit none
+      integer MD,ND,ND1,MDY,NI_RHS
+      real B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &     E(MD,MDY,ND),G(MDY,MD,ND),
+     &     BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &     EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &     BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &     BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS)
+      integer I,J,K,NB_RHS
+      intrinsic MIN
+C
+      NB_RHS = MIN(NI_RHS, N)
+C
+!$omp parallel do default(none) shared(N,NB_RHS,M,AL0,B,BI,BB)
+!$omp& private(I,J,K) schedule(static)
+      do K = 1,N+1
+        if (K .le. NB_RHS+1) then
+          do J = 1,M
+            do I = 1,M
+              B(I,J,K) = BI(I,J,K) - AL0*BB(I,J,K)
+            end do
+          end do
+        else
+          do J = 1,M
+            do I = 1,M
+              B(I,J,K) = BI(I,J,K)
+            end do
+          end do
+        end if
+      end do
+!$omp end parallel do
+C
+!$omp parallel do default(none)
+!$omp& shared(N,NB_RHS,M,MY,AL0,C,D,E,G,CI,DI,EI,GI,BC,BD,BE,BG)
+!$omp& private(I,J,K) schedule(static)
+      do K = 1,N
+        if (K .le. NB_RHS) then
+          do J = 1,MY
+            do I = 1,MY
+              D(I,J,K) = DI(I,J,K) - AL0*BD(I,J,K)
+            end do
+          end do
+          do J = 1,M
+            do I = 1,M
+              C(I,J,K) = CI(I,J,K) - AL0*BC(I,J,K)
+            end do
+          end do
+          do J = 1,MY
+            do I = 1,M
+              E(I,J,K) = EI(I,J,K) - AL0*BE(I,J,K)
+            end do
+          end do
+          do J = 1,M
+            do I = 1,MY
+              G(I,J,K) = GI(I,J,K) - AL0*BG(I,J,K)
+            end do
+          end do
+        else
+          do J = 1,MY
+            do I = 1,MY
+              D(I,J,K) = DI(I,J,K)
+            end do
+          end do
+          do J = 1,M
+            do I = 1,M
+              C(I,J,K) = CI(I,J,K)
+            end do
+          end do
+          do J = 1,MY
+            do I = 1,M
+              E(I,J,K) = EI(I,J,K)
+            end do
+          end do
+          do J = 1,M
+            do I = 1,MY
+              G(I,J,K) = GI(I,J,K)
+            end do
+          end do
+        end if
+      end do
+!$omp end parallel do
+      end subroutine shift_from_unshifted
+C
+C     EVAL_INERTIA_SAFE factors A - SIGMA*B via Bunch-Kaufman congruence
+C     and returns the exact Sylvester negative-eigenvalue count NNEG_OUT
+C     at SIGMA_USED.  If SIGMA_REQ hits an exact singular pole, it
+C     perturbs deterministically before failing closed on the last try.
+C
+      subroutine EVAL_INERTIA_SAFE(SIGMA_REQ,SIGMA_USED,NNEG_OUT,
+     &                             NXP_OUT,NYP_OUT,TOTAL_FACTS,OK_OUT,
+     &                             B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                             BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                             MD,ND,ND1,MDY,NI_RHS)
+      use AUXINT
+      use COMPAM
+      use tpr_param, only: lrun_error
+      implicit none
+      real, intent(in) :: SIGMA_REQ
+      real, intent(out) :: SIGMA_USED
+      integer, intent(out) :: NNEG_OUT,NXP_OUT,NYP_OUT
+      integer, intent(inout) :: TOTAL_FACTS
+      logical, intent(out) :: OK_OUT
+      integer :: MD,ND,ND1,MDY,NI_RHS
+      integer :: IPIV_D(MDY,ND),IPIV_B(MD,ND1)
+      real :: B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &        E(MD,MDY,ND),G(MDY,MD,ND),
+     &        BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &        EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &        BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &        BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS)
+      integer, parameter :: MAX_RETRY = 6
+      integer :: RETRY
+      logical :: QUIET_TRY
+      real :: BASE_STEP,SCALE_MULT
+      external REDUCTX_CORE, REDUCTY_CORE, SHIFT_FROM_UNSHIFTED
+      intrinsic ABS, MAX
+C
+      SIGMA_USED = SIGMA_REQ
+      NNEG_OUT = -1
+      NXP_OUT = 0
+      NYP_OUT = 0
+      OK_OUT = .false.
+      BASE_STEP = MAX(1.0e-11 * ABS(SIGMA_REQ), 1.0e-15)
+C
+      do RETRY = 1,MAX_RETRY
+        QUIET_TRY = (RETRY .lt. MAX_RETRY)
+        AL0 = SIGMA_USED
+        NXPNEG = 0
+        NYPNEG = 0
+        lrun_error = .false.
+        call SHIFT_FROM_UNSHIFTED(B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                            BB,BC,BD,BE,BG,MD,ND,ND1,MDY,NI_RHS)
+        call REDUCTY_CORE(B,C,D,E,G,IPIV_D,MD,ND,ND1,MDY,QUIET_TRY)
+        if (.not. lrun_error) then
+          call REDUCTX_CORE(B,C,IPIV_B,MD,ND,ND1,QUIET_TRY)
+        end if
+        TOTAL_FACTS = TOTAL_FACTS + 1
+        if (.not. lrun_error) then
+          NEGEIG = NXPNEG + NYPNEG
+          NNEG_OUT = NEGEIG
+          NXP_OUT = NXPNEG
+          NYP_OUT = NYPNEG
+          OK_OUT = .true.
+          return
+        end if
+        if (RETRY .lt. MAX_RETRY) then
+          lrun_error = .false.
+          if (RETRY .le. 2) then
+            SCALE_MULT = 1.0
+          else if (RETRY .le. 4) then
+            SCALE_MULT = 100.0
+          else
+            SCALE_MULT = 10000.0
+          end if
+          if (MOD(RETRY,2) .eq. 1) then
+            SIGMA_USED = SIGMA_REQ - SCALE_MULT * BASE_STEP
+          else
+            SIGMA_USED = SIGMA_REQ + SCALE_MULT * BASE_STEP
+          end if
+          if (SIGMA_REQ .lt. 0.0 .and. SIGMA_USED .ge. 0.0) then
+            SIGMA_USED = 0.5 * SIGMA_REQ
+          end if
+        end if
+      end do
+      lrun_error = .true.
+      end subroutine eval_inertia_safe
+C
+C     PAMERA_EMIT_CERT prints the single-line Sylvester certificate
+C     (disjoint from the downstream reader regexes).
+C
+      subroutine PAMERA_EMIT_CERT(CERT_STATUS,LAM_VAL,DELTA_VAL,
+     &                            NU_LO,NU_HI,NU_CEIL,NFACTS,WALL_S)
+      use tpr_param, only: iunit_16, lscreen_trp
+      implicit none
+      character(len=*), intent(in) :: CERT_STATUS
+      real, intent(in) :: LAM_VAL,DELTA_VAL,WALL_S
+      integer, intent(in) :: NU_LO,NU_HI,NU_CEIL,NFACTS
+      character(len=32) :: S_LAM,S_DEL,S_NULO,S_NUHI,S_NUCL,S_NF,S_WS
+      intrinsic ADJUSTL, TRIM
+C
+      write (S_LAM,'(1pe18.10)') LAM_VAL
+      write (S_DEL,'(1pe14.6)') DELTA_VAL
+      write (S_NULO,'(i0)') NU_LO
+      write (S_NUHI,'(i0)') NU_HI
+      write (S_NUCL,'(i0)') NU_CEIL
+      write (S_NF,'(i0)') NFACTS
+      write (S_WS,'(f0.3)') WALL_S
+      if (S_WS(1:1) .eq. '.') S_WS = '0' // TRIM(S_WS)
+ 1000 format (' PAMERA CERTIFICATE: STATUS=',a,' LAMBDA=',a,
+     &        ' DELTA=',a,' NU(LAMBDA-DELTA)=',a,
+     &        ' NU(LAMBDA+DELTA)=',a,' NU(SIGMA_CEIL)=',a,
+     &        ' FACTORIZATIONS=',a,' WALL_S=',a)
+      write (iunit_16,1000) TRIM(CERT_STATUS),TRIM(ADJUSTL(S_LAM)),
+     &  TRIM(ADJUSTL(S_DEL)),TRIM(ADJUSTL(S_NULO)),
+     &  TRIM(ADJUSTL(S_NUHI)),TRIM(ADJUSTL(S_NUCL)),
+     &  TRIM(ADJUSTL(S_NF)),TRIM(ADJUSTL(S_WS))
+      if (lscreen_trp) then
+        write (6,1000) TRIM(CERT_STATUS),TRIM(ADJUSTL(S_LAM)),
+     &    TRIM(ADJUSTL(S_DEL)),TRIM(ADJUSTL(S_NULO)),
+     &    TRIM(ADJUSTL(S_NUHI)),TRIM(ADJUSTL(S_NUCL)),
+     &    TRIM(ADJUSTL(S_NF)),TRIM(ADJUSTL(S_WS))
+      end if
+      end subroutine pamera_emit_cert
+C
+C     PAMERA_EMIT_SPECTRUM prints the certified spectrum-slicing table
+C     for TERPS_SOLVER_MODE=certified_enum without matching §1 regexes.
+C
+      subroutine PAMERA_EMIT_SPECTRUM(N_ROOTS,MAX_K,NU_CEIL,ROOT_LAM,
+     &                                ROOT_MULT,ROOT_RELRES,ROOT_LO,
+     &                                ROOT_HI)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      use PHYSEQ, only: WALF
+      use tpr_param, only: iunit_16, lscreen_trp
+      implicit none
+      integer, intent(in) :: N_ROOTS,MAX_K,NU_CEIL
+      integer, intent(in) :: ROOT_MULT(*)
+      real, intent(in) :: ROOT_LAM(*),ROOT_RELRES(*),ROOT_LO(*),
+     &                    ROOT_HI(*)
+      integer :: IR
+      real :: GRW_VAL,SGN_L
+      character(len=32) :: S_NR,S_MK,S_NC,S_IDX,S_LAM,S_GRW,S_MUL
+      character(len=32) :: S_REL,S_LO,S_HI
+      intrinsic ABS, ADJUSTL, SIGN, SQRT, TRIM
+C
+      write (S_NR,'(i0)') N_ROOTS
+      write (S_MK,'(i0)') MAX_K
+      write (S_NC,'(i0)') NU_CEIL
+ 1000 format (' PAMERA SPECTRUM TABLE: ROOTS_REPORTED=',a,
+     &        ' MAX_ROOTS=',a,' NU(SIGMA_CEIL)=',a)
+      write (iunit_16,1000) TRIM(ADJUSTL(S_NR)),TRIM(ADJUSTL(S_MK)),
+     &                      TRIM(ADJUSTL(S_NC))
+      if (lscreen_trp) then
+        write (6,1000) TRIM(ADJUSTL(S_NR)),TRIM(ADJUSTL(S_MK)),
+     &                 TRIM(ADJUSTL(S_NC))
+      end if
+C
+ 1010 format (' PAMERA_ROOT idx=',a,' lambda=',a,' growth=',a,
+     &        ' mult=',a,' relresid=',a,' bracket_lo=',a,
+     &        ' bracket_hi=',a)
+      do IR = 1,N_ROOTS
+        GRW_VAL = 0.0
+        if (ieee_is_finite(WALF) .and. ieee_is_finite(ROOT_LAM(IR)))
+     &  then
+          if (WALF .gt. 0.0) then
+            SGN_L = SIGN(1.0,ROOT_LAM(IR))
+            GRW_VAL = -SGN_L * SQRT(ABS(ROOT_LAM(IR)) / WALF)
+          end if
+        end if
+        write (S_IDX,'(i0)') IR
+        write (S_LAM,'(1pe18.10)') ROOT_LAM(IR)
+        write (S_GRW,'(1pe16.8)') GRW_VAL
+        write (S_MUL,'(i0)') ROOT_MULT(IR)
+        write (S_REL,'(1pe12.4)') ROOT_RELRES(IR)
+        write (S_LO,'(1pe16.8)') ROOT_LO(IR)
+        write (S_HI,'(1pe16.8)') ROOT_HI(IR)
+        write (iunit_16,1010) TRIM(ADJUSTL(S_IDX)),
+     &    TRIM(ADJUSTL(S_LAM)),TRIM(ADJUSTL(S_GRW)),
+     &    TRIM(ADJUSTL(S_MUL)),TRIM(ADJUSTL(S_REL)),
+     &    TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI))
+        if (lscreen_trp) then
+          write (6,1010) TRIM(ADJUSTL(S_IDX)),
+     &      TRIM(ADJUSTL(S_LAM)),TRIM(ADJUSTL(S_GRW)),
+     &      TRIM(ADJUSTL(S_MUL)),TRIM(ADJUSTL(S_REL)),
+     &      TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI))
+        end if
+      end do
+      end subroutine pamera_emit_spectrum
+C
+C     PAMERA_CERTIFIED implements TERPS_SOLVER_MODE=certified_min (1)
+C     and certified_enum (2):
+C       1. Ceiling check at SIGMA_CEIL (< 0): if NU(SIGMA_CEIL) == 0,
+C          polishes from SIGMA_CEIL and emits CERTIFIED_STABLE_ABOVE_CEILING
+C          (even before OUTINERTIA + failure text if continuum stalls).
+C       2. Downward quadrupling + Sylvester inertia bisection + lower-bound
+C          polish (strictly restoring sig_lo NEGEIG==0 factor) + additive
+C          two-sided certificate NU(ALAM-delta)==0 & NU(ALAM+delta)>=1.
+C       3. In certified_enum, slices [sig_lo_global, SIGMA_CEIL] in
+C          ascending order up to ENUM_MAX_ROOTS roots/clusters, emits
+C          PAMERA SPECTRUM TABLE:, and publishes root #1 once via OUTPUT.
+C
+      subroutine PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,ENUM_MAX_ROOTS,
+     &                            B,C,D,E,G,BB,BC,BD,BE,BG,
+     &                            BI,CI,DI,EI,GI,IPIV_D,IPIV_B,
+     &                            DX,DY,R,RY,ALAM,ALNORM,RNORM,XNORM,
+     &                            X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NI_RHS)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      use iso_fortran_env, only: int64
+      use AUXINT
+      use COMPAM
+      use tpr_param, only: iunit_16, lrun_error, lscreen_trp,
+     &                     tpr_allocation_failure
+      implicit none
+      integer, intent(in) :: SOLVER_MODE,ENUM_MAX_ROOTS
+      real, intent(in) :: SIGMA_CEIL
+      integer :: MD,ND,ND1,MDY,NI_RHS
+      integer :: IPIV_D(MDY,ND),IPIV_B(MD,ND1)
+      real :: B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
+     &        E(MD,MDY,ND),G(MDY,MD,ND),
+     &        BB(MD,MD,NI_RHS+1),BC(MD,MD,NI_RHS),BD(MDY,MDY,NI_RHS),
+     &        BE(MD,MDY,NI_RHS),BG(MDY,MD,NI_RHS),
+     &        BI(MD,MD,ND1),CI(MD,MD,ND),DI(MDY,MDY,ND),
+     &        EI(MD,MDY,ND),GI(MDY,MD,ND),
+     &        DX(MD,ND1),DY(MDY,ND),R(MD,ND1),RY(MDY,ND),
+     &        ALAM,ALNORM,RNORM,XNORM,
+     &        X(MD,ND1),Y(MDY,ND),XOLD(MD,ND1),YOLD(MDY,ND)
+C
+      integer, parameter :: STACK_CAP = 1024
+      integer, parameter :: MAX_EXPAND = 25
+      integer, parameter :: MAX_BISECT = 40
+      integer(int64) :: CLK_START,CLK_END,CLK_RATE
+      integer :: TOTAL_FACTS,IK,ITER_B,N_EXPAND,ATTEMPT,N_REFINE
+      integer :: NNEG_CEIL,NXP_CEIL,NYP_CEIL
+      integer :: NNEG_LO,NXP_LO,NYP_LO,NNEG_HI_1
+      integer :: NXP_LO_1,NYP_LO_1,NNEG_MID,NXP_MID,NYP_MID
+      integer :: NNEG_TRIAL,NXP_TRIAL,NYP_TRIAL,NNEG_TMP
+      integer :: NNEG_CERT_LO,NNEG_CERT_HI,NXP_TMP,NYP_TMP
+      integer :: STACK_TOP,N_ROOTS,NU_A,NU_B,MULT_CUR,NU_MID,NU_CLAMP
+      integer :: MAX_POLISH_IT,NIT_1,ISTAT
+      logical :: FACT_OK,NORM_OK,ITER_CONVERGED,RESIDUAL_OK
+      logical :: SEED_PRINTED,IS_TIGHT,IS_ISO,GOT_CLEAN
+      real :: AL0_ORIG,SIG_CEIL_USED,SIG_LO_GLOB,SIG_LO_USED
+      real :: SIG_LO_1,SIG_HI_1,SIG_MID,SIG_MID_USED
+      real :: SIG_TRIAL,SIG_TRIAL_USED,DELTA_CERT
+      real :: SIG_CERT_LO,SIG_CERT_HI,SIG_CERT_LO_U,SIG_CERT_HI_U
+      real :: TOL_TIGHT,TOL_ISO,GAP_PREV,PREV_HI,A_CUR,B_CUR
+      real :: MID_CUR,MID_USED,A_USED,BRK_PAD,WALL_S
+      real :: ALAM_1,XNORM_1,RNORM_1,RELRESID_1,RELGATE_1
+      real :: RELRESID,RELGATE
+      integer, allocatable :: STK_NUA(:),STK_NUB(:),ROOT_MULT(:)
+      real, allocatable :: STK_A(:),STK_B(:)
+      real, allocatable :: ROOT_LAM(:),ROOT_RELRES(:)
+      real, allocatable :: ROOT_LO(:),ROOT_HI(:)
+      real, allocatable :: X_ROOT1(:,:),Y_ROOT1(:,:)
+      external EIGEN, EIGRESID_SYM, EVAL_INERTIA_SAFE, INITX0_CORE,
+     &         OUTINERTIA, OUTPUT, PAMERA_EMIT_CERT,
+     &         PAMERA_EMIT_SPECTRUM, REDX, REDY, SOLVEX, SOLVEY,
+     &         STPFWD_CORE, UBXRHS
+      intrinsic ABS, HUGE, MAX, MIN, MOD, REAL, SQRT, TINY
+C
+      call system_clock(count=CLK_START,count_rate=CLK_RATE)
+      TOTAL_FACTS = 0
+      SEED_PRINTED = .false.
+      AL0_ORIG = AL0
+      RELRESID = 0.0
+      RELGATE = 0.0
+      STACK_TOP = 0
+      N_ROOTS = 0
+C
+      if (SOLVER_MODE .eq. 2) then
+        allocate (STK_A(STACK_CAP),STK_B(STACK_CAP),
+     &            STK_NUA(STACK_CAP),STK_NUB(STACK_CAP),
+     &            ROOT_LAM(ENUM_MAX_ROOTS),ROOT_MULT(ENUM_MAX_ROOTS),
+     &            ROOT_RELRES(ENUM_MAX_ROOTS),ROOT_LO(ENUM_MAX_ROOTS),
+     &            ROOT_HI(ENUM_MAX_ROOTS),
+     &            X_ROOT1(MD,ND1),Y_ROOT1(MDY,ND),stat=ISTAT)
+        if (ISTAT .ne. 0) then
+          call tpr_allocation_failure('PAMERA_CERTIFIED ENUM WORK',
+     &                                ISTAT)
+          return
+        end if
+        STK_A = 0.0
+        STK_B = 0.0
+        STK_NUA = 0
+        STK_NUB = 0
+        ROOT_LAM = 0.0
+        ROOT_MULT = 0
+        ROOT_RELRES = 0.0
+        ROOT_LO = 0.0
+        ROOT_HI = 0.0
+        X_ROOT1 = 0.0
+        Y_ROOT1 = 0.0
+      end if
+C
+C     Stage 1: Check Sylvester inertia at SIGMA_CEIL (< 0) first.
+C
+      call EVAL_INERTIA_SAFE(SIGMA_CEIL,SIG_CEIL_USED,NNEG_CEIL,
+     &                       NXP_CEIL,NYP_CEIL,TOTAL_FACTS,FACT_OK,
+     &                       B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                       BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                       MD,ND,ND1,MDY,NI_RHS)
+      if (.not. FACT_OK) goto 999
+C
+      if (NNEG_CEIL .eq. 0) then
+        if (SOLVER_MODE .eq. 2) then
+          call PAMERA_EMIT_SPECTRUM(0,ENUM_MAX_ROOTS,0,
+     &                               (/0.0/),(/0/),(/0.0/),
+     &                               (/0.0/),(/0.0/))
+        end if
+        call INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,.true.)
+        SEED_PRINTED = .true.
+        ITER_CONVERGED = .false.
+        do IK = 1,NITMAX
+          NIT = IK
+          call UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
+          call REDY(D,E,G,IPIV_D,DX,DY,MD,ND,ND1,MDY)
+          call REDX(B,C,IPIV_B,DX,MD,ND,ND1)
+          call SOLVEX(B,C,IPIV_B,DX,X,MD,ND,ND1)
+          call SOLVEY(D,E,G,IPIV_D,DY,X,Y,MD,ND,ND1,MDY)
+          call STPFWD_CORE(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NORM_OK)
+          if (.not. NORM_OK) then
+            call system_clock(count=CLK_END)
+            WALL_S = 0.0
+            if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
+     &        WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+            call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
+     &                            SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
+     &                            WALL_S)
+            AL0 = SIG_CEIL_USED
+            NEGEIG = 0
+            NXPNEG = NXP_CEIL
+            NYPNEG = NYP_CEIL
+            call OUTINERTIA
+            if (lscreen_trp) then
+              write (6,*) ' PAMERA STPFWD: INVALID EIGENVECTOR NORM =',
+     &                    XNORM
+            end if
+            write (iunit_16,*) ' PAMERA STPFWD: INVALID NORM =',XNORM
+            lrun_error = .true.
+            goto 999
+          end if
+          if (NXCOMP + NYCOMP .eq. 0) then
+            ITER_CONVERGED = .true.
+            exit
+          end if
+        end do
+C
+        if (.not. ITER_CONVERGED) then
+          call system_clock(count=CLK_END)
+          WALL_S = 0.0
+          if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
+     &      WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+          call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
+     &                          SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
+     &                          WALL_S)
+          AL0 = SIG_CEIL_USED
+          NEGEIG = 0
+          NXPNEG = NXP_CEIL
+          NYPNEG = NYP_CEIL
+          call OUTINERTIA
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+            write (6,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
+     &                  NXCOMP+NYCOMP
+          end if
+          write (iunit_16,*)
+     &      ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+          write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',
+     &                       NIT,NXCOMP+NYCOMP
+          lrun_error = .true.
+          goto 999
+        end if
+C
+        call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,XNORM,
+     &             X,Y,MD,ND,ND1,MDY,NI_RHS)
+        call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,R,RY,
+     &                    RNORM,RELRESID,RELGATE,RESIDUAL_OK,MD,ND,ND1,
+     &                    MDY,NI_RHS)
+        if (.not. RESIDUAL_OK) then
+          call system_clock(count=CLK_END)
+          WALL_S = 0.0
+          if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
+     &      WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+          call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
+     &                          SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
+     &                          WALL_S)
+          AL0 = SIG_CEIL_USED
+          NEGEIG = 0
+          NXPNEG = NXP_CEIL
+          NYPNEG = NYP_CEIL
+          call OUTINERTIA
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+            write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                  RELRESID,RELGATE
+            write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+          end if
+          write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+          write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                       RELRESID,RELGATE
+          write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
+     &                       RNORM
+          lrun_error = .true.
+          goto 999
+        end if
+C
+        DELTA_CERT = MAX(1.0e-4 * ABS(ALAM),
+     &                   10.0 * ABS(ALAM) * RELRESID, 1.0e-12)
+        SIG_CERT_LO = ALAM - DELTA_CERT
+        SIG_CERT_HI = ALAM + DELTA_CERT
+        if (SIG_CERT_LO .le. SIG_CEIL_USED) then
+          NNEG_CERT_LO = 0
+        else
+          call EVAL_INERTIA_SAFE(SIG_CERT_LO,SIG_CERT_LO_U,NNEG_CERT_LO,
+     &                           NXP_TMP,NYP_TMP,TOTAL_FACTS,FACT_OK,
+     &                           B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                           BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                           MD,ND,ND1,MDY,NI_RHS)
+          if (.not. FACT_OK) goto 999
+        end if
+        call EVAL_INERTIA_SAFE(SIG_CERT_HI,SIG_CERT_HI_U,NNEG_CERT_HI,
+     &                         NXP_TMP,NYP_TMP,TOTAL_FACTS,FACT_OK,
+     &                         B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                         BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                         MD,ND,ND1,MDY,NI_RHS)
+        if (.not. FACT_OK) goto 999
+C
+        AL0 = SIG_CEIL_USED
+        NEGEIG = 0
+        NXPNEG = NXP_CEIL
+        NYPNEG = NYP_CEIL
+        ALNORM = AL0 + 1.0 / XNORM
+        if (ALAM .lt. AL0) ALNORM = AL0 - 1.0 / XNORM
+        call system_clock(count=CLK_END)
+        WALL_S = 0.0
+        if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
+     &    WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+        call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',ALAM,
+     &                        DELTA_CERT,NNEG_CERT_LO,NNEG_CERT_HI,0,
+     &                        TOTAL_FACTS,WALL_S)
+        call OUTPUT(ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE)
+        goto 999
+      end if
+C
+C     Stage 2: NNEG_CEIL >= 1 unstable eigenvalues exist below ceiling.
+C     Bracket lambda_min in [SIG_LO_1, SIG_HI_1) via downward quadrupling
+C     while preserving tightened SIG_HI_1.
+C
+      SIG_HI_1 = SIG_CEIL_USED
+      NNEG_HI_1 = NNEG_CEIL
+      if (AL0_ORIG .lt. SIG_CEIL_USED) then
+        SIG_LO_GLOB = AL0_ORIG
+      else
+        SIG_LO_GLOB = MIN(AL0_ORIG, -1.0e-2, 10.0 * SIG_CEIL_USED)
+      end if
+      call EVAL_INERTIA_SAFE(SIG_LO_GLOB,SIG_LO_USED,NNEG_LO,
+     &                       NXP_LO,NYP_LO,TOTAL_FACTS,FACT_OK,
+     &                       B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                       BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                       MD,ND,ND1,MDY,NI_RHS)
+      if (.not. FACT_OK) goto 999
+      SIG_LO_GLOB = SIG_LO_USED
+C
+      N_EXPAND = 0
+      do while (NNEG_LO .gt. 0 .and. N_EXPAND .lt. MAX_EXPAND)
+        if (SOLVER_MODE .eq. 2 .and. NNEG_HI_1 .gt. NNEG_LO .and.
+     &      STACK_TOP .lt. STACK_CAP) then
+          STACK_TOP = STACK_TOP + 1
+          STK_A(STACK_TOP) = SIG_LO_GLOB
+          STK_B(STACK_TOP) = SIG_HI_1
+          STK_NUA(STACK_TOP) = NNEG_LO
+          STK_NUB(STACK_TOP) = NNEG_HI_1
+        end if
+        SIG_HI_1 = SIG_LO_GLOB
+        NNEG_HI_1 = NNEG_LO
+        if (ABS(SIG_LO_GLOB) .gt. 0.25 * HUGE(1.0)) exit
+        SIG_LO_GLOB = 4.0 * SIG_LO_GLOB
+        N_EXPAND = N_EXPAND + 1
+        call EVAL_INERTIA_SAFE(SIG_LO_GLOB,SIG_LO_USED,NNEG_LO,
+     &                         NXP_LO,NYP_LO,TOTAL_FACTS,FACT_OK,
+     &                         B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                         BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                         MD,ND,ND1,MDY,NI_RHS)
+        if (.not. FACT_OK) goto 999
+        SIG_LO_GLOB = SIG_LO_USED
+      end do
+C
+      if (NNEG_LO .gt. 0) then
+        AL0 = SIG_LO_GLOB
+        NEGEIG = NNEG_LO
+        NXPNEG = NXP_LO
+        NYPNEG = NYP_LO
+        call OUTINERTIA
+        if (lscreen_trp) then
+          write (6,*)
+     &      ' PAMERA CERTIFIED: FAILED TO BOUND SPECTRUM BELOW'
+        end if
+        write (iunit_16,*)
+     &    ' PAMERA CERTIFIED: FAILED TO BOUND SPECTRUM BELOW'
+        lrun_error = .true.
+        goto 999
+      end if
+C
+      SIG_LO_1 = SIG_LO_GLOB
+      NXP_LO_1 = NXP_LO
+      NYP_LO_1 = NYP_LO
+C
+C     Stage 3 & 4: Isolate, polish from NEGEIG==0 lower bound, and
+C     certify root #1 (lambda_min).
+C
+      do ATTEMPT = 1,3
+        do ITER_B = 1,MAX_BISECT
+          if (ATTEMPT .eq. 1) then
+            TOL_TIGHT = MAX(1.0e-6 * MAX(ABS(SIG_LO_1),ABS(SIG_HI_1)),
+     &                      1.0e-14)
+            if (NNEG_HI_1 .eq. 1 .and.
+     &          ABS(SIG_HI_1 - SIG_LO_1) .le. 0.10 * ABS(SIG_HI_1)) exit
+          else
+            TOL_TIGHT = MAX(1.0e-9 * MAX(ABS(SIG_LO_1),ABS(SIG_HI_1)),
+     &                      1.0e-15)
+          end if
+          if (ABS(SIG_HI_1 - SIG_LO_1) .le. TOL_TIGHT) exit
+          if (SIG_LO_1 .lt. 0.0 .and. SIG_HI_1 .lt. 0.0 .and.
+     &        SIG_LO_1 / SIG_HI_1 .gt. 4.0) then
+            SIG_MID = -SQRT(ABS(SIG_LO_1) * ABS(SIG_HI_1))
+          else
+            SIG_MID = 0.5 * (SIG_LO_1 + SIG_HI_1)
+          end if
+          if (SIG_MID .le. SIG_LO_1 .or. SIG_MID .ge. SIG_HI_1) exit
+          call EVAL_INERTIA_SAFE(SIG_MID,SIG_MID_USED,NNEG_MID,
+     &                           NXP_MID,NYP_MID,TOTAL_FACTS,FACT_OK,
+     &                           B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                           BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                           MD,ND,ND1,MDY,NI_RHS)
+          if (.not. FACT_OK) goto 999
+          if (SIG_MID_USED .le. SIG_LO_1 .or.
+     &        SIG_MID_USED .ge. SIG_HI_1) exit
+          if (NNEG_MID .eq. 0) then
+            SIG_LO_1 = SIG_MID_USED
+            NXP_LO_1 = NXP_MID
+            NYP_LO_1 = NYP_MID
+          else
+            if (SOLVER_MODE .eq. 2 .and. NNEG_HI_1 .gt. NNEG_MID .and.
+     &          STACK_TOP .lt. STACK_CAP) then
+              STACK_TOP = STACK_TOP + 1
+              STK_A(STACK_TOP) = SIG_MID_USED
+              STK_B(STACK_TOP) = SIG_HI_1
+              STK_NUA(STACK_TOP) = NNEG_MID
+              STK_NUB(STACK_TOP) = NNEG_HI_1
+            end if
+            SIG_HI_1 = SIG_MID_USED
+            NNEG_HI_1 = NNEG_MID
+          end if
+        end do
+C
+        if (AL0 .ne. SIG_LO_1) then
+          call EVAL_INERTIA_SAFE(SIG_LO_1,SIG_LO_USED,NNEG_TMP,
+     &                           NXP_LO_1,NYP_LO_1,TOTAL_FACTS,FACT_OK,
+     &                           B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                           BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                           MD,ND,ND1,MDY,NI_RHS)
+          if (.not. FACT_OK) goto 999
+          SIG_LO_1 = SIG_LO_USED
+        end if
+C
+        call INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,.not. SEED_PRINTED)
+        SEED_PRINTED = .true.
+        ITER_CONVERGED = .false.
+        N_REFINE = 0
+        do IK = 1,NITMAX
+          NIT = IK
+          call UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
+          call REDY(D,E,G,IPIV_D,DX,DY,MD,ND,ND1,MDY)
+          call REDX(B,C,IPIV_B,DX,MD,ND,ND1)
+          call SOLVEX(B,C,IPIV_B,DX,X,MD,ND,ND1)
+          call SOLVEY(D,E,G,IPIV_D,DY,X,Y,MD,ND,ND1,MDY)
+          call STPFWD_CORE(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NORM_OK)
+          if (.not. NORM_OK) then
+            AL0 = SIG_LO_1
+            NEGEIG = 0
+            NXPNEG = NXP_LO_1
+            NYPNEG = NYP_LO_1
+            call OUTINERTIA
+            if (lscreen_trp) then
+              write (6,*) ' PAMERA STPFWD: INVALID EIGENVECTOR NORM =',
+     &                    XNORM
+            end if
+            write (iunit_16,*) ' PAMERA STPFWD: INVALID NORM =',XNORM
+            lrun_error = .true.
+            goto 999
+          end if
+          if ((IK .eq. 8 .or. (IK .gt. 8 .and. MOD(IK,25) .eq. 0))
+     &        .and. NXCOMP + NYCOMP .gt. 0 .and. N_REFINE .lt. 8) then
+            call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,
+     &                 XNORM,X,Y,MD,ND,ND1,MDY,NI_RHS)
+            SIG_TRIAL = SIG_LO_1
+            if (ieee_is_finite(ALAM)) then
+              if (ALAM .gt. SIG_LO_1 .and. ALAM .lt. SIG_HI_1) then
+                SIG_TRIAL = 0.5 * (SIG_LO_1 + ALAM)
+              else if (IK .gt. 8 .and. ABS(SIG_HI_1 - SIG_LO_1) .gt.
+     &                 MAX(1.0e-11 * ABS(SIG_HI_1), 1.0e-15)) then
+                SIG_TRIAL = 0.5 * (SIG_LO_1 + SIG_HI_1)
+              end if
+            end if
+            if (SIG_TRIAL .gt. SIG_LO_1 .and.
+     &          SIG_TRIAL .lt. SIG_HI_1) then
+              N_REFINE = N_REFINE + 1
+              call EVAL_INERTIA_SAFE(SIG_TRIAL,SIG_TRIAL_USED,
+     &                               NNEG_TRIAL,NXP_TRIAL,NYP_TRIAL,
+     &                               TOTAL_FACTS,FACT_OK,
+     &                               B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                               BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                               MD,ND,ND1,MDY,NI_RHS)
+              if (.not. FACT_OK) goto 999
+              if (NNEG_TRIAL .eq. 0 .and.
+     &            SIG_TRIAL_USED .gt. SIG_LO_1 .and.
+     &            SIG_TRIAL_USED .lt. SIG_HI_1) then
+                SIG_LO_1 = SIG_TRIAL_USED
+                NXP_LO_1 = NXP_TRIAL
+                NYP_LO_1 = NYP_TRIAL
+              else
+                if (NNEG_TRIAL .ge. 1 .and.
+     &              SIG_TRIAL_USED .gt. SIG_LO_1 .and.
+     &              SIG_TRIAL_USED .lt. SIG_HI_1) then
+                  if (SOLVER_MODE .eq. 2 .and.
+     &                NNEG_HI_1 .gt. NNEG_TRIAL .and.
+     &                STACK_TOP .lt. STACK_CAP) then
+                    STACK_TOP = STACK_TOP + 1
+                    STK_A(STACK_TOP) = SIG_TRIAL_USED
+                    STK_B(STACK_TOP) = SIG_HI_1
+                    STK_NUA(STACK_TOP) = NNEG_TRIAL
+                    STK_NUB(STACK_TOP) = NNEG_HI_1
+                  end if
+                  SIG_HI_1 = SIG_TRIAL_USED
+                  NNEG_HI_1 = NNEG_TRIAL
+                end if
+C               Restore NEGEIG == 0 lower-bound factorization!
+                call EVAL_INERTIA_SAFE(SIG_LO_1,SIG_LO_USED,NNEG_TMP,
+     &                                 NXP_LO_1,NYP_LO_1,TOTAL_FACTS,
+     &                                 FACT_OK,
+     &                                 B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                                 BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                                 MD,ND,ND1,MDY,NI_RHS)
+                if (.not. FACT_OK) goto 999
+                SIG_LO_1 = SIG_LO_USED
+              end if
+            end if
+          end if
+          if (NXCOMP + NYCOMP .eq. 0) then
+            ITER_CONVERGED = .true.
+            exit
+          end if
+          if (NNEG_HI_1 .ge. 2 .and. MOD(IK,16) .eq. 0) then
+            call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,
+     &                 XNORM,X,Y,MD,ND,ND1,MDY,NI_RHS)
+            call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,
+     &                        R,RY,RNORM,RELRESID,RELGATE,RESIDUAL_OK,
+     &                        MD,ND,ND1,MDY,NI_RHS)
+            if (RESIDUAL_OK .and. RELRESID .le.
+     &          MIN(RELGATE, MAX(100.0 * EPSPAM, 1.0e-9)) .and.
+     &          ALAM .ge. SIG_LO_1 .and. ALAM .le. SIG_HI_1) then
+              NXCOMP = 0
+              NYCOMP = 0
+              ITER_CONVERGED = .true.
+              exit
+            end if
+          end if
+        end do
+C
+        if (.not. ITER_CONVERGED) then
+          AL0 = SIG_LO_1
+          NEGEIG = 0
+          NXPNEG = NXP_LO_1
+          NYPNEG = NYP_LO_1
+          call OUTINERTIA
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+            write (6,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',NIT,
+     &                  NXCOMP+NYCOMP
+          end if
+          write (iunit_16,*)
+     &      ' PAMERA: INVERSE ITERATION DID NOT CONVERGE'
+          write (iunit_16,*) ' ITERATIONS, NONCONVERGED COMPONENTS =',
+     &                       NIT,NXCOMP+NYCOMP
+          lrun_error = .true.
+          goto 999
+        end if
+C
+        call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,XNORM,
+     &             X,Y,MD,ND,ND1,MDY,NI_RHS)
+        call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,R,RY,
+     &                    RNORM,RELRESID,RELGATE,RESIDUAL_OK,MD,ND,ND1,
+     &                    MDY,NI_RHS)
+        if (.not. RESIDUAL_OK) then
+          AL0 = SIG_LO_1
+          NEGEIG = 0
+          NXPNEG = NXP_LO_1
+          NYPNEG = NYP_LO_1
+          call OUTINERTIA
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+            write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                  RELRESID,RELGATE
+            write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+          end if
+          write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+          write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                       RELRESID,RELGATE
+          write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
+     &                       RNORM
+          lrun_error = .true.
+          goto 999
+        end if
+C
+        DELTA_CERT = MAX(1.0e-4 * ABS(ALAM),
+     &                   10.0 * ABS(ALAM) * RELRESID, 1.0e-12)
+        SIG_CERT_LO = ALAM - DELTA_CERT
+        SIG_CERT_HI = ALAM + DELTA_CERT
+        call EVAL_INERTIA_SAFE(SIG_CERT_LO,SIG_CERT_LO_U,NNEG_CERT_LO,
+     &                         NXP_TMP,NYP_TMP,TOTAL_FACTS,FACT_OK,
+     &                         B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                         BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                         MD,ND,ND1,MDY,NI_RHS)
+        if (.not. FACT_OK) goto 999
+        call EVAL_INERTIA_SAFE(SIG_CERT_HI,SIG_CERT_HI_U,NNEG_CERT_HI,
+     &                         NXP_TMP,NYP_TMP,TOTAL_FACTS,FACT_OK,
+     &                         B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                         BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                         MD,ND,ND1,MDY,NI_RHS)
+        if (.not. FACT_OK) goto 999
+C
+        if (NNEG_CERT_LO .eq. 0 .and. NNEG_CERT_HI .ge. 1) exit
+        if (ATTEMPT .lt. 3 .and. NNEG_CERT_LO .gt. 0 .and.
+     &      SIG_CERT_LO_U .gt. SIG_LO_1) then
+          if (SOLVER_MODE .eq. 2 .and. NNEG_HI_1 .gt. NNEG_CERT_LO
+     &        .and. SIG_CERT_LO_U .lt. SIG_HI_1 .and.
+     &        STACK_TOP .lt. STACK_CAP) then
+            STACK_TOP = STACK_TOP + 1
+            STK_A(STACK_TOP) = SIG_CERT_LO_U
+            STK_B(STACK_TOP) = SIG_HI_1
+            STK_NUA(STACK_TOP) = NNEG_CERT_LO
+            STK_NUB(STACK_TOP) = NNEG_HI_1
+          end if
+          SIG_HI_1 = MIN(SIG_HI_1, SIG_CERT_LO_U)
+          NNEG_HI_1 = NNEG_CERT_LO
+        else
+          AL0 = SIG_LO_1
+          NEGEIG = 0
+          NXPNEG = NXP_LO_1
+          NYPNEG = NYP_LO_1
+          call OUTINERTIA
+          if (lscreen_trp) then
+            write (6,*) ' PAMERA CERTIFIED: CERTIFICATE CHECK FAILED',
+     &                  NNEG_CERT_LO,NNEG_CERT_HI
+          end if
+          write (iunit_16,*)
+     &      ' PAMERA CERTIFIED: CERTIFICATE CHECK FAILED',
+     &      NNEG_CERT_LO,NNEG_CERT_HI
+          lrun_error = .true.
+          goto 999
+        end if
+      end do
+C
+C     Stage 5 (certified_enum only): Slice remaining spectrum in
+C     [SIG_HI_1, SIG_CEIL_USED] in ascending order up to ENUM_MAX_ROOTS.
+C
+      if (SOLVER_MODE .eq. 2) then
+        N_ROOTS = 1
+        ROOT_LAM(1) = ALAM
+        ROOT_MULT(1) = NNEG_HI_1
+        ROOT_RELRES(1) = RELRESID
+        ROOT_LO(1) = SIG_LO_1
+        ROOT_HI(1) = SIG_HI_1
+        X_ROOT1 = X
+        Y_ROOT1 = Y
+        ALAM_1 = ALAM
+        XNORM_1 = XNORM
+        RNORM_1 = RNORM
+        RELRESID_1 = RELRESID
+        RELGATE_1 = RELGATE
+        NIT_1 = NIT
+        PREV_HI = SIG_HI_1
+C
+        do while (STACK_TOP .gt. 0 .and. N_ROOTS .lt. ENUM_MAX_ROOTS)
+          A_CUR = STK_A(STACK_TOP)
+          B_CUR = STK_B(STACK_TOP)
+          NU_A = STK_NUA(STACK_TOP)
+          NU_B = STK_NUB(STACK_TOP)
+          STACK_TOP = STACK_TOP - 1
+          MULT_CUR = NU_B - NU_A
+          if (MULT_CUR .le. 0) cycle
+C
+          TOL_TIGHT = MAX(1.0e-6 * MAX(ABS(A_CUR),ABS(B_CUR)), 1.0e-14)
+          GAP_PREV = MAX(A_CUR - PREV_HI, 0.0)
+          TOL_ISO = MIN(MAX(0.05 * MAX(ABS(A_CUR),ABS(B_CUR)), 1.0e-14),
+     &                  MAX(0.25 * GAP_PREV, TOL_TIGHT))
+          IS_TIGHT = (ABS(B_CUR - A_CUR) .le. TOL_TIGHT)
+          IS_ISO = (MULT_CUR .eq. 1 .and.
+     &              ABS(B_CUR - A_CUR) .le. TOL_ISO)
+C
+          if (.not. (IS_TIGHT .or. IS_ISO)) then
+            if (A_CUR .lt. 0.0 .and. B_CUR .lt. 0.0 .and.
+     &          A_CUR / B_CUR .gt. 4.0) then
+              MID_CUR = -SQRT(ABS(A_CUR) * ABS(B_CUR))
+            else
+              MID_CUR = 0.5 * (A_CUR + B_CUR)
+            end if
+            if (MID_CUR .le. A_CUR .or. MID_CUR .ge. B_CUR) then
+              IS_TIGHT = .true.
+            else
+              call EVAL_INERTIA_SAFE(MID_CUR,MID_USED,NU_MID,
+     &                               NXP_TMP,NYP_TMP,TOTAL_FACTS,
+     &                               FACT_OK,
+     &                               B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                               BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                               MD,ND,ND1,MDY,NI_RHS)
+              if (.not. FACT_OK) goto 999
+              if (MID_USED .le. A_CUR .or. MID_USED .ge. B_CUR) then
+                IS_TIGHT = .true.
+              else
+                NU_CLAMP = MIN(MAX(NU_MID, NU_A), NU_B)
+                if (NU_B .gt. NU_CLAMP .and.
+     &              STACK_TOP .lt. STACK_CAP) then
+                  STACK_TOP = STACK_TOP + 1
+                  STK_A(STACK_TOP) = MID_USED
+                  STK_B(STACK_TOP) = B_CUR
+                  STK_NUA(STACK_TOP) = NU_CLAMP
+                  STK_NUB(STACK_TOP) = NU_B
+                end if
+                if (NU_CLAMP .gt. NU_A .and.
+     &              STACK_TOP .lt. STACK_CAP) then
+                  STACK_TOP = STACK_TOP + 1
+                  STK_A(STACK_TOP) = A_CUR
+                  STK_B(STACK_TOP) = MID_USED
+                  STK_NUA(STACK_TOP) = NU_A
+                  STK_NUB(STACK_TOP) = NU_CLAMP
+                end if
+                cycle
+              end if
+            end if
+          end if
+C
+          if (IS_TIGHT) then
+            MAX_POLISH_IT = MIN(NITMAX, 400)
+          else
+            MAX_POLISH_IT = MIN(NITMAX, 80)
+          end if
+          call EVAL_INERTIA_SAFE(A_CUR,A_USED,NNEG_TMP,NXP_TMP,NYP_TMP,
+     &                           TOTAL_FACTS,FACT_OK,
+     &                           B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                           BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                           MD,ND,ND1,MDY,NI_RHS)
+          if (.not. FACT_OK) goto 999
+          call INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,.false.)
+          NORM_OK = .false.
+          do IK = 1,MAX_POLISH_IT
+            NIT = IK
+            call UBXRHS(BB,BC,BD,BE,BG,DX,DY,X,Y,MD,ND,ND1,MDY,NI_RHS)
+            call REDY(D,E,G,IPIV_D,DX,DY,MD,ND,ND1,MDY)
+            call REDX(B,C,IPIV_B,DX,MD,ND,ND1)
+            call SOLVEX(B,C,IPIV_B,DX,X,MD,ND,ND1)
+            call SOLVEY(D,E,G,IPIV_D,DY,X,Y,MD,ND,ND1,MDY)
+            call STPFWD_CORE(XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,NORM_OK)
+            if (.not. NORM_OK) exit
+            if (NXCOMP + NYCOMP .eq. 0) exit
+            if (MULT_CUR .ge. 2 .and. MOD(IK,16) .eq. 0) then
+              call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,
+     &                   ALNORM,XNORM,X,Y,MD,ND,ND1,MDY,NI_RHS)
+              call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,
+     &                          R,RY,RNORM,RELRESID,RELGATE,
+     &                          RESIDUAL_OK,MD,ND,ND1,MDY,NI_RHS)
+              if (RESIDUAL_OK .and. RELRESID .le.
+     &            MIN(RELGATE, MAX(100.0 * EPSPAM, 1.0e-9))) exit
+            end if
+          end do
+          GOT_CLEAN = .false.
+          if (NORM_OK) then
+            call EIGEN(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,R,RY,ALAM,ALNORM,
+     &                 XNORM,X,Y,MD,ND,ND1,MDY,NI_RHS)
+            call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,
+     &                        R,RY,RNORM,RELRESID,RELGATE,RESIDUAL_OK,
+     &                        MD,ND,ND1,MDY,NI_RHS)
+            BRK_PAD = MAX(10.0 * ABS(ALAM) * MIN(RELRESID,1.0),
+     &                    TOL_TIGHT)
+            if (RESIDUAL_OK .and. ALAM .ge. A_CUR - BRK_PAD .and.
+     &          ALAM .le. B_CUR + BRK_PAD) then
+              GOT_CLEAN = .true.
+            end if
+          end if
+          if (.not. GOT_CLEAN .and. .not. IS_TIGHT) then
+            MID_CUR = 0.5 * (A_CUR + B_CUR)
+            if (MID_CUR .gt. A_CUR .and. MID_CUR .lt. B_CUR) then
+              call EVAL_INERTIA_SAFE(MID_CUR,MID_USED,NU_MID,
+     &                               NXP_TMP,NYP_TMP,TOTAL_FACTS,
+     &                               FACT_OK,
+     &                               B,C,D,E,G,BI,CI,DI,EI,GI,
+     &                               BB,BC,BD,BE,BG,IPIV_D,IPIV_B,
+     &                               MD,ND,ND1,MDY,NI_RHS)
+              if (.not. FACT_OK) goto 999
+              if (MID_USED .gt. A_CUR .and. MID_USED .lt. B_CUR) then
+                NU_CLAMP = MIN(MAX(NU_MID, NU_A), NU_B)
+                if (NU_B .gt. NU_CLAMP .and.
+     &              STACK_TOP .lt. STACK_CAP) then
+                  STACK_TOP = STACK_TOP + 1
+                  STK_A(STACK_TOP) = MID_USED
+                  STK_B(STACK_TOP) = B_CUR
+                  STK_NUA(STACK_TOP) = NU_CLAMP
+                  STK_NUB(STACK_TOP) = NU_B
+                end if
+                if (NU_CLAMP .gt. NU_A .and.
+     &              STACK_TOP .lt. STACK_CAP) then
+                  STACK_TOP = STACK_TOP + 1
+                  STK_A(STACK_TOP) = A_CUR
+                  STK_B(STACK_TOP) = MID_USED
+                  STK_NUA(STACK_TOP) = NU_A
+                  STK_NUB(STACK_TOP) = NU_CLAMP
+                end if
+                cycle
+              end if
+            end if
+          end if
+C
+          N_ROOTS = N_ROOTS + 1
+          if (GOT_CLEAN) then
+            ROOT_LAM(N_ROOTS) = ALAM
+            ROOT_RELRES(N_ROOTS) = RELRESID
+          else
+            ROOT_LAM(N_ROOTS) = 0.5 * (A_CUR + B_CUR)
+            ROOT_RELRES(N_ROOTS) = 0.5 * ABS(B_CUR - A_CUR) /
+     &        MAX(ABS(ROOT_LAM(N_ROOTS)), TINY(1.0))
+          end if
+          ROOT_MULT(N_ROOTS) = MULT_CUR
+          ROOT_LO(N_ROOTS) = A_CUR
+          ROOT_HI(N_ROOTS) = B_CUR
+          PREV_HI = B_CUR
+        end do
+C
+        call PAMERA_EMIT_SPECTRUM(N_ROOTS,ENUM_MAX_ROOTS,NNEG_CEIL,
+     &                            ROOT_LAM,ROOT_MULT,ROOT_RELRES,
+     &                            ROOT_LO,ROOT_HI)
+        X = X_ROOT1
+        Y = Y_ROOT1
+        ALAM = ALAM_1
+        XNORM = XNORM_1
+        RNORM = RNORM_1
+        RELRESID = RELRESID_1
+        RELGATE = RELGATE_1
+        NIT = NIT_1
+      end if
+C
+      AL0 = SIG_LO_1
+      NEGEIG = 0
+      NXPNEG = NXP_LO_1
+      NYPNEG = NYP_LO_1
+      NXCOMP = 0
+      NYCOMP = 0
+      ALNORM = AL0 + 1.0 / XNORM
+      if (ALAM .lt. AL0) ALNORM = AL0 - 1.0 / XNORM
+      call system_clock(count=CLK_END)
+      WALL_S = 0.0
+      if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
+     &  WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+      call PAMERA_EMIT_CERT('CERTIFIED_GLOBAL_MIN',ALAM,DELTA_CERT,
+     &                      NNEG_CERT_LO,NNEG_CERT_HI,NNEG_CEIL,
+     &                      TOTAL_FACTS,WALL_S)
+      call OUTPUT(ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE)
+C
+  999 continue
+      if (allocated(STK_A)) deallocate (STK_A)
+      if (allocated(STK_B)) deallocate (STK_B)
+      if (allocated(STK_NUA)) deallocate (STK_NUA)
+      if (allocated(STK_NUB)) deallocate (STK_NUB)
+      if (allocated(ROOT_LAM)) deallocate (ROOT_LAM)
+      if (allocated(ROOT_MULT)) deallocate (ROOT_MULT)
+      if (allocated(ROOT_RELRES)) deallocate (ROOT_RELRES)
+      if (allocated(ROOT_LO)) deallocate (ROOT_LO)
+      if (allocated(ROOT_HI)) deallocate (ROOT_HI)
+      if (allocated(X_ROOT1)) deallocate (X_ROOT1)
+      if (allocated(Y_ROOT1)) deallocate (Y_ROOT1)
+      end subroutine pamera_certified
       subroutine FMIND(A,D,N,LDA,SCR,DET,EPS,M,MODE)
 CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 C                                                                C
