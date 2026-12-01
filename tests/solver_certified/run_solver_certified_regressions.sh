@@ -68,10 +68,14 @@ if cmp -s "$fortran_run_dir/qas3_good.data" "$fortran_run_dir/qas3_shift_above.d
   exit 1
 fi
 
-(
+if ! (
   cd "$fortran_run_dir"
   "$driver" . >driver_stdout.txt 2>driver_stderr.txt
-)
+); then
+  cat "$fortran_run_dir/driver_stdout.txt" >&2 || true
+  cat "$fortran_run_dir/driver_stderr.txt" >&2 || true
+  exit 1
+fi
 cat "$fortran_run_dir/driver_stdout.txt"
 
 python3 "$test_dir/check_solver_certified.py" "$repo_root" "$solver" "$scratch_dir"

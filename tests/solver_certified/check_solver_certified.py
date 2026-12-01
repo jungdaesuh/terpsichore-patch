@@ -221,7 +221,29 @@ def main() -> int:
     if len(f_logs) < 12:
         raise AssertionError(f"Expected >=12 Fortran driver logs, found {len(f_logs)}")
     for log_path in f_logs:
-        assert_single_match_invariants(log_path.read_text(), f"fortran:{log_path.name}")
+        ltxt = log_path.read_text()
+        assert_single_match_invariants(ltxt, f"fortran:{log_path.name}")
+        for ln in ltxt.splitlines():
+            for key in (
+                "SIGMA_CEIL=",
+                "LAMBDA=",
+                "DELTA=",
+                "ALAM=",
+                "AL0=",
+                "lambda=",
+                "growth=",
+                "relresid=",
+                "bracket_lo=",
+                "bracket_hi=",
+            ):
+                if key in ln:
+                    for tok in ln.replace("(", " ").replace(")", " ").split():
+                        if tok.startswith(key):
+                            val = float(tok[len(key) :])
+                            if not math.isfinite(val):
+                                raise AssertionError(
+                                    f"non-finite {tok} in {log_path.name}"
+                                )
         evaluated += 1
     print(f"  PASS: audited {len(f_logs)} Fortran unit/embedding logs against §1 single-match regexes")
 

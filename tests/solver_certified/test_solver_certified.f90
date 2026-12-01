@@ -72,6 +72,7 @@ program test_solver_certified
   call test_inertia_check_verdicts(trim(out_dir))
   call test_synthetic_certified_modes(trim(out_dir))
   call test_fpe_safe_env_and_walf_rejections(trim(out_dir))
+  call test_extreme_scale_fpe_safety(trim(out_dir))
   call test_inprocess_embedding_modes(trim(out_dir))
   call clear_solver_env()
 
@@ -459,12 +460,12 @@ contains
     real :: X(1,2), Y(1,1), XOLD(1,2), YOLD(1,1)
     real :: alam, alnorm, rnorm, xnorm
     real :: bad_walfs(4)
-    character(len=32), parameter :: bad_ceils(10) = [character(len=32) :: &
+    character(len=32), parameter :: bad_ceils(12) = [character(len=32) :: &
       '0', '0.0', '1.0e-4', 'NaN', 'Inf', '-Inf', '-1e9999', '-9e308', &
-      '-1e-4 extra', '-1e-4/2']
-    character(len=32), parameter :: bad_growths(9) = [character(len=32) :: &
+      '-1.0e307', '-1.0e-307', '-1e-4 extra', '-1e-4/2']
+    character(len=32), parameter :: bad_growths(10) = [character(len=32) :: &
       '0', '-1e-3', 'NaN', 'Inf', '1e9999', '1e-9999', '1e200', &
-      '1e-3 extra', '1e-3,2']
+      '5.0e153', '1e-3 extra', '1e-3,2']
     character(len=32), parameter :: bad_k(7) = [character(len=32) :: &
       '0', '-1', '201', '1.5', 'bogus', '999999999999', '10 extra']
     external :: PAMERA
@@ -532,6 +533,194 @@ contains
     call clear_solver_env()
     write (*, '(a)') '  PASS: test_fpe_safe_env_and_walf_rejections'
   end subroutine test_fpe_safe_env_and_walf_rejections
+
+  ! 4b. Extreme-scale FPE safety under active -ffpe-trap=invalid,zero,overflow:
+  !     - WALF=1e-200, TERPS_SIGMA_CEIL_GROWTH=1e200 (g^2 alone overflows!)
+  !     - WALF=1e200,  TERPS_SIGMA_CEIL_GROWTH=1e-200 (g^2 alone underflows to 0!)
+  !     - WALF=1e200,  TERPS_SIGMA_CEIL_GROWTH=1e-202 (certifies -1e-202!)
+  !     - Macro-scale spectrum (-1e160, -2.5e158): geomean overflow + STPFWD
+  !       underflow scaling + PAMERA_EMIT_SPECTRUM ratio overflow protection
+  !     - Micro-scale spectrum (-1e-202, -3e-204): geomean underflow + STPFWD
+  !       overflow scaling + 100*TINY bracket tolerance + PAMERA_SAFE_DELTA
+  !     - Default fixed-shift extreme-scale solves (STPFWD & EIGEN ALNORM)
+  subroutine test_extreme_scale_fpe_safety(dir)
+    character(len=*), intent(in) :: dir
+    integer, parameter :: md_l = 2, mdy_l = 1, ni_l = 1, nd_l = 1, nd1_l = 2
+    integer :: ipiv_d(mdy_l, nd_l), ipiv_b(md_l, nd1_l), ncase
+    real :: B(md_l,md_l,nd1_l), C(md_l,md_l,nd_l), D(mdy_l,mdy_l,nd_l)
+    real :: E(md_l,mdy_l,nd_l), G(mdy_l,md_l,nd_l)
+    real :: BI(md_l,md_l,nd1_l), CI(md_l,md_l,nd_l), DI(mdy_l,mdy_l,nd_l)
+    real :: EI(md_l,mdy_l,nd_l), GI(mdy_l,md_l,nd_l)
+    real :: BB(md_l,md_l,ni_l+1), BC(md_l,md_l,ni_l), BD(mdy_l,mdy_l,ni_l)
+    real :: BE(md_l,mdy_l,ni_l), BG(mdy_l,md_l,ni_l)
+    real :: DX(md_l,nd1_l), DY(mdy_l,nd_l), DIX(md_l,nd1_l), DIY(mdy_l,nd_l)
+    real :: R(md_l,nd1_l), RY(mdy_l,nd_l)
+    real :: X(md_l,nd1_l), Y(mdy_l,nd_l), XOLD(md_l,nd1_l), YOLD(mdy_l,nd_l)
+    real :: alam, alnorm, rnorm, xnorm
+    character(len=512) :: fpath
+    character(len=:), allocatable :: txt
+    external :: PAMERA
+
+    BI = 0.0; CI = 0.0; DI = 1.0; EI = 0.0; GI = 0.0
+    BB = 0.0; BC = 0.0; BD = 0.0; BE = 0.0; BG = 0.0
+    BI(1,1,1) = 2.0; BI(2,2,1) = 2.0
+    BB(1,1,2) = 1.0; BB(2,2,2) = 1.0
+    NITMAX = 150
+    EPSPAM = 1.0e-12
+    lscreen_trp = .false.
+    iunit_16 = 71
+
+    ! (1a) WALF=1e-200, growth=1e200 -> SIGMA_CEIL = -1e200 without g^2 overflow,
+    !      with well-separated stable modes (+2e200, +8e200) above ceiling:
+    BI(1,1,2) = 2.0e200; BI(2,2,2) = 8.0e200
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    DX = 0.0; DY = 0.0; DIX = 0.0; DIY = 0.0; R = 0.0; RY = 0.0
+    X = 0.0; Y = 0.0; XOLD = 0.0; YOLD = 0.0
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.0e-198
+    WALF = 1.0e-200
+    call clear_solver_env()
+    call set_env('TERPS_SOLVER_MODE', 'certified_min')
+    call set_env('TERPS_SIGMA_CEIL_GROWTH', '1.0e200')
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_growth_ovf_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_growth_ovf failed'
+    call require_close_val('fpe_growth_ovf_al0', AL0, -1.0e200, 1.0e-12, 0.0)
+    call require_close_val('fpe_growth_ovf_alam', alam, 2.0e200, 1.0e-7, 0.0)
+    call read_file_text(trim(fpath), txt)
+    call require_substr(txt, 'CERTIFIED_STABLE_ABOVE_CEILING', 'fpe_growth_ovf_cert')
+
+    ! (1b) Same WALF=1e-200, growth=1e200 (-1e200 ceiling) with unresolved
+    !      micro-cluster (-1e-202, -3e-204) 1e200 above ceiling: verifies
+    !      CERTIFIED_STABLE_ABOVE_CEILING + OUTINERTIA before EIGRESID failure!
+    BI(1,1,2) = -1.0e-202; BI(2,2,2) = -3.0e-204
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_growth_ovf_cont_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (.not. lrun_error) error stop 'fpe_growth_ovf_cont expected residual gate'
+    call require_close_val('fpe_growth_ovf_cont_al0', AL0, -1.0e200, 1.0e-12, 0.0)
+    call read_file_text(trim(fpath), txt)
+    call require_order(txt, 'PAMERA CERTIFICATE: STATUS=CERTIFIED_STABLE_ABOVE_CEILING', &
+                       'NUMBER OF NEGATIVE EIGENVALUES =', 'fpe_cont_cert_before_inertia')
+    call require_order(txt, 'NUMBER OF NEGATIVE EIGENVALUES =', &
+                       'PAMERA: RELATIVE EIGEN-RESIDUAL FAILED', 'fpe_cont_inertia_before_err')
+
+    ! (2) WALF=1e200, growth=1e-200 -> SIGMA_CEIL = -1e-200 (< 0, never -0.0!)
+    BI(1,1,2) = -0.5e-200; BI(2,2,2) = 5.0e-200
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.0e-198
+    WALF = 1.0e200
+    call clear_solver_env()
+    call set_env('TERPS_SOLVER_MODE', 'certified_min')
+    call set_env('TERPS_SIGMA_CEIL_GROWTH', '1.0e-200')
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_growth_udf_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_growth_udf failed'
+    if (AL0 >= -0.5e-200) error stop 'fpe_growth_udf underflowed SIGMA_CEIL'
+    call require_close_val('fpe_growth_udf_alam', alam, -0.5e-200, 1.0e-7, 0.0)
+
+    ! (3) WALF=1e200, growth=1e-203 -> SIGMA_CEIL = -1e-206 > -1e-202 (NU=2):
+    !     tests micro-scale certified_enum + geomean underflow + STPFWD overflow!
+    BI(1,1,2) = -1.0e-202; BI(2,2,2) = -3.0e-204
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.0e-195
+    WALF = 1.0e200
+    call clear_solver_env()
+    call set_env('TERPS_SOLVER_MODE', 'certified_enum')
+    call set_env('TERPS_SIGMA_CEIL_GROWTH', '1.0e-203')
+    call set_env('TERPS_ENUM_MAX_ROOTS', '10')
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_micro_enum_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_micro_enum failed'
+    call require_close_val('fpe_micro_alam', alam, -1.0e-202, 1.0e-7, 0.0)
+    call read_file_text(trim(fpath), txt)
+    call require_substr(txt, 'PAMERA SPECTRUM TABLE: ROOTS_REPORTED=2 MAX_ROOTS=10 NU(SIGMA_CEIL)=2', &
+                        'fpe_micro_spec')
+    call require_substr(txt, 'PAMERA CERTIFICATE: STATUS=CERTIFIED_GLOBAL_MIN', &
+                        'fpe_micro_cert')
+
+    ! (4) Macro-scale spectrum (-1e160, -2.5e158), AL0=-1e162 & WALF=1e-155:
+    !     tests geomean overflow (-SQRT(|a|)*SQRT(|b|)), STPFWD underflow scaling,
+    !     and PAMERA_EMIT_SPECTRUM SQRT(|ROOT_LAM|)/SQRT(WALF) overflow guard!
+    BI(1,1,2) = -1.0e160; BI(2,2,2) = -2.5e158
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.0e162
+    WALF = 1.0e-155
+    call clear_solver_env()
+    call set_env('TERPS_SOLVER_MODE', 'certified_enum')
+    call set_env('TERPS_SIGMA_CEIL', '-1.0e155')
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_macro_enum_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_macro_enum failed'
+    call require_close_val('fpe_macro_alam', alam, -1.0e160, 1.0e-7, 0.0)
+    call read_file_text(trim(fpath), txt)
+    call require_substr(txt, 'PAMERA SPECTRUM TABLE: ROOTS_REPORTED=2 MAX_ROOTS=20 NU(SIGMA_CEIL)=2', &
+                        'fpe_macro_spec')
+    call require_substr(txt, 'PAMERA CERTIFICATE: STATUS=CERTIFIED_GLOBAL_MIN', &
+                        'fpe_macro_cert')
+
+    ! (5) Default fixed_shift extreme scales (STPFWD & EIGEN ALNORM safety):
+    call clear_solver_env()
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.05e160
+    WALF = 1.0
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_default_macro_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_default_macro failed'
+    call require_close_val('fpe_def_macro_alam', alam, -1.0e160, 1.0e-7, 0.0)
+
+    BI(1,1,2) = -1.0e-202; BI(2,2,2) = -3.0e-204
+    B = BI; C = CI; D = DI; E = EI; G = GI
+    ipiv_d = 0; ipiv_b = 0
+    AL0 = -1.000001e-202
+    lrun_error = .false.
+    fpath = dir // '/unit_fpe_default_micro_fort.16'
+    open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
+    call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+    close (iunit_16)
+    if (lrun_error) error stop 'fpe_default_micro failed'
+    call require_close_val('fpe_def_micro_alam', alam, -1.0e-202, 1.0e-7, 0.0)
+
+    call clear_solver_env()
+    write (*, '(a)') '  PASS: test_extreme_scale_fpe_safety'
+  end subroutine test_extreme_scale_fpe_safety
 
   ! 5. Full STELLOPT-style in-process retry across solver modes on QAS3.
   subroutine test_inprocess_embedding_modes(dir)

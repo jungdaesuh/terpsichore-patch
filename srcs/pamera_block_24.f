@@ -649,7 +649,7 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer I,J,K,NB_RHS
-      intrinsic min
+      intrinsic MIN, ABS, HUGE, TINY
 C
 C ... Executable Statements ...
 C     RHS blocks are identically zero in vacuum (I > NI_RHS).
@@ -1113,7 +1113,7 @@ C.. Local Scalars ..
 C
 C.. External Calls ..
       external tpr_dgemv
-      intrinsic min
+      intrinsic MIN, ABS, HUGE, TINY
 C
 C ... Executable Statements ...
 C     Compute (DX, DY) = B_rhs * (X, Y) on compressed plasma RHS blocks.
@@ -1404,21 +1404,26 @@ C.. Formal Arguments ..
 C
 C.. Local Scalars ..
       integer J,K
+      real MAX_ABS,VAL_ABS,SSQ,SQRT_SSQ
 C
 C.. Intrinsic Functions ..
-      intrinsic ABS, SQRT
+      intrinsic ABS, HUGE, SQRT
 C
 C ... Executable Statements ...
-C     Deterministic sequential norm accumulation (bit-identical to 4bdb744).
+C     Scan max magnitude first: preserve bit-identical sum(X**2) on
+C     normal scales [1e-140, 1e140], and scale outside to prevent
+C     overflow/underflow when shifts sit very near poles or extreme AL0.
       NORM_OK = .false.
       XNORM = 0.0
+      MAX_ABS = 0.0
       do K = 1,N+1
         do J = 1,M
           if (.not. ieee_is_finite(X(J,K))) then
             XNORM = X(J,K)
             return
           end if
-          XNORM = XNORM + X(J,K)**2
+          VAL_ABS = ABS(X(J,K))
+          if (VAL_ABS .gt. MAX_ABS) MAX_ABS = VAL_ABS
         end do
       end do
       do K = 1,N
@@ -1427,38 +1432,93 @@ C     Deterministic sequential norm accumulation (bit-identical to 4bdb744).
             XNORM = Y(J,K)
             return
           end if
-          XNORM = XNORM + Y(J,K)**2
+          VAL_ABS = ABS(Y(J,K))
+          if (VAL_ABS .gt. MAX_ABS) MAX_ABS = VAL_ABS
         end do
       end do
-      if (.not. ieee_is_finite(XNORM)) return
-      if (XNORM .le. 0.0) return
-      XNORM = SQRT(XNORM)
-      if (.not. ieee_is_finite(XNORM)) return
-      if (XNORM .le. 0.0) return
-      NORM_OK = .true.
+      if (MAX_ABS .le. 0.0) return
 C
-      NXCOMP = 0
-      NYCOMP = 0
-C
-      do K = 1,N+1
-        do J = 1,M
-          X(J,K) = X(J,K) / XNORM
-          if (ABS(ABS(XOLD(J,K))-ABS(X(J,K))) .gt. EPSPAM) then
-            NXCOMP = NXCOMP + 1
-          end if
-          XOLD(J,K) = X(J,K)
+      if (MAX_ABS .ge. 1.0e-140 .and. MAX_ABS .le. 1.0e140) then
+        do K = 1,N+1
+          do J = 1,M
+            XNORM = XNORM + X(J,K)**2
+          end do
         end do
-      end do
-C
-      do K = 1,N
-        do J = 1,MY
-          Y(J,K) = Y(J,K) / XNORM
-          if (ABS(ABS(YOLD(J,K))-ABS(Y(J,K))) .gt. EPSPAM) then
-            NYCOMP = NYCOMP + 1
-          end if
-          YOLD(J,K) = Y(J,K)
+        do K = 1,N
+          do J = 1,MY
+            XNORM = XNORM + Y(J,K)**2
+          end do
         end do
-      end do
+        if (.not. ieee_is_finite(XNORM)) return
+        if (XNORM .le. 0.0) return
+        XNORM = SQRT(XNORM)
+        if (.not. ieee_is_finite(XNORM)) return
+        if (XNORM .le. 0.0) return
+        NORM_OK = .true.
+C
+        NXCOMP = 0
+        NYCOMP = 0
+        do K = 1,N+1
+          do J = 1,M
+            X(J,K) = X(J,K) / XNORM
+            if (ABS(ABS(XOLD(J,K))-ABS(X(J,K))) .gt. EPSPAM) then
+              NXCOMP = NXCOMP + 1
+            end if
+            XOLD(J,K) = X(J,K)
+          end do
+        end do
+        do K = 1,N
+          do J = 1,MY
+            Y(J,K) = Y(J,K) / XNORM
+            if (ABS(ABS(YOLD(J,K))-ABS(Y(J,K))) .gt. EPSPAM) then
+              NYCOMP = NYCOMP + 1
+            end if
+            YOLD(J,K) = Y(J,K)
+          end do
+        end do
+      else
+        SSQ = 0.0
+        do K = 1,N+1
+          do J = 1,M
+            SSQ = SSQ + (X(J,K) / MAX_ABS)**2
+          end do
+        end do
+        do K = 1,N
+          do J = 1,MY
+            SSQ = SSQ + (Y(J,K) / MAX_ABS)**2
+          end do
+        end do
+        if (.not. ieee_is_finite(SSQ)) return
+        if (SSQ .le. 0.0) return
+        SQRT_SSQ = SQRT(SSQ)
+        if (MAX_ABS .le. HUGE(1.0) / SQRT_SSQ) then
+          XNORM = MAX_ABS * SQRT_SSQ
+        else
+          XNORM = HUGE(1.0)
+        end if
+        NORM_OK = .true.
+C
+        NXCOMP = 0
+        NYCOMP = 0
+        do K = 1,N+1
+          do J = 1,M
+            X(J,K) = (X(J,K) / MAX_ABS) / SQRT_SSQ
+            if (ABS(ABS(XOLD(J,K))-ABS(X(J,K))) .gt. EPSPAM) then
+              NXCOMP = NXCOMP + 1
+            end if
+            XOLD(J,K) = X(J,K)
+          end do
+        end do
+        do K = 1,N
+          do J = 1,MY
+            Y(J,K) = (Y(J,K) / MAX_ABS) / SQRT_SSQ
+            if (ABS(ABS(YOLD(J,K))-ABS(Y(J,K))) .gt. EPSPAM) then
+              NYCOMP = NYCOMP + 1
+            end if
+            YOLD(J,K) = Y(J,K)
+          end do
+        end do
+      end if
       end subroutine stpfwd_core
 CUHS DECK CONTROL
       subroutine CONTROL(BI,CI,DI,EI,GI,DIX,DIY,R,RY,RNORM,XNORM,X,Y,
@@ -1607,6 +1667,7 @@ CUHS DECK OUTEIG
       real CERT_TOL
       logical UNIQUE_BELOW
       character(len=32) INERTIA_STATUS,S_ALAM,S_AL0,S_NEGEIG
+      external PAMERA_FMT_SCI
       intrinsic ABS, ADJUSTL, HUGE, SIGN, TRIM
  100  format (
      &'1',/1x,'EIGENVALUE SHIFT              =',1pe15.5,//1x,
@@ -1669,8 +1730,8 @@ C
       else
         INERTIA_STATUS = 'LOWER_BOUND_CONSISTENT'
       end if
-      write (S_ALAM,'(1pe16.8)') ALAM
-      write (S_AL0,'(1pe16.8)') AL0
+      call PAMERA_FMT_SCI(ALAM,8,S_ALAM)
+      call PAMERA_FMT_SCI(AL0,8,S_AL0)
       write (S_NEGEIG,'(i0)') NEGEIG
  148  format (1x,'PAMERA INERTIA CHECK: STATUS=',a,' ALAM=',a,
      &        ' AL0=',a,' NEGEIG=',a)
@@ -1709,7 +1770,7 @@ C.. Local Arrays ..
 C
 C.. External Calls ..
       external tpr_dgemv
-      intrinsic min
+      intrinsic MIN, ABS, HUGE, TINY
 C
 C ... Executable Statements ...
 C     COMPUTE RAYLEIGH QUOTIENT ALAM = (X^T A X) / (X^T B X)
@@ -1847,12 +1908,21 @@ C
         ALAM = 0.0
       end if
 C
-C     CALCULATE ALNORM
+C     CALCULATE ALNORM (overflow-safe on subnormal XNORM or huge AL0)
 C
-      ZAL = 1.0 / XNORM
-      ALNORM = AL0 + ZAL
-      if (ALAM .lt. AL0) then
-        ALNORM = AL0 - ZAL
+      if (XNORM .gt. 2.0 * TINY(1.0) .and.
+     &    ABS(AL0) .lt. 0.25 * HUGE(1.0)) then
+        ZAL = 1.0 / XNORM
+        if (ZAL .lt. 0.25 * HUGE(1.0)) then
+          ALNORM = AL0 + ZAL
+          if (ALAM .lt. AL0) then
+            ALNORM = AL0 - ZAL
+          end if
+        else
+          ALNORM = ALAM
+        end if
+      else
+        ALNORM = ALAM
       end if
       end subroutine eigen
 C     EIGRESID returns two receipts for the original generalized
@@ -2598,7 +2668,8 @@ C
       integer :: MSTAT,MLEN,CSTAT,CLEN,GSTAT,GLEN,KSTAT,KLEN
       logical :: HAS_CEIL,HAS_GROWTH,PARSE_OK
       real :: LOG_SIG,LOG_HUGE,LOG_TINY
-      external PAMERA_PARSE_STRICT_INT, PAMERA_PARSE_STRICT_REAL
+      external PAMERA_FMT_SCI, PAMERA_PARSE_STRICT_INT,
+     &         PAMERA_PARSE_STRICT_REAL
       intrinsic ABS, ADJUSTL, HUGE, LEN_TRIM, LOG, SQRT, TINY, TRIM
 C
       SOLVER_MODE = 0
@@ -2688,6 +2759,12 @@ C
      &      'TERPS_SIGMA_CEIL must be strictly negative')
           return
         end if
+        if (SIGMA_CEIL .gt. -100.0 * TINY(1.0) .or.
+     &      ABS(SIGMA_CEIL) .gt. 0.05 * HUGE(1.0)) then
+          call tpr_input_error(
+     &      'TERPS_SIGMA_CEIL out of representable solver range')
+          return
+        end if
         if (.not. ieee_is_finite(WALF)) then
           call tpr_input_error('WALF normalization is not finite')
           return
@@ -2695,16 +2772,18 @@ C
         if (WALF .lt. 0.0) then
           call tpr_input_error('WALF normalization must be positive')
           return
-        else if (WALF .gt. 0.0) then
+        else if (WALF .ge. TINY(1.0)) then
           LOG_SIG = LOG(ABS(SIGMA_CEIL)) - LOG(WALF)
-          if (LOG_SIG .ge. LOG_HUGE) then
-            call tpr_input_error('TERPS_SIGMA_CEIL/WALF overflows')
-            return
-          else if (LOG_SIG .le. LOG_TINY) then
+          if (LOG_SIG .ge. LOG_HUGE - 2.0) then
+            CEIL_GROWTH = SQRT(ABS(SIGMA_CEIL)) / SQRT(WALF)
+          else if (LOG_SIG .le. LOG_TINY + 2.0) then
             CEIL_GROWTH = 0.0
           else
             CEIL_GROWTH = SQRT(ABS(SIGMA_CEIL) / WALF)
           end if
+        else if (WALF .gt. 0.0) then
+          call tpr_input_error('WALF normalization is subnormal')
+          return
         else
           CEIL_GROWTH = 0.0
         end if
@@ -2719,25 +2798,34 @@ C
      &      'TERPS_SIGMA_CEIL_GROWTH must be strictly positive')
           return
         end if
+        if (CEIL_GROWTH .lt. TINY(1.0)) then
+          call tpr_input_error(
+     &      'TERPS_SIGMA_CEIL_GROWTH out of representable range')
+          return
+        end if
         if (.not. ieee_is_finite(WALF)) then
           call tpr_input_error(
      &      'WALF must be finite and positive for '//
      &      'TERPS_SIGMA_CEIL_GROWTH')
           return
         end if
-        if (WALF .le. 0.0) then
+        if (WALF .lt. TINY(1.0)) then
           call tpr_input_error(
      &      'WALF must be finite and positive for '//
      &      'TERPS_SIGMA_CEIL_GROWTH')
           return
         end if
         LOG_SIG = 2.0 * LOG(CEIL_GROWTH) + LOG(WALF)
-        if (LOG_SIG .ge. LOG_HUGE .or. LOG_SIG .le. LOG_TINY) then
+        if (LOG_SIG .ge. LOG(0.05 * HUGE(1.0)) .or.
+     &      LOG_SIG .le. LOG_TINY + 6.0) then
           call tpr_input_error(
      &      'TERPS_SIGMA_CEIL_GROWTH out of representable range')
           return
         end if
-        SIGMA_CEIL = -(CEIL_GROWTH * CEIL_GROWTH) * WALF
+C       Associate as -g*(g*WALF): since log(g)+log(WALF) =
+C       0.5*(LOG_SIG + log(WALF)), intermediate g*WALF is strictly
+C       inside (TINY, HUGE) even when g^2 alone overflows/underflows!
+        SIGMA_CEIL = -CEIL_GROWTH * (CEIL_GROWTH * WALF)
       end if
 C
       if (SOLVER_MODE .eq. 2) then
@@ -2764,8 +2852,8 @@ C
         end if
       end if
 C
-      write (S_SIG,'(1pe16.8)') SIGMA_CEIL
-      write (S_GRW,'(1pe16.8)') CEIL_GROWTH
+      call PAMERA_FMT_SCI(SIGMA_CEIL,8,S_SIG)
+      call PAMERA_FMT_SCI(CEIL_GROWTH,8,S_GRW)
  1000 format (' TERPSICHORE COMPAT: TERPS_SOLVER_MODE=',a,
      &        ' active SIGMA_CEIL=',a,' (growth ',a,')')
       write (iunit_16,1000) TRIM(MODE_STR),TRIM(ADJUSTL(S_SIG)),
@@ -2898,14 +2986,20 @@ C
       logical :: QUIET_TRY
       real :: BASE_STEP,SCALE_MULT
       external REDUCTX_CORE, REDUCTY_CORE, SHIFT_FROM_UNSHIFTED
-      intrinsic ABS, MAX
+      intrinsic ABS, HUGE, MAX, MOD, TINY
 C
       SIGMA_USED = SIGMA_REQ
       NNEG_OUT = -1
       NXP_OUT = 0
       NYP_OUT = 0
       OK_OUT = .false.
-      BASE_STEP = MAX(1.0e-11 * ABS(SIGMA_REQ), 1.0e-15)
+      if (SIGMA_REQ .eq. 0.0) then
+        BASE_STEP = 1.0e-15
+      else if (ABS(SIGMA_REQ) .gt. 0.01 * HUGE(1.0)) then
+        BASE_STEP = 1.0e-12 * ABS(SIGMA_REQ)
+      else
+        BASE_STEP = MAX(1.0e-11 * ABS(SIGMA_REQ), 100.0 * TINY(1.0))
+      end if
 C
       do RETRY = 1,MAX_RETRY
         QUIET_TRY = (RETRY .lt. MAX_RETRY)
@@ -2950,8 +3044,51 @@ C
       lrun_error = .true.
       end subroutine eval_inertia_safe
 C
+C     PAMERA_FMT_SCI formats scientific floats preserving exact 2-digit
+C     exponents in [1e-98, 1e99) while using explicit 3-digit E±ddd
+C     outside that band so extreme IEEE-754 exponents never drop 'E'.
+C
+      subroutine PAMERA_FMT_SCI(VAL,NDEC,S_OUT)
+      implicit none
+      real, intent(in) :: VAL
+      integer, intent(in) :: NDEC
+      character(len=*), intent(out) :: S_OUT
+      real :: AVAL
+      logical :: TWO_DIG
+      intrinsic ABS
+C
+      AVAL = ABS(VAL)
+      TWO_DIG = (VAL .eq. 0.0 .or.
+     &           (AVAL .ge. 1.0e-98 .and. AVAL .lt. 1.0e99))
+      if (NDEC .eq. 10) then
+        if (TWO_DIG) then
+          write (S_OUT,'(1pe18.10)') VAL
+        else
+          write (S_OUT,'(1pe19.10e3)') VAL
+        end if
+      else if (NDEC .eq. 8) then
+        if (TWO_DIG) then
+          write (S_OUT,'(1pe16.8)') VAL
+        else
+          write (S_OUT,'(1pe17.8e3)') VAL
+        end if
+      else if (NDEC .eq. 6) then
+        if (TWO_DIG) then
+          write (S_OUT,'(1pe14.6)') VAL
+        else
+          write (S_OUT,'(1pe15.6e3)') VAL
+        end if
+      else
+        if (TWO_DIG) then
+          write (S_OUT,'(1pe12.4)') VAL
+        else
+          write (S_OUT,'(1pe13.4e3)') VAL
+        end if
+      end if
+      end subroutine pamera_fmt_sci
+C
 C     PAMERA_EMIT_CERT prints the single-line Sylvester certificate
-C     (disjoint from the downstream reader regexes).
+C     (disjoint from the downstream parser regexes).
 C
       subroutine PAMERA_EMIT_CERT(CERT_STATUS,LAM_VAL,DELTA_VAL,
      &                            NU_LO,NU_HI,NU_CEIL,NFACTS,WALL_S)
@@ -2961,10 +3098,11 @@ C
       real, intent(in) :: LAM_VAL,DELTA_VAL,WALL_S
       integer, intent(in) :: NU_LO,NU_HI,NU_CEIL,NFACTS
       character(len=32) :: S_LAM,S_DEL,S_NULO,S_NUHI,S_NUCL,S_NF,S_WS
+      external PAMERA_FMT_SCI
       intrinsic ADJUSTL, TRIM
 C
-      write (S_LAM,'(1pe18.10)') LAM_VAL
-      write (S_DEL,'(1pe14.6)') DELTA_VAL
+      call PAMERA_FMT_SCI(LAM_VAL,10,S_LAM)
+      call PAMERA_FMT_SCI(DELTA_VAL,6,S_DEL)
       write (S_NULO,'(i0)') NU_LO
       write (S_NUHI,'(i0)') NU_HI
       write (S_NUCL,'(i0)') NU_CEIL
@@ -3002,10 +3140,11 @@ C
       real, intent(in) :: ROOT_LAM(*),ROOT_RELRES(*),ROOT_LO(*),
      &                    ROOT_HI(*)
       integer :: IR
-      real :: GRW_VAL,SGN_L
+      real :: GRW_VAL,SGN_L,LOG_R
       character(len=32) :: S_NR,S_MK,S_NC,S_IDX,S_LAM,S_GRW,S_MUL
       character(len=32) :: S_REL,S_LO,S_HI
-      intrinsic ABS, ADJUSTL, SIGN, SQRT, TRIM
+      external PAMERA_FMT_SCI
+      intrinsic ABS, ADJUSTL, HUGE, LOG, SIGN, SQRT, TINY, TRIM
 C
       write (S_NR,'(i0)') N_ROOTS
       write (S_MK,'(i0)') MAX_K
@@ -3026,18 +3165,26 @@ C
         GRW_VAL = 0.0
         if (ieee_is_finite(WALF) .and. ieee_is_finite(ROOT_LAM(IR)))
      &  then
-          if (WALF .gt. 0.0) then
+          if (WALF .ge. TINY(1.0) .and.
+     &        ABS(ROOT_LAM(IR)) .ge. TINY(1.0)) then
             SGN_L = SIGN(1.0,ROOT_LAM(IR))
-            GRW_VAL = -SGN_L * SQRT(ABS(ROOT_LAM(IR)) / WALF)
+            LOG_R = LOG(ABS(ROOT_LAM(IR))) - LOG(WALF)
+            if (LOG_R .le. LOG(TINY(1.0)) + 2.0) then
+              GRW_VAL = 0.0
+            else if (LOG_R .ge. LOG(HUGE(1.0)) - 2.0) then
+              GRW_VAL = -SGN_L * (SQRT(ABS(ROOT_LAM(IR))) / SQRT(WALF))
+            else
+              GRW_VAL = -SGN_L * SQRT(ABS(ROOT_LAM(IR)) / WALF)
+            end if
           end if
         end if
         write (S_IDX,'(i0)') IR
-        write (S_LAM,'(1pe18.10)') ROOT_LAM(IR)
-        write (S_GRW,'(1pe16.8)') GRW_VAL
+        call PAMERA_FMT_SCI(ROOT_LAM(IR),10,S_LAM)
+        call PAMERA_FMT_SCI(GRW_VAL,8,S_GRW)
         write (S_MUL,'(i0)') ROOT_MULT(IR)
-        write (S_REL,'(1pe12.4)') ROOT_RELRES(IR)
-        write (S_LO,'(1pe16.8)') ROOT_LO(IR)
-        write (S_HI,'(1pe16.8)') ROOT_HI(IR)
+        call PAMERA_FMT_SCI(ROOT_RELRES(IR),4,S_REL)
+        call PAMERA_FMT_SCI(ROOT_LO(IR),8,S_LO)
+        call PAMERA_FMT_SCI(ROOT_HI(IR),8,S_HI)
         write (iunit_16,1010) TRIM(ADJUSTL(S_IDX)),
      &    TRIM(ADJUSTL(S_LAM)),TRIM(ADJUSTL(S_GRW)),
      &    TRIM(ADJUSTL(S_MUL)),TRIM(ADJUSTL(S_REL)),
@@ -3051,17 +3198,87 @@ C
       end do
       end subroutine pamera_emit_spectrum
 C
+C     PAMERA_SAFE_MID computes geometric/arithmetic bracket midpoints
+C     without overflow or underflow across all normal IEEE-754 scales.
+C
+      real function PAMERA_SAFE_MID(A_LO,B_HI)
+      implicit none
+      real, intent(in) :: A_LO,B_HI
+      real :: ABS_A,ABS_B
+      intrinsic ABS, HUGE, SQRT
+      if (A_LO .lt. 0.0 .and. B_HI .lt. 0.0) then
+        ABS_A = ABS(A_LO)
+        ABS_B = ABS(B_HI)
+        if (ABS_B .le. 0.25 * HUGE(1.0)) then
+          if (ABS_A .gt. 4.0 * ABS_B) then
+            PAMERA_SAFE_MID = -SQRT(ABS_A) * SQRT(ABS_B)
+            return
+          end if
+        else if (0.25 * ABS_A .gt. ABS_B) then
+          PAMERA_SAFE_MID = -SQRT(ABS_A) * SQRT(ABS_B)
+          return
+        end if
+      end if
+      PAMERA_SAFE_MID = 0.5 * A_LO + 0.5 * B_HI
+      end function pamera_safe_mid
+C
+C     PAMERA_SAFE_ALNORM computes AL0 +/- 1/XNORM without overflow when
+C     XNORM is subnormal or |AL0| is near HUGE.
+C
+      real function PAMERA_SAFE_ALNORM(AL0_V,ALAM_V,XNORM_V)
+      implicit none
+      real, intent(in) :: AL0_V,ALAM_V,XNORM_V
+      real :: ZAL
+      intrinsic ABS, HUGE, TINY
+      if (XNORM_V .gt. 2.0 * TINY(1.0) .and.
+     &    ABS(AL0_V) .lt. 0.25 * HUGE(1.0)) then
+        ZAL = 1.0 / XNORM_V
+        if (ZAL .lt. 0.25 * HUGE(1.0)) then
+          PAMERA_SAFE_ALNORM = AL0_V + ZAL
+          if (ALAM_V .lt. AL0_V) PAMERA_SAFE_ALNORM = AL0_V - ZAL
+          return
+        end if
+      end if
+      PAMERA_SAFE_ALNORM = ALAM_V
+      end function pamera_safe_alnorm
+C
+C     PAMERA_SAFE_DELTA computes the additive two-sided certificate
+C     half-width max(1e-4*|ALAM|, 10*|ALAM|*RELRESID, floor) safely
+C     across extreme scales (preserving exact 1e-12 floor for normal
+C     ceilings |SIG_CEIL| >= 1e-11, scaling below, capping near HUGE).
+C
+      real function PAMERA_SAFE_DELTA(ALAM_V,RELRES_V,SIG_CEIL_V)
+      implicit none
+      real, intent(in) :: ALAM_V,RELRES_V,SIG_CEIL_V
+      real :: ABS_L,REL_CLAMP,TERM_R,FLOOR_D
+      intrinsic ABS, HUGE, MAX, MIN, TINY
+      ABS_L = ABS(ALAM_V)
+      if (ABS_L .gt. 0.05 * HUGE(1.0)) then
+        PAMERA_SAFE_DELTA = MIN(0.01 * ABS_L,
+     &                          MAX(0.0, 0.98 * HUGE(1.0) - ABS_L))
+        return
+      end if
+      REL_CLAMP = MIN(MAX(RELRES_V, 0.0), 1.0)
+      TERM_R = 10.0 * (REL_CLAMP * ABS_L)
+      if (ABS(SIG_CEIL_V) .ge. 1.0e-11) then
+        FLOOR_D = 1.0e-12
+      else
+        FLOOR_D = MAX(0.01 * ABS(SIG_CEIL_V), 100.0 * TINY(1.0))
+      end if
+      PAMERA_SAFE_DELTA = MAX(1.0e-4 * ABS_L, TERM_R, FLOOR_D)
+      end function pamera_safe_delta
+C
 C     PAMERA_CERTIFIED implements TERPS_SOLVER_MODE=certified_min (1)
 C     and certified_enum (2):
 C       1. Ceiling check at SIGMA_CEIL (< 0): if NU(SIGMA_CEIL) == 0,
-C          polishes from SIGMA_CEIL and emits CERTIFIED_STABLE_ABOVE_CEILING
-C          (even before OUTINERTIA + failure text if continuum stalls).
-C       2. Downward quadrupling + Sylvester inertia bisection + lower-bound
-C          polish (strictly restoring sig_lo NEGEIG==0 factor) + additive
+C          polishes from SIGMA_CEIL and emits CERTIFIED_STABLE_ABOVE_
+C          CEILING (even before OUTINERTIA + failure text on stall).
+C       2. Downward quadrupling + Sylvester inertia bisection + lower
+C          bound polish (restoring sig_lo NEGEIG==0 factor) + additive
 C          two-sided certificate NU(ALAM-delta)==0 & NU(ALAM+delta)>=1.
 C       3. In certified_enum, slices [sig_lo_global, SIGMA_CEIL] in
 C          ascending order up to ENUM_MAX_ROOTS roots/clusters, emits
-C          PAMERA SPECTRUM TABLE:, and publishes root #1 once via OUTPUT.
+C          PAMERA SPECTRUM TABLE:, and publishes root #1 via OUTPUT.
 C
       subroutine PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,ENUM_MAX_ROOTS,
      &                            B,C,D,E,G,BB,BC,BD,BE,BG,
@@ -3110,7 +3327,8 @@ C
       real :: TOL_TIGHT,TOL_ISO,GAP_PREV,PREV_HI,A_CUR,B_CUR
       real :: MID_CUR,MID_USED,A_USED,BRK_PAD,WALL_S
       real :: ALAM_1,XNORM_1,RNORM_1,RELRESID_1,RELGATE_1
-      real :: RELRESID,RELGATE
+      real :: RELRESID,RELGATE,CEIL_STEP10
+      real :: PAMERA_SAFE_ALNORM,PAMERA_SAFE_DELTA,PAMERA_SAFE_MID
       integer, allocatable :: STK_NUA(:),STK_NUB(:),ROOT_MULT(:)
       real, allocatable :: STK_A(:),STK_B(:)
       real, allocatable :: ROOT_LAM(:),ROOT_RELRES(:)
@@ -3118,8 +3336,9 @@ C
       real, allocatable :: X_ROOT1(:,:),Y_ROOT1(:,:)
       external EIGEN, EIGRESID_SYM, EVAL_INERTIA_SAFE, INITX0_CORE,
      &         OUTINERTIA, OUTPUT, PAMERA_EMIT_CERT,
-     &         PAMERA_EMIT_SPECTRUM, REDX, REDY, SOLVEX, SOLVEY,
-     &         STPFWD_CORE, UBXRHS
+     &         PAMERA_EMIT_SPECTRUM, PAMERA_SAFE_ALNORM,
+     &         PAMERA_SAFE_DELTA, PAMERA_SAFE_MID, REDX, REDY, SOLVEX,
+     &         SOLVEY, STPFWD_CORE, UBXRHS
       intrinsic ABS, HUGE, MAX, MIN, MOD, REAL, SQRT, TINY
 C
       call system_clock(count=CLK_START,count_rate=CLK_RATE)
@@ -3268,8 +3487,7 @@ C
           goto 999
         end if
 C
-        DELTA_CERT = MAX(1.0e-4 * ABS(ALAM),
-     &                   10.0 * ABS(ALAM) * RELRESID, 1.0e-12)
+        DELTA_CERT = PAMERA_SAFE_DELTA(ALAM,RELRESID,SIG_CEIL_USED)
         SIG_CERT_LO = ALAM - DELTA_CERT
         SIG_CERT_HI = ALAM + DELTA_CERT
         if (SIG_CERT_LO .le. SIG_CEIL_USED) then
@@ -3293,8 +3511,7 @@ C
         NEGEIG = 0
         NXPNEG = NXP_CEIL
         NYPNEG = NYP_CEIL
-        ALNORM = AL0 + 1.0 / XNORM
-        if (ALAM .lt. AL0) ALNORM = AL0 - 1.0 / XNORM
+        ALNORM = PAMERA_SAFE_ALNORM(AL0,ALAM,XNORM)
         call system_clock(count=CLK_END)
         WALL_S = 0.0
         if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
@@ -3307,15 +3524,20 @@ C
       end if
 C
 C     Stage 2: NNEG_CEIL >= 1 unstable eigenvalues exist below ceiling.
-C     Bracket lambda_min in [SIG_LO_1, SIG_HI_1) via downward quadrupling
-C     while preserving tightened SIG_HI_1.
+C     Bracket lambda_min in [SIG_LO_1, SIG_HI_1) via downward
+C     quadrupling while preserving tightened SIG_HI_1.
 C
       SIG_HI_1 = SIG_CEIL_USED
       NNEG_HI_1 = NNEG_CEIL
       if (AL0_ORIG .lt. SIG_CEIL_USED) then
         SIG_LO_GLOB = AL0_ORIG
       else
-        SIG_LO_GLOB = MIN(AL0_ORIG, -1.0e-2, 10.0 * SIG_CEIL_USED)
+        if (ABS(SIG_CEIL_USED) .le. 0.05 * HUGE(1.0)) then
+          CEIL_STEP10 = 10.0 * SIG_CEIL_USED
+        else
+          CEIL_STEP10 = -0.5 * HUGE(1.0)
+        end if
+        SIG_LO_GLOB = MIN(AL0_ORIG, -1.0e-2, CEIL_STEP10)
       end if
       call EVAL_INERTIA_SAFE(SIG_LO_GLOB,SIG_LO_USED,NNEG_LO,
      &                       NXP_LO,NYP_LO,TOTAL_FACTS,FACT_OK,
@@ -3337,7 +3559,7 @@ C
         end if
         SIG_HI_1 = SIG_LO_GLOB
         NNEG_HI_1 = NNEG_LO
-        if (ABS(SIG_LO_GLOB) .gt. 0.25 * HUGE(1.0)) exit
+        if (ABS(SIG_LO_GLOB) .gt. 0.05 * HUGE(1.0)) exit
         SIG_LO_GLOB = 4.0 * SIG_LO_GLOB
         N_EXPAND = N_EXPAND + 1
         call EVAL_INERTIA_SAFE(SIG_LO_GLOB,SIG_LO_USED,NNEG_LO,
@@ -3376,20 +3598,15 @@ C
         do ITER_B = 1,MAX_BISECT
           if (ATTEMPT .eq. 1) then
             TOL_TIGHT = MAX(1.0e-6 * MAX(ABS(SIG_LO_1),ABS(SIG_HI_1)),
-     &                      1.0e-14)
+     &                      100.0 * TINY(1.0))
             if (NNEG_HI_1 .eq. 1 .and.
      &          ABS(SIG_HI_1 - SIG_LO_1) .le. 0.10 * ABS(SIG_HI_1)) exit
           else
             TOL_TIGHT = MAX(1.0e-9 * MAX(ABS(SIG_LO_1),ABS(SIG_HI_1)),
-     &                      1.0e-15)
+     &                      100.0 * TINY(1.0))
           end if
           if (ABS(SIG_HI_1 - SIG_LO_1) .le. TOL_TIGHT) exit
-          if (SIG_LO_1 .lt. 0.0 .and. SIG_HI_1 .lt. 0.0 .and.
-     &        SIG_LO_1 / SIG_HI_1 .gt. 4.0) then
-            SIG_MID = -SQRT(ABS(SIG_LO_1) * ABS(SIG_HI_1))
-          else
-            SIG_MID = 0.5 * (SIG_LO_1 + SIG_HI_1)
-          end if
+          SIG_MID = PAMERA_SAFE_MID(SIG_LO_1,SIG_HI_1)
           if (SIG_MID .le. SIG_LO_1 .or. SIG_MID .ge. SIG_HI_1) exit
           call EVAL_INERTIA_SAFE(SIG_MID,SIG_MID_USED,NNEG_MID,
      &                           NXP_MID,NYP_MID,TOTAL_FACTS,FACT_OK,
@@ -3460,10 +3677,11 @@ C
             SIG_TRIAL = SIG_LO_1
             if (ieee_is_finite(ALAM)) then
               if (ALAM .gt. SIG_LO_1 .and. ALAM .lt. SIG_HI_1) then
-                SIG_TRIAL = 0.5 * (SIG_LO_1 + ALAM)
+                SIG_TRIAL = 0.5 * SIG_LO_1 + 0.5 * ALAM
               else if (IK .gt. 8 .and. ABS(SIG_HI_1 - SIG_LO_1) .gt.
-     &                 MAX(1.0e-11 * ABS(SIG_HI_1), 1.0e-15)) then
-                SIG_TRIAL = 0.5 * (SIG_LO_1 + SIG_HI_1)
+     &                 MAX(1.0e-11 * ABS(SIG_HI_1),
+     &                     100.0 * TINY(1.0))) then
+                SIG_TRIAL = 0.5 * SIG_LO_1 + 0.5 * SIG_HI_1
               end if
             end if
             if (SIG_TRIAL .gt. SIG_LO_1 .and.
@@ -3576,8 +3794,7 @@ C
           goto 999
         end if
 C
-        DELTA_CERT = MAX(1.0e-4 * ABS(ALAM),
-     &                   10.0 * ABS(ALAM) * RELRESID, 1.0e-12)
+        DELTA_CERT = PAMERA_SAFE_DELTA(ALAM,RELRESID,SIG_CEIL_USED)
         SIG_CERT_LO = ALAM - DELTA_CERT
         SIG_CERT_HI = ALAM + DELTA_CERT
         call EVAL_INERTIA_SAFE(SIG_CERT_LO,SIG_CERT_LO_U,NNEG_CERT_LO,
@@ -3654,21 +3871,18 @@ C
           MULT_CUR = NU_B - NU_A
           if (MULT_CUR .le. 0) cycle
 C
-          TOL_TIGHT = MAX(1.0e-6 * MAX(ABS(A_CUR),ABS(B_CUR)), 1.0e-14)
+          TOL_TIGHT = MAX(1.0e-6 * MAX(ABS(A_CUR),ABS(B_CUR)),
+     &                    100.0 * TINY(1.0))
           GAP_PREV = MAX(A_CUR - PREV_HI, 0.0)
-          TOL_ISO = MIN(MAX(0.05 * MAX(ABS(A_CUR),ABS(B_CUR)), 1.0e-14),
+          TOL_ISO = MIN(MAX(0.05 * MAX(ABS(A_CUR),ABS(B_CUR)),
+     &                      100.0 * TINY(1.0)),
      &                  MAX(0.25 * GAP_PREV, TOL_TIGHT))
           IS_TIGHT = (ABS(B_CUR - A_CUR) .le. TOL_TIGHT)
           IS_ISO = (MULT_CUR .eq. 1 .and.
      &              ABS(B_CUR - A_CUR) .le. TOL_ISO)
 C
           if (.not. (IS_TIGHT .or. IS_ISO)) then
-            if (A_CUR .lt. 0.0 .and. B_CUR .lt. 0.0 .and.
-     &          A_CUR / B_CUR .gt. 4.0) then
-              MID_CUR = -SQRT(ABS(A_CUR) * ABS(B_CUR))
-            else
-              MID_CUR = 0.5 * (A_CUR + B_CUR)
-            end if
+            MID_CUR = PAMERA_SAFE_MID(A_CUR,B_CUR)
             if (MID_CUR .le. A_CUR .or. MID_CUR .ge. B_CUR) then
               IS_TIGHT = .true.
             else
@@ -3744,15 +3958,19 @@ C
             call EIGRESID_SYM(BI,CI,DI,EI,GI,BB,BC,BD,BE,BG,ALAM,X,Y,
      &                        R,RY,RNORM,RELRESID,RELGATE,RESIDUAL_OK,
      &                        MD,ND,ND1,MDY,NI_RHS)
-            BRK_PAD = MAX(10.0 * ABS(ALAM) * MIN(RELRESID,1.0),
-     &                    TOL_TIGHT)
+            if (ABS(ALAM) .le. 0.05 * HUGE(1.0)) then
+              BRK_PAD = MAX(10.0 * (MIN(RELRESID,1.0) * ABS(ALAM)),
+     &                      TOL_TIGHT)
+            else
+              BRK_PAD = TOL_TIGHT
+            end if
             if (RESIDUAL_OK .and. ALAM .ge. A_CUR - BRK_PAD .and.
      &          ALAM .le. B_CUR + BRK_PAD) then
               GOT_CLEAN = .true.
             end if
           end if
           if (.not. GOT_CLEAN .and. .not. IS_TIGHT) then
-            MID_CUR = 0.5 * (A_CUR + B_CUR)
+            MID_CUR = 0.5 * A_CUR + 0.5 * B_CUR
             if (MID_CUR .gt. A_CUR .and. MID_CUR .lt. B_CUR) then
               call EVAL_INERTIA_SAFE(MID_CUR,MID_USED,NU_MID,
      &                               NXP_TMP,NYP_TMP,TOTAL_FACTS,
@@ -3789,7 +4007,7 @@ C
             ROOT_LAM(N_ROOTS) = ALAM
             ROOT_RELRES(N_ROOTS) = RELRESID
           else
-            ROOT_LAM(N_ROOTS) = 0.5 * (A_CUR + B_CUR)
+            ROOT_LAM(N_ROOTS) = 0.5 * A_CUR + 0.5 * B_CUR
             ROOT_RELRES(N_ROOTS) = 0.5 * ABS(B_CUR - A_CUR) /
      &        MAX(ABS(ROOT_LAM(N_ROOTS)), TINY(1.0))
           end if
@@ -3818,8 +4036,7 @@ C
       NYPNEG = NYP_LO_1
       NXCOMP = 0
       NYCOMP = 0
-      ALNORM = AL0 + 1.0 / XNORM
-      if (ALAM .lt. AL0) ALNORM = AL0 - 1.0 / XNORM
+      ALNORM = PAMERA_SAFE_ALNORM(AL0,ALAM,XNORM)
       call system_clock(count=CLK_END)
       WALL_S = 0.0
       if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
