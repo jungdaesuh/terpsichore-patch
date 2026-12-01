@@ -78,15 +78,17 @@ if ! (
 fi
 cat "$fortran_run_dir/driver_stdout.txt"
 
-python3 "$test_dir/check_solver_certified.py" "$repo_root" "$solver" "$scratch_dir"
-
-# Also verify OpenMP 1-thread vs 2-thread invariance on certified_min / certified_enum
+# Build OpenMP solver ahead of check_solver_certified.py so both live ST01
+# enum verification and t=1 vs t=2 thread-determinism checks use it.
 build_omp="$scratch_dir/srcs_omp"
 mkdir -p "$build_omp"
 cp -R "$source_dir/." "$build_omp/"
 make -C "$build_omp" clean >/dev/null
-make -C "$build_omp" USE_OPENMP=1 tpr_ap.x >/dev/null
+make -C "$build_omp" -j4 USE_OPENMP=1 tpr_ap.x >/dev/null
 
+python3 "$test_dir/check_solver_certified.py" "$repo_root" "$solver" "$scratch_dir" "$build_omp/tpr_ap.x"
+
+# Verify OpenMP 1-thread vs 2-thread invariance on certified_enum outputs & JSON
 for t in 1 2; do
   omp_case="$scratch_dir/omp_t$t"
   mkdir -p "$omp_case"
@@ -99,11 +101,15 @@ for t in 1 2; do
   sed -e '/^ Timing in /d' -e '/^ Total running time/d' \
       -e 's/WALL_S=[^ ]*/WALL_S=REDACTED/' "$omp_case/stdout.txt" >"$omp_case/stdout.norm"
   sed -e 's/WALL_S=[^ ]*/WALL_S=REDACTED/' "$omp_case/fort.16" >"$omp_case/fort.16.norm"
+  sed -e 's/"wall_s": [0-9.]*/"wall_s": 0.000/' \
+      "$omp_case/certified_enum_roots.json" >"$omp_case/certified_enum_roots.json.norm"
 done
 cmp -s "$scratch_dir/omp_t1/stdout.norm" "$scratch_dir/omp_t2/stdout.norm"
 cmp -s "$scratch_dir/omp_t1/fort.16.norm" "$scratch_dir/omp_t2/fort.16.norm"
+cmp -s "$scratch_dir/omp_t1/certified_enum_roots.json.norm" \
+       "$scratch_dir/omp_t2/certified_enum_roots.json.norm"
 cmp -s "$scratch_dir/omp_t1/fort.22" "$scratch_dir/omp_t2/fort.22"
 cmp -s "$scratch_dir/omp_t1/fort.23" "$scratch_dir/omp_t2/fort.23"
-printf '  PASS: OpenMP t=1 vs t=2 byte-identical certified_enum outputs\n'
+printf '  PASS: OpenMP t=1 vs t=2 byte-identical certified_enum outputs & JSON\n'
 
 printf '%s\n' 'Solver certified regressions passed'

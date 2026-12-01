@@ -471,6 +471,7 @@ C.. Local Scalars ..
       integer IK,SOLVER_MODE,ENUM_MAX_ROOTS
       logical ITER_CONVERGED,RESIDUAL_OK
       real RELGATE,RELRESID,SIGMA_CEIL,CEIL_GROWTH
+      character(len=2048) ENUM_JSON_PATH
 C
 C.. External Calls ..
       external CONTROL, EIGEN, EIGRESID_SYM, INITX0, OUTINERTIA,
@@ -495,13 +496,14 @@ C
       RELGATE = 0.0
 C
       call PAMERA_PARSE_ENV(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
-     &                      ENUM_MAX_ROOTS)
+     &                      ENUM_MAX_ROOTS,ENUM_JSON_PATH)
       if (lrun_error) return
 C
       if (lscreen_trp) write (6,*) M, N, MY
 C
       if (SOLVER_MODE .gt. 0) then
-        call PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,ENUM_MAX_ROOTS,
+        call PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
+     &                        ENUM_MAX_ROOTS,ENUM_JSON_PATH,
      &                        B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI,
      &                        IPIV_D,IPIV_B,DX,DY,R,RY,ALAM,ALNORM,
      &                        RNORM,XNORM,X,Y,XOLD,YOLD,MD,ND,ND1,MDY,
@@ -2655,7 +2657,7 @@ C     PAMERA entry into local variables (zero global module state leak),
 C     failing closed via tpr_input_error on any invalid input.
 C
       subroutine PAMERA_PARSE_ENV(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
-     &                            ENUM_MAX_ROOTS)
+     &                            ENUM_MAX_ROOTS,ENUM_JSON_PATH)
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       use COMPAM, only: NITMAX
       use PHYSEQ, only: WALF
@@ -2663,9 +2665,11 @@ C
       implicit none
       integer, intent(out) :: SOLVER_MODE,ENUM_MAX_ROOTS
       real, intent(out) :: SIGMA_CEIL,CEIL_GROWTH
+      character(len=*), intent(out) :: ENUM_JSON_PATH
       character(len=256) :: MODE_RAW,CEIL_RAW,GRW_RAW,MAXK_RAW
+      character(len=2048) :: PATH_RAW
       character(len=32) :: MODE_STR,S_SIG,S_GRW
-      integer :: MSTAT,MLEN,CSTAT,CLEN,GSTAT,GLEN,KSTAT,KLEN
+      integer :: MSTAT,MLEN,CSTAT,CLEN,GSTAT,GLEN,KSTAT,KLEN,PSTAT,PLEN
       logical :: HAS_CEIL,HAS_GROWTH,PARSE_OK
       real :: LOG_SIG,LOG_HUGE,LOG_TINY
       external PAMERA_FMT_SCI, PAMERA_PARSE_STRICT_INT,
@@ -2676,6 +2680,7 @@ C
       SIGMA_CEIL = 0.0
       CEIL_GROWTH = 0.0
       ENUM_MAX_ROOTS = 20
+      ENUM_JSON_PATH = 'certified_enum_roots.json'
 C
       MODE_RAW = ' '
       MLEN = 0
@@ -2849,6 +2854,23 @@ C
      &        'TERPS_ENUM_MAX_ROOTS must be in 1..200')
             return
           end if
+        end if
+        PATH_RAW = ' '
+        PLEN = 0
+        PSTAT = 0
+        call get_environment_variable('TERPS_ENUM_SUMMARY_PATH',
+     &                                PATH_RAW,length=PLEN,status=PSTAT)
+        if (PSTAT .eq. -1 .or. PSTAT .gt. 1) then
+          call tpr_input_error('invalid TERPS_ENUM_SUMMARY_PATH value')
+          return
+        end if
+        if (PSTAT .eq. 0) then
+          if (PLEN .le. 0 .or. LEN_TRIM(PATH_RAW) .le. 0) then
+            call tpr_input_error(
+     &        'TERPS_ENUM_SUMMARY_PATH must not be empty')
+            return
+          end if
+          ENUM_JSON_PATH = ADJUSTL(PATH_RAW)
         end if
       end if
 C
@@ -3049,43 +3071,80 @@ C     exponents in [1e-98, 1e99) while using explicit 3-digit E±ddd
 C     outside that band so extreme IEEE-754 exponents never drop 'E'.
 C
       subroutine PAMERA_FMT_SCI(VAL,NDEC,S_OUT)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
       real, intent(in) :: VAL
       integer, intent(in) :: NDEC
       character(len=*), intent(out) :: S_OUT
-      real :: AVAL
+      real :: VUSE,AVAL
       logical :: TWO_DIG
       intrinsic ABS
 C
-      AVAL = ABS(VAL)
-      TWO_DIG = (VAL .eq. 0.0 .or.
+      VUSE = 0.0
+      if (ieee_is_finite(VAL)) then
+        if (VAL .ne. 0.0) VUSE = VAL
+      end if
+      AVAL = ABS(VUSE)
+      TWO_DIG = (VUSE .eq. 0.0 .or.
      &           (AVAL .ge. 1.0e-98 .and. AVAL .lt. 1.0e99))
-      if (NDEC .eq. 10) then
+      if (NDEC .eq. 14) then
         if (TWO_DIG) then
-          write (S_OUT,'(1pe18.10)') VAL
+          write (S_OUT,'(1pe22.14)') VUSE
         else
-          write (S_OUT,'(1pe19.10e3)') VAL
+          write (S_OUT,'(1pe23.14e3)') VUSE
+        end if
+      else if (NDEC .eq. 10) then
+        if (TWO_DIG) then
+          write (S_OUT,'(1pe18.10)') VUSE
+        else
+          write (S_OUT,'(1pe19.10e3)') VUSE
         end if
       else if (NDEC .eq. 8) then
         if (TWO_DIG) then
-          write (S_OUT,'(1pe16.8)') VAL
+          write (S_OUT,'(1pe16.8)') VUSE
         else
-          write (S_OUT,'(1pe17.8e3)') VAL
+          write (S_OUT,'(1pe17.8e3)') VUSE
         end if
       else if (NDEC .eq. 6) then
         if (TWO_DIG) then
-          write (S_OUT,'(1pe14.6)') VAL
+          write (S_OUT,'(1pe14.6)') VUSE
         else
-          write (S_OUT,'(1pe15.6e3)') VAL
+          write (S_OUT,'(1pe15.6e3)') VUSE
         end if
       else
         if (TWO_DIG) then
-          write (S_OUT,'(1pe12.4)') VAL
+          write (S_OUT,'(1pe12.4)') VUSE
         else
-          write (S_OUT,'(1pe13.4e3)') VAL
+          write (S_OUT,'(1pe13.4e3)') VUSE
         end if
       end if
       end subroutine pamera_fmt_sci
+C
+C     PAMERA_SAFE_GROWTH computes -sign(lambda)*sqrt(|lambda|/WALF)
+C     across extreme IEEE-754 scales without overflow or underflow.
+C
+      real function PAMERA_SAFE_GROWTH(LAM_V,WALF_V)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      implicit none
+      real, intent(in) :: LAM_V,WALF_V
+      real :: SGN_L,LOG_R
+      intrinsic ABS, HUGE, LOG, SIGN, SQRT, TINY
+      PAMERA_SAFE_GROWTH = 0.0
+      if (.not. ieee_is_finite(WALF_V) .or.
+     &    .not. ieee_is_finite(LAM_V)) return
+      if (WALF_V .ge. TINY(1.0) .and. ABS(LAM_V) .ge. TINY(1.0)) then
+        SGN_L = SIGN(1.0,LAM_V)
+        LOG_R = LOG(ABS(LAM_V)) - LOG(WALF_V)
+        if (LOG_R .le. LOG(TINY(1.0)) + 2.0) then
+          PAMERA_SAFE_GROWTH = 0.0
+        else if (LOG_R .ge. LOG(HUGE(1.0)) - 2.0) then
+          PAMERA_SAFE_GROWTH = -SGN_L * (SQRT(ABS(LAM_V)) /
+     &                                   SQRT(WALF_V))
+        else
+          PAMERA_SAFE_GROWTH = -SGN_L * SQRT(ABS(LAM_V) / WALF_V)
+        end if
+      end if
+      end function pamera_safe_growth
 C
 C     PAMERA_EMIT_CERT prints the single-line Sylvester certificate
 C     (disjoint from the downstream parser regexes).
@@ -3129,22 +3188,23 @@ C     PAMERA_EMIT_SPECTRUM prints the certified spectrum-slicing table
 C     for TERPS_SOLVER_MODE=certified_enum without matching §1 regexes.
 C
       subroutine PAMERA_EMIT_SPECTRUM(N_ROOTS,MAX_K,NU_CEIL,ROOT_LAM,
-     &                                ROOT_MULT,ROOT_RELRES,ROOT_LO,
-     &                                ROOT_HI)
-      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-      use PHYSEQ, only: WALF
+     &                                ROOT_GRW,ROOT_MULT,ROOT_RELRES,
+     &                                ROOT_LO,ROOT_HI,ROOT_TOPM,
+     &                                ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKS,
+     &                                ROOT_FWHMC,ROOT_FWHMS)
       use tpr_param, only: iunit_16, lscreen_trp
       implicit none
       integer, intent(in) :: N_ROOTS,MAX_K,NU_CEIL
-      integer, intent(in) :: ROOT_MULT(*)
-      real, intent(in) :: ROOT_LAM(*),ROOT_RELRES(*),ROOT_LO(*),
-     &                    ROOT_HI(*)
+      integer, intent(in) :: ROOT_MULT(*),ROOT_TOPM(5,*),ROOT_TOPN(5,*)
+      real, intent(in) :: ROOT_LAM(*),ROOT_GRW(*),ROOT_RELRES(*)
+      real, intent(in) :: ROOT_LO(*),ROOT_HI(*),ROOT_TOPSH(5,*)
+      real, intent(in) :: ROOT_PEAKS(*),ROOT_FWHMC(*),ROOT_FWHMS(*)
       integer :: IR
-      real :: GRW_VAL,SGN_L,LOG_R
       character(len=32) :: S_NR,S_MK,S_NC,S_IDX,S_LAM,S_GRW,S_MUL
-      character(len=32) :: S_REL,S_LO,S_HI
+      character(len=32) :: S_REL,S_LO,S_HI,S_TM,S_TN,S_SH,S_PS
+      character(len=32) :: S_FC,S_FS
       external PAMERA_FMT_SCI
-      intrinsic ABS, ADJUSTL, HUGE, LOG, SIGN, SQRT, TINY, TRIM
+      intrinsic ADJUSTL, TRIM
 C
       write (S_NR,'(i0)') N_ROOTS
       write (S_MK,'(i0)') MAX_K
@@ -3160,43 +3220,555 @@ C
 C
  1010 format (' PAMERA_ROOT idx=',a,' lambda=',a,' growth=',a,
      &        ' mult=',a,' relresid=',a,' bracket_lo=',a,
-     &        ' bracket_hi=',a)
+     &        ' bracket_hi=',a,' top=(',a,',',a,') share=',a,
+     &        ' peak_s=',a,' fwhm_c=',a,' fwhm_s=',a)
       do IR = 1,N_ROOTS
-        GRW_VAL = 0.0
-        if (ieee_is_finite(WALF) .and. ieee_is_finite(ROOT_LAM(IR)))
-     &  then
-          if (WALF .ge. TINY(1.0) .and.
-     &        ABS(ROOT_LAM(IR)) .ge. TINY(1.0)) then
-            SGN_L = SIGN(1.0,ROOT_LAM(IR))
-            LOG_R = LOG(ABS(ROOT_LAM(IR))) - LOG(WALF)
-            if (LOG_R .le. LOG(TINY(1.0)) + 2.0) then
-              GRW_VAL = 0.0
-            else if (LOG_R .ge. LOG(HUGE(1.0)) - 2.0) then
-              GRW_VAL = -SGN_L * (SQRT(ABS(ROOT_LAM(IR))) / SQRT(WALF))
-            else
-              GRW_VAL = -SGN_L * SQRT(ABS(ROOT_LAM(IR)) / WALF)
-            end if
-          end if
-        end if
         write (S_IDX,'(i0)') IR
         call PAMERA_FMT_SCI(ROOT_LAM(IR),10,S_LAM)
-        call PAMERA_FMT_SCI(GRW_VAL,8,S_GRW)
+        call PAMERA_FMT_SCI(ROOT_GRW(IR),8,S_GRW)
         write (S_MUL,'(i0)') ROOT_MULT(IR)
         call PAMERA_FMT_SCI(ROOT_RELRES(IR),4,S_REL)
         call PAMERA_FMT_SCI(ROOT_LO(IR),8,S_LO)
         call PAMERA_FMT_SCI(ROOT_HI(IR),8,S_HI)
+        write (S_TM,'(i0)') ROOT_TOPM(1,IR)
+        write (S_TN,'(i0)') ROOT_TOPN(1,IR)
+        call PAMERA_FMT_SCI(ROOT_TOPSH(1,IR),6,S_SH)
+        call PAMERA_FMT_SCI(ROOT_PEAKS(IR),6,S_PS)
+        call PAMERA_FMT_SCI(ROOT_FWHMC(IR),6,S_FC)
+        call PAMERA_FMT_SCI(ROOT_FWHMS(IR),6,S_FS)
         write (iunit_16,1010) TRIM(ADJUSTL(S_IDX)),
      &    TRIM(ADJUSTL(S_LAM)),TRIM(ADJUSTL(S_GRW)),
      &    TRIM(ADJUSTL(S_MUL)),TRIM(ADJUSTL(S_REL)),
-     &    TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI))
+     &    TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI)),
+     &    TRIM(ADJUSTL(S_TM)),TRIM(ADJUSTL(S_TN)),
+     &    TRIM(ADJUSTL(S_SH)),TRIM(ADJUSTL(S_PS)),
+     &    TRIM(ADJUSTL(S_FC)),TRIM(ADJUSTL(S_FS))
         if (lscreen_trp) then
           write (6,1010) TRIM(ADJUSTL(S_IDX)),
      &      TRIM(ADJUSTL(S_LAM)),TRIM(ADJUSTL(S_GRW)),
      &      TRIM(ADJUSTL(S_MUL)),TRIM(ADJUSTL(S_REL)),
-     &      TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI))
+     &      TRIM(ADJUSTL(S_LO)),TRIM(ADJUSTL(S_HI)),
+     &      TRIM(ADJUSTL(S_TM)),TRIM(ADJUSTL(S_TN)),
+     &      TRIM(ADJUSTL(S_SH)),TRIM(ADJUSTL(S_PS)),
+     &      TRIM(ADJUSTL(S_FC)),TRIM(ADJUSTL(S_FS))
         end if
       end do
       end subroutine pamera_emit_spectrum
+C
+C     PAMERA_INTERP_WIDTH computes linear-interpolated radial width at
+C     level FRAC * Y_PK around PEAK_I in both grid cells and s(0:NI).
+C
+      subroutine PAMERA_INTERP_WIDTH(Y_ABS,S_LOC,NI_EFF,PEAK_I,Y_PK,
+     &                               FRAC,W_CELLS,W_S)
+      implicit none
+      integer, intent(in) :: NI_EFF,PEAK_I
+      real, intent(in) :: Y_ABS(0:NI_EFF),S_LOC(0:NI_EFF),Y_PK,FRAC
+      real, intent(out) :: W_CELLS,W_S
+      integer :: I_L,I_R
+      real :: THR,DEN,T_F,C_L,C_R,S_L,S_R
+      intrinsic MAX, MIN, REAL
+C
+      W_CELLS = 0.0
+      W_S = 0.0
+      if (NI_EFF .le. 0 .or. Y_PK .le. 0.0) return
+      THR = FRAC * Y_PK
+C
+      I_L = PEAK_I
+      do while (I_L .gt. 0)
+        if (Y_ABS(I_L) .lt. THR) exit
+        I_L = I_L - 1
+      end do
+      if (Y_ABS(I_L) .ge. THR) then
+        C_L = REAL(I_L)
+        S_L = S_LOC(I_L)
+      else
+        DEN = Y_ABS(I_L + 1) - Y_ABS(I_L)
+        if (DEN .gt. 0.0) then
+          T_F = (THR - Y_ABS(I_L)) / DEN
+        else
+          T_F = 0.0
+        end if
+        T_F = MIN(MAX(T_F, 0.0), 1.0)
+        C_L = REAL(I_L) + T_F
+        S_L = S_LOC(I_L) + T_F * (S_LOC(I_L + 1) - S_LOC(I_L))
+      end if
+C
+      I_R = PEAK_I
+      do while (I_R .lt. NI_EFF)
+        if (Y_ABS(I_R) .lt. THR) exit
+        I_R = I_R + 1
+      end do
+      if (Y_ABS(I_R) .ge. THR) then
+        C_R = REAL(I_R)
+        S_R = S_LOC(I_R)
+      else
+        DEN = Y_ABS(I_R - 1) - Y_ABS(I_R)
+        if (DEN .gt. 0.0) then
+          T_F = (Y_ABS(I_R - 1) - THR) / DEN
+        else
+          T_F = 0.0
+        end if
+        T_F = MIN(MAX(T_F, 0.0), 1.0)
+        C_R = REAL(I_R - 1) + T_F
+        S_R = S_LOC(I_R - 1) + T_F * (S_LOC(I_R) - S_LOC(I_R - 1))
+      end if
+      W_CELLS = MAX(C_R - C_L, 0.0)
+      W_S = MAX(S_R - S_L, 0.0)
+      end subroutine pamera_interp_width
+C
+C     PAMERA_ANALYZE_MODE computes compact per-root mode diagnostics
+C     from polished plasma displacement X(1:MD, 1:NI_EFF+1) with zero
+C     extra matrix factorizations and full IEEE FPE safety.
+C
+      subroutine PAMERA_ANALYZE_MODE(X,MD,ND1,NI_EFF,S_LOC,M_LOC,N_LOC,
+     &                               N_TOP,TOP_M,TOP_N,TOP_SH,PEAK_I,
+     &                               PEAK_S,FWHM_C,FWHM_S,NODES_50,
+     &                               W10_C,W10_S,I12_DOM,I12_ALL,
+     &                               XI_DOM)
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      use tpr_param, only: tpr_allocation_failure
+      implicit none
+      integer, intent(in) :: MD,ND1,NI_EFF
+      real, intent(in) :: X(MD,ND1),S_LOC(0:NI_EFF)
+      integer, intent(in) :: M_LOC(MD),N_LOC(MD)
+      integer, intent(out) :: N_TOP,TOP_M(5),TOP_N(5),PEAK_I,NODES_50
+      real, intent(out) :: TOP_SH(5),PEAK_S,FWHM_C,FWHM_S,W10_C,W10_S
+      real, intent(out) :: I12_DOM,I12_ALL,XI_DOM(0:NI_EFF)
+      integer :: LC,K,I,IT,BEST_LC,DOM_LC,K_HI12,ISTAT
+      logical :: USE_SCALE
+      real :: MAX_X,AVAL,TOT_W,BEST_SH,Y_PK,E12_D,E12_A,V_SC
+      logical, allocatable :: USED_LC(:)
+      real, allocatable :: W_MODE(:),SH_MODE(:),Y_ABS(:)
+      external PAMERA_INTERP_WIDTH
+      intrinsic ABS, MAX, MIN, SIGN
+C
+      N_TOP = MIN(5, MAX(MD, 0))
+      TOP_M = 0
+      TOP_N = 0
+      TOP_SH = 0.0
+      PEAK_I = 0
+      PEAK_S = S_LOC(0)
+      FWHM_C = 0.0
+      FWHM_S = 0.0
+      NODES_50 = 0
+      W10_C = 0.0
+      W10_S = 0.0
+      I12_DOM = 0.0
+      I12_ALL = 0.0
+      XI_DOM = 0.0
+      if (MD .le. 0) return
+      do IT = 1,N_TOP
+        TOP_M(IT) = M_LOC(IT)
+        TOP_N(IT) = N_LOC(IT)
+      end do
+C
+      MAX_X = 0.0
+      do K = 1,NI_EFF + 1
+        do LC = 1,MD
+          if (.not. ieee_is_finite(X(LC,K))) return
+          AVAL = ABS(X(LC,K))
+          if (AVAL .gt. MAX_X) MAX_X = AVAL
+        end do
+      end do
+      if (MAX_X .le. 0.0) return
+C
+      allocate (W_MODE(MD),SH_MODE(MD),USED_LC(MD),
+     &          Y_ABS(0:NI_EFF),stat=ISTAT)
+      if (ISTAT .ne. 0) then
+        call tpr_allocation_failure('PAMERA_ANALYZE_MODE',ISTAT)
+        return
+      end if
+      W_MODE = 0.0
+      SH_MODE = 0.0
+      USED_LC = .false.
+      USE_SCALE = (MAX_X .lt. 1.0e-140 .or. MAX_X .gt. 1.0e140)
+C
+      if (.not. USE_SCALE) then
+        do K = 1,NI_EFF + 1
+          do LC = 1,MD
+            W_MODE(LC) = W_MODE(LC) + X(LC,K)**2
+          end do
+        end do
+      else
+        do K = 1,NI_EFF + 1
+          do LC = 1,MD
+            V_SC = X(LC,K) / MAX_X
+            W_MODE(LC) = W_MODE(LC) + V_SC * V_SC
+          end do
+        end do
+      end if
+C
+      TOT_W = 0.0
+      do LC = 1,MD
+        TOT_W = TOT_W + W_MODE(LC)
+      end do
+      if (TOT_W .le. 0.0) then
+        deallocate (W_MODE,SH_MODE,USED_LC,Y_ABS)
+        return
+      end if
+      do LC = 1,MD
+        SH_MODE(LC) = W_MODE(LC) / TOT_W
+      end do
+C
+      do IT = 1,N_TOP
+        BEST_LC = 0
+        BEST_SH = -1.0
+        do LC = 1,MD
+          if (.not. USED_LC(LC) .and. SH_MODE(LC) .gt. BEST_SH) then
+            BEST_SH = SH_MODE(LC)
+            BEST_LC = LC
+          end if
+        end do
+        if (BEST_LC .le. 0) BEST_LC = IT
+        USED_LC(BEST_LC) = .true.
+        TOP_M(IT) = M_LOC(BEST_LC)
+        TOP_N(IT) = N_LOC(BEST_LC)
+        TOP_SH(IT) = SH_MODE(BEST_LC)
+        if (IT .eq. 1) DOM_LC = BEST_LC
+      end do
+C
+      Y_PK = -1.0
+      PEAK_I = 0
+      do I = 0,NI_EFF
+        Y_ABS(I) = ABS(X(DOM_LC,I+1))
+        if (Y_ABS(I) .gt. Y_PK) then
+          Y_PK = Y_ABS(I)
+          PEAK_I = I
+        end if
+      end do
+      PEAK_S = S_LOC(PEAK_I)
+C
+      if (Y_PK .gt. 0.0) then
+        do I = 0,NI_EFF
+          XI_DOM(I) = X(DOM_LC,I+1) / Y_PK
+          if (Y_ABS(I) .ge. 0.5 * Y_PK) NODES_50 = NODES_50 + 1
+        end do
+        XI_DOM(PEAK_I) = SIGN(1.0, X(DOM_LC,PEAK_I+1))
+        call PAMERA_INTERP_WIDTH(Y_ABS,S_LOC,NI_EFF,PEAK_I,Y_PK,0.5,
+     &                           FWHM_C,FWHM_S)
+        call PAMERA_INTERP_WIDTH(Y_ABS,S_LOC,NI_EFF,PEAK_I,Y_PK,0.1,
+     &                           W10_C,W10_S)
+      end if
+C
+      if (NI_EFF .ge. 1) then
+        K_HI12 = MIN(3, NI_EFF + 1)
+        E12_D = 0.0
+        E12_A = 0.0
+        if (.not. USE_SCALE) then
+          do K = 2,K_HI12
+            E12_D = E12_D + X(DOM_LC,K)**2
+            do LC = 1,MD
+              E12_A = E12_A + X(LC,K)**2
+            end do
+          end do
+        else
+          do K = 2,K_HI12
+            V_SC = X(DOM_LC,K) / MAX_X
+            E12_D = E12_D + V_SC * V_SC
+            do LC = 1,MD
+              V_SC = X(LC,K) / MAX_X
+              E12_A = E12_A + V_SC * V_SC
+            end do
+          end do
+        end if
+        if (W_MODE(DOM_LC) .gt. 0.0) then
+          I12_DOM = 100.0 * (E12_D / W_MODE(DOM_LC))
+        end if
+        I12_ALL = 100.0 * (E12_A / TOT_W)
+      end if
+C
+      deallocate (W_MODE,SH_MODE,USED_LC,Y_ABS)
+      end subroutine pamera_analyze_mode
+C
+C     PAMERA_WRITE_JSON_ARRAY writes a 1D real array ARR(0:NI_EFF) as
+C     indented RFC-8259 JSON elements (6 per line, no trailing comma).
+C
+      subroutine PAMERA_WRITE_JSON_ARRAY(U_JSON,ARR,NI_EFF,INDENT_STR,
+     &                                   IO_OK)
+      implicit none
+      integer, intent(in) :: U_JSON,NI_EFF
+      real, intent(in) :: ARR(0:NI_EFF)
+      character(len=*), intent(in) :: INDENT_STR
+      logical, intent(inout) :: IO_OK
+      integer :: I0,I1,I,POS_B,LN_S,LN_IND,IOS
+      character(len=32) :: S_NUM
+      character(len=256) :: LBUF
+      external PAMERA_FMT_SCI
+      intrinsic ADJUSTL, LEN, LEN_TRIM, MIN
+C
+      if (.not. IO_OK) return
+      LN_IND = LEN(INDENT_STR)
+      do I0 = 0,NI_EFF,6
+        I1 = MIN(I0 + 5, NI_EFF)
+        LBUF = ' '
+        if (LN_IND .gt. 0) LBUF(1:LN_IND) = INDENT_STR
+        POS_B = LN_IND + 1
+        do I = I0,I1
+          call PAMERA_FMT_SCI(ARR(I),14,S_NUM)
+          S_NUM = ADJUSTL(S_NUM)
+          LN_S = LEN_TRIM(S_NUM)
+          LBUF(POS_B:POS_B+LN_S-1) = S_NUM(1:LN_S)
+          POS_B = POS_B + LN_S
+          if (I .lt. NI_EFF) then
+            if (I .lt. I1) then
+              LBUF(POS_B:POS_B+1) = ', '
+              POS_B = POS_B + 2
+            else
+              LBUF(POS_B:POS_B) = ','
+              POS_B = POS_B + 1
+            end if
+          end if
+        end do
+        write (U_JSON,'(a)',iostat=IOS) LBUF(1:POS_B-1)
+        if (IOS .ne. 0) then
+          IO_OK = .false.
+          return
+        end if
+      end do
+      end subroutine pamera_write_json_array
+C
+C     PAMERA_WRITE_ENUM_JSON writes the RFC-8259 certified_enum summary
+C     JSON to U_JSON, flushes, and closes the unit cleanly.
+C
+      subroutine PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_V,CEIL_GRW_V,
+     &                                  WALF_V,NU_CEIL,MAX_K,N_ROOTS,
+     &                                  NI_EFF,MD_V,NFACTS,WALL_S,
+     &                                  S_LOC,ROOT_LAM,ROOT_GRW,
+     &                                  ROOT_MULT,ROOT_NEGPOL,
+     &                                  ROOT_PSHIFT,ROOT_RELRES,
+     &                                  ROOT_LO,ROOT_HI,ROOT_CSTAT,
+     &                                  ROOT_CDELTA,ROOT_NUMIN,
+     &                                  ROOT_NUPLUS,ROOT_NTOP,
+     &                                  ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,
+     &                                  ROOT_PEAKI,ROOT_PEAKS,
+     &                                  ROOT_FWHMC,ROOT_FWHMS,ROOT_N50,
+     &                                  ROOT_W10C,ROOT_W10S,ROOT_I12D,
+     &                                  ROOT_I12A,ROOT_XIDOM,IO_OK)
+      implicit none
+      integer, intent(in) :: U_JSON,NU_CEIL,MAX_K,N_ROOTS,NI_EFF,MD_V
+      integer, intent(in) :: NFACTS
+      real, intent(in) :: SIG_CEIL_V,CEIL_GRW_V,WALF_V,WALL_S
+      real, intent(in) :: S_LOC(0:NI_EFF)
+      integer, intent(in) :: ROOT_MULT(*),ROOT_NEGPOL(*)
+      integer, intent(in) :: ROOT_NUMIN(*),ROOT_NUPLUS(*),ROOT_NTOP(*)
+      integer, intent(in) :: ROOT_TOPM(5,*),ROOT_TOPN(5,*)
+      integer, intent(in) :: ROOT_PEAKI(*),ROOT_N50(*)
+      character(len=*), intent(in) :: ROOT_CSTAT(*)
+      real, intent(in) :: ROOT_LAM(*),ROOT_GRW(*),ROOT_PSHIFT(*)
+      real, intent(in) :: ROOT_RELRES(*),ROOT_LO(*),ROOT_HI(*)
+      real, intent(in) :: ROOT_CDELTA(*),ROOT_TOPSH(5,*)
+      real, intent(in) :: ROOT_PEAKS(*),ROOT_FWHMC(*),ROOT_FWHMS(*)
+      real, intent(in) :: ROOT_W10C(*),ROOT_W10S(*)
+      real, intent(in) :: ROOT_I12D(*),ROOT_I12A(*)
+      real, intent(in) :: ROOT_XIDOM(0:NI_EFF,*)
+      logical, intent(out) :: IO_OK
+      integer :: IR,IT,NT,IOS,IOS_F,IOS_C
+      character(len=32) :: S_V,S_I1,S_I2,S_WS
+      character(len=2) :: C_SEP
+      external PAMERA_FMT_SCI, PAMERA_WRITE_JSON_ARRAY
+      intrinsic ADJUSTL, MAX, MIN, TRIM
+C
+      IO_OK = .true.
+      write (U_JSON,'(a)',iostat=IOS) '{'
+      if (IOS .ne. 0) goto 900
+      write (U_JSON,'(a)',iostat=IOS) '  "schema_version": 1,'
+      if (IOS .ne. 0) goto 900
+      write (U_JSON,'(a)',iostat=IOS)
+     &  '  "solver_mode": "certified_enum",'
+      if (IOS .ne. 0) goto 900
+      call PAMERA_FMT_SCI(SIG_CEIL_V,14,S_V)
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "sigma_ceil": ',
+     &  TRIM(ADJUSTL(S_V)),','
+      if (IOS .ne. 0) goto 900
+      call PAMERA_FMT_SCI(CEIL_GRW_V,14,S_V)
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "sigma_ceil_growth": ',
+     &  TRIM(ADJUSTL(S_V)),','
+      if (IOS .ne. 0) goto 900
+      call PAMERA_FMT_SCI(WALF_V,14,S_V)
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "walf": ',
+     &  TRIM(ADJUSTL(S_V)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') NU_CEIL
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "nu_sigma_ceil": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') MAX_K
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "max_roots": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') N_ROOTS
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "roots_reported": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') NI_EFF
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "ni": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') MD_V
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "lmns": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_I1,'(i0)') NFACTS
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "factorizations": ',
+     &  TRIM(ADJUSTL(S_I1)),','
+      if (IOS .ne. 0) goto 900
+      write (S_WS,'(f0.3)') MAX(WALL_S, 0.0)
+      if (S_WS(1:1) .eq. '.') S_WS = '0' // TRIM(S_WS)
+      write (U_JSON,'(a,a,a)',iostat=IOS) '  "wall_s": ',
+     &  TRIM(ADJUSTL(S_WS)),','
+      if (IOS .ne. 0) goto 900
+      write (U_JSON,'(a)',iostat=IOS) '  "s": ['
+      if (IOS .ne. 0) goto 900
+      call PAMERA_WRITE_JSON_ARRAY(U_JSON,S_LOC,NI_EFF,'    ',IO_OK)
+      if (.not. IO_OK) goto 900
+      write (U_JSON,'(a)',iostat=IOS) '  ],'
+      if (IOS .ne. 0) goto 900
+C
+      if (N_ROOTS .le. 0) then
+        write (U_JSON,'(a)',iostat=IOS) '  "roots": []'
+        if (IOS .ne. 0) goto 900
+      else
+        write (U_JSON,'(a)',iostat=IOS) '  "roots": ['
+        if (IOS .ne. 0) goto 900
+        do IR = 1,N_ROOTS
+          write (U_JSON,'(a)',iostat=IOS) '    {'
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') IR
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "idx": ',
+     &      TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_LAM(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "lambda": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_GRW(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "growth": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_MULT(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "mult": ',
+     &      TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_NEGPOL(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS)
+     &      '      "negeig_polish": ',TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_PSHIFT(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS)
+     &      '      "polish_shift": ',TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_RELRES(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "relresid": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_LO(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "bracket_lo": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_HI(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "bracket_hi": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          write (U_JSON,'(a,a,a)',iostat=IOS)
+     &      '      "cert_status": "',TRIM(ROOT_CSTAT(IR)),'",'
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_CDELTA(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "cert_delta": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_NUMIN(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "nu_minus": ',
+     &      TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_NUPLUS(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "nu_plus": ',
+     &      TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_PEAKI(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "peak_i": ',
+     &      TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_PEAKS(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "peak_s": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_FWHMC(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "fwhm_cells": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_FWHMS(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "fwhm_s": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          write (S_I1,'(i0)') ROOT_N50(IR)
+          write (U_JSON,'(a,a,a)',iostat=IOS)
+     &      '      "nodes_ge_50pct": ',TRIM(ADJUSTL(S_I1)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_W10C(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "w10_cells": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_W10S(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "w10_s": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_I12D(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "i12_dom_pct": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          call PAMERA_FMT_SCI(ROOT_I12A(IR),14,S_V)
+          write (U_JSON,'(a,a,a)',iostat=IOS) '      "i12_all_pct": ',
+     &      TRIM(ADJUSTL(S_V)),','
+          if (IOS .ne. 0) goto 900
+          NT = MIN(MAX(ROOT_NTOP(IR), 0), 5)
+          if (NT .le. 0) then
+            write (U_JSON,'(a)',iostat=IOS) '      "top5": [],'
+            if (IOS .ne. 0) goto 900
+          else
+            write (U_JSON,'(a)',iostat=IOS) '      "top5": ['
+            if (IOS .ne. 0) goto 900
+            do IT = 1,NT
+              write (S_I1,'(i0)') ROOT_TOPM(IT,IR)
+              write (S_I2,'(i0)') ROOT_TOPN(IT,IR)
+              call PAMERA_FMT_SCI(ROOT_TOPSH(IT,IR),14,S_V)
+              C_SEP = ','
+              if (IT .eq. NT) C_SEP = ' '
+              write (U_JSON,'(a,a,a,a,a,a,a)',iostat=IOS)
+     &          '        {"m": ',TRIM(ADJUSTL(S_I1)),', "n": ',
+     &          TRIM(ADJUSTL(S_I2)),', "share": ',
+     &          TRIM(ADJUSTL(S_V)),'}' // TRIM(C_SEP)
+              if (IOS .ne. 0) goto 900
+            end do
+            write (U_JSON,'(a)',iostat=IOS) '      ],'
+            if (IOS .ne. 0) goto 900
+          end if
+          write (U_JSON,'(a)',iostat=IOS) '      "xi_dom": ['
+          if (IOS .ne. 0) goto 900
+          call PAMERA_WRITE_JSON_ARRAY(U_JSON,ROOT_XIDOM(0,IR),NI_EFF,
+     &                                 '        ',IO_OK)
+          if (.not. IO_OK) goto 900
+          write (U_JSON,'(a)',iostat=IOS) '      ]'
+          if (IOS .ne. 0) goto 900
+          if (IR .lt. N_ROOTS) then
+            write (U_JSON,'(a)',iostat=IOS) '    },'
+          else
+            write (U_JSON,'(a)',iostat=IOS) '    }'
+          end if
+          if (IOS .ne. 0) goto 900
+        end do
+        write (U_JSON,'(a)',iostat=IOS) '  ]'
+        if (IOS .ne. 0) goto 900
+      end if
+      write (U_JSON,'(a)',iostat=IOS) '}'
+      if (IOS .ne. 0) goto 900
+      flush (U_JSON,iostat=IOS_F)
+      close (U_JSON,status='keep',iostat=IOS_C)
+      if (IOS_F .ne. 0 .or. IOS_C .ne. 0) IO_OK = .false.
+      return
+  900 continue
+      IO_OK = .false.
+      close (U_JSON,status='delete',iostat=IOS_C)
+      end subroutine pamera_write_enum_json
 C
 C     PAMERA_SAFE_MID computes geometric/arithmetic bracket midpoints
 C     without overflow or underflow across all normal IEEE-754 scales.
@@ -3280,7 +3852,8 @@ C       3. In certified_enum, slices [sig_lo_global, SIGMA_CEIL] in
 C          ascending order up to ENUM_MAX_ROOTS roots/clusters, emits
 C          PAMERA SPECTRUM TABLE:, and publishes root #1 via OUTPUT.
 C
-      subroutine PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,ENUM_MAX_ROOTS,
+      subroutine PAMERA_CERTIFIED(SOLVER_MODE,SIGMA_CEIL,CEIL_GROWTH,
+     &                            ENUM_MAX_ROOTS,ENUM_JSON_PATH,
      &                            B,C,D,E,G,BB,BC,BD,BE,BG,
      &                            BI,CI,DI,EI,GI,IPIV_D,IPIV_B,
      &                            DX,DY,R,RY,ALAM,ALNORM,RNORM,XNORM,
@@ -3289,11 +3862,15 @@ C
       use iso_fortran_env, only: int64
       use AUXINT
       use COMPAM
+      use PHYSEQ, only: WALF
+      use RADFCT, only: S_RADFCT => s
+      use TRIGGS, only: MS_TRIG => MS, NS_TRIG => NS
       use tpr_param, only: iunit_16, lrun_error, lscreen_trp,
-     &                     tpr_allocation_failure
+     &                     tpr_allocation_failure, tpr_input_error
       implicit none
       integer, intent(in) :: SOLVER_MODE,ENUM_MAX_ROOTS
-      real, intent(in) :: SIGMA_CEIL
+      real, intent(in) :: SIGMA_CEIL,CEIL_GROWTH
+      character(len=*), intent(in) :: ENUM_JSON_PATH
       integer :: MD,ND,ND1,MDY,NI_RHS
       integer :: IPIV_D(MDY,ND),IPIV_B(MD,ND1)
       real :: B(MD,MD,ND1),C(MD,MD,ND),D(MDY,MDY,ND),
@@ -3317,29 +3894,48 @@ C
       integer :: NNEG_TRIAL,NXP_TRIAL,NYP_TRIAL,NNEG_TMP
       integer :: NNEG_CERT_LO,NNEG_CERT_HI,NXP_TMP,NYP_TMP
       integer :: STACK_TOP,N_ROOTS,NU_A,NU_B,MULT_CUR,NU_MID,NU_CLAMP
-      integer :: MAX_POLISH_IT,NIT_1,ISTAT
+      integer :: MAX_POLISH_IT,NIT_1,ISTAT,NI_EFF,U_JSON,IOS_JSON,IG,LC
       logical :: FACT_OK,NORM_OK,ITER_CONVERGED,RESIDUAL_OK
       logical :: SEED_PRINTED,IS_TIGHT,IS_ISO,GOT_CLEAN
+      logical :: JSON_OPEN,JSON_SAVED,JSON_OK,S_OK
       real :: AL0_ORIG,SIG_CEIL_USED,SIG_LO_GLOB,SIG_LO_USED
       real :: SIG_LO_1,SIG_HI_1,SIG_MID,SIG_MID_USED
       real :: SIG_TRIAL,SIG_TRIAL_USED,DELTA_CERT
       real :: SIG_CERT_LO,SIG_CERT_HI,SIG_CERT_LO_U,SIG_CERT_HI_U
       real :: TOL_TIGHT,TOL_ISO,GAP_PREV,PREV_HI,A_CUR,B_CUR
-      real :: MID_CUR,MID_USED,A_USED,BRK_PAD,WALL_S
+      real :: MID_CUR,MID_USED,A_USED,BRK_PAD,WALL_S,WALF_SAFE
       real :: ALAM_1,XNORM_1,RNORM_1,RELRESID_1,RELGATE_1
       real :: RELRESID,RELGATE,CEIL_STEP10
-      real :: PAMERA_SAFE_ALNORM,PAMERA_SAFE_DELTA,PAMERA_SAFE_MID
+      real :: PAMERA_SAFE_ALNORM,PAMERA_SAFE_DELTA,PAMERA_SAFE_GROWTH
+      real :: PAMERA_SAFE_MID
+      integer :: DUM_TM(5,1),DUM_TN(5,1)
+      real :: DUM_SH(5,1)
       integer, allocatable :: STK_NUA(:),STK_NUB(:),ROOT_MULT(:)
+      integer, allocatable :: ROOT_NEGPOL(:),ROOT_NUMIN(:)
+      integer, allocatable :: ROOT_NUPLUS(:)
+      integer, allocatable :: ROOT_NTOP(:),ROOT_PEAKI(:),ROOT_N50(:)
+      integer, allocatable :: ROOT_TOPM(:,:),ROOT_TOPN(:,:)
+      integer, allocatable :: M_MODE_LOC(:),N_MODE_LOC(:)
+      character(len=32), allocatable :: ROOT_CSTAT(:)
       real, allocatable :: STK_A(:),STK_B(:)
-      real, allocatable :: ROOT_LAM(:),ROOT_RELRES(:)
-      real, allocatable :: ROOT_LO(:),ROOT_HI(:)
+      real, allocatable :: ROOT_LAM(:),ROOT_GRW(:),ROOT_PSHIFT(:)
+      real, allocatable :: ROOT_RELRES(:),ROOT_LO(:),ROOT_HI(:)
+      real, allocatable :: ROOT_CDELTA(:),ROOT_PEAKS(:)
+      real, allocatable :: ROOT_FWHMC(:),ROOT_FWHMS(:)
+      real, allocatable :: ROOT_W10C(:),ROOT_W10S(:)
+      real, allocatable :: ROOT_I12D(:),ROOT_I12A(:)
+      real, allocatable :: ROOT_TOPSH(:,:),ROOT_XIDOM(:,:)
+      real, allocatable :: S_GRID_LOC(:)
       real, allocatable :: X_ROOT1(:,:),Y_ROOT1(:,:)
       external EIGEN, EIGRESID_SYM, EVAL_INERTIA_SAFE, INITX0_CORE,
-     &         OUTINERTIA, OUTPUT, PAMERA_EMIT_CERT,
-     &         PAMERA_EMIT_SPECTRUM, PAMERA_SAFE_ALNORM,
-     &         PAMERA_SAFE_DELTA, PAMERA_SAFE_MID, REDX, REDY, SOLVEX,
-     &         SOLVEY, STPFWD_CORE, UBXRHS
-      intrinsic ABS, HUGE, MAX, MIN, MOD, REAL, SQRT, TINY
+     &         OUTINERTIA, OUTPUT, PAMERA_ANALYZE_MODE,
+     &         PAMERA_EMIT_CERT, PAMERA_EMIT_SPECTRUM,
+     &         PAMERA_SAFE_ALNORM, PAMERA_SAFE_DELTA,
+     &         PAMERA_SAFE_GROWTH, PAMERA_SAFE_MID,
+     &         PAMERA_WRITE_ENUM_JSON, REDX, REDY, SOLVEX, SOLVEY,
+     &         STPFWD_CORE, UBXRHS
+      intrinsic ABS, ALLOCATED, HUGE, LBOUND, MAX, MIN, MOD, REAL, SQRT,
+     &          TINY, TRIM, UBOUND
 C
       call system_clock(count=CLK_START,count_rate=CLK_RATE)
       TOTAL_FACTS = 0
@@ -3349,15 +3945,55 @@ C
       RELGATE = 0.0
       STACK_TOP = 0
       N_ROOTS = 0
+      NI_EFF = MIN(MAX(NI_RHS, 0), MAX(ND, 0))
+      U_JSON = -1
+      JSON_OPEN = .false.
+      JSON_SAVED = .false.
+      WALF_SAFE = 0.0
+      if (ieee_is_finite(WALF)) WALF_SAFE = WALF
+      DUM_TM = 0
+      DUM_TN = 0
+      DUM_SH = 0.0
 C
       if (SOLVER_MODE .eq. 2) then
+        open (newunit=U_JSON,file=TRIM(ENUM_JSON_PATH),
+     &        status='replace',action='write',form='formatted',
+     &        iostat=IOS_JSON)
+        if (IOS_JSON .ne. 0) then
+          call tpr_input_error(
+     &      'cannot open certified_enum JSON summary path')
+          return
+        end if
+        JSON_OPEN = .true.
+C
         allocate (STK_A(STACK_CAP),STK_B(STACK_CAP),
      &            STK_NUA(STACK_CAP),STK_NUB(STACK_CAP),
-     &            ROOT_LAM(ENUM_MAX_ROOTS),ROOT_MULT(ENUM_MAX_ROOTS),
+     &            ROOT_LAM(ENUM_MAX_ROOTS),ROOT_GRW(ENUM_MAX_ROOTS),
+     &            ROOT_MULT(ENUM_MAX_ROOTS),ROOT_NEGPOL(ENUM_MAX_ROOTS),
+     &            ROOT_PSHIFT(ENUM_MAX_ROOTS),
      &            ROOT_RELRES(ENUM_MAX_ROOTS),ROOT_LO(ENUM_MAX_ROOTS),
-     &            ROOT_HI(ENUM_MAX_ROOTS),
+     &            ROOT_HI(ENUM_MAX_ROOTS),ROOT_CSTAT(ENUM_MAX_ROOTS),
+     &            ROOT_CDELTA(ENUM_MAX_ROOTS),
+     &            ROOT_NUMIN(ENUM_MAX_ROOTS),
+     &            ROOT_NUPLUS(ENUM_MAX_ROOTS),
+     &            ROOT_NTOP(ENUM_MAX_ROOTS),
+     &            ROOT_TOPM(5,ENUM_MAX_ROOTS),
+     &            ROOT_TOPN(5,ENUM_MAX_ROOTS),
+     &            ROOT_TOPSH(5,ENUM_MAX_ROOTS),
+     &            ROOT_PEAKI(ENUM_MAX_ROOTS),
+     &            ROOT_PEAKS(ENUM_MAX_ROOTS),
+     &            ROOT_FWHMC(ENUM_MAX_ROOTS),
+     &            ROOT_FWHMS(ENUM_MAX_ROOTS),
+     &            ROOT_N50(ENUM_MAX_ROOTS),ROOT_W10C(ENUM_MAX_ROOTS),
+     &            ROOT_W10S(ENUM_MAX_ROOTS),ROOT_I12D(ENUM_MAX_ROOTS),
+     &            ROOT_I12A(ENUM_MAX_ROOTS),
+     &            ROOT_XIDOM(0:NI_EFF,ENUM_MAX_ROOTS),
+     &            S_GRID_LOC(0:NI_EFF),
+     &            M_MODE_LOC(MAX(MD,1)),N_MODE_LOC(MAX(MD,1)),
      &            X_ROOT1(MD,ND1),Y_ROOT1(MDY,ND),stat=ISTAT)
         if (ISTAT .ne. 0) then
+          close (U_JSON,status='delete',iostat=IOS_JSON)
+          JSON_OPEN = .false.
           call tpr_allocation_failure('PAMERA_CERTIFIED ENUM WORK',
      &                                ISTAT)
           return
@@ -3367,12 +4003,76 @@ C
         STK_NUA = 0
         STK_NUB = 0
         ROOT_LAM = 0.0
+        ROOT_GRW = 0.0
         ROOT_MULT = 0
+        ROOT_NEGPOL = 0
+        ROOT_PSHIFT = 0.0
         ROOT_RELRES = 0.0
         ROOT_LO = 0.0
         ROOT_HI = 0.0
+        ROOT_CSTAT = 'CERTIFIED_BRACKET'
+        ROOT_CDELTA = 0.0
+        ROOT_NUMIN = 0
+        ROOT_NUPLUS = 0
+        ROOT_NTOP = 0
+        ROOT_TOPM = 0
+        ROOT_TOPN = 0
+        ROOT_TOPSH = 0.0
+        ROOT_PEAKI = 0
+        ROOT_PEAKS = 0.0
+        ROOT_FWHMC = 0.0
+        ROOT_FWHMS = 0.0
+        ROOT_N50 = 0
+        ROOT_W10C = 0.0
+        ROOT_W10S = 0.0
+        ROOT_I12D = 0.0
+        ROOT_I12A = 0.0
+        ROOT_XIDOM = 0.0
         X_ROOT1 = 0.0
         Y_ROOT1 = 0.0
+C
+        S_OK = .false.
+        if (ALLOCATED(S_RADFCT)) then
+          if (LBOUND(S_RADFCT,1) .eq. 0 .and.
+     &        UBOUND(S_RADFCT,1) .eq. ND) then
+            S_OK = .true.
+            do IG = 0,NI_EFF
+              if (.not. ieee_is_finite(S_RADFCT(IG))) S_OK = .false.
+            end do
+          end if
+        end if
+        if (S_OK) then
+          do IG = 0,NI_EFF
+            S_GRID_LOC(IG) = S_RADFCT(IG)
+          end do
+        else
+          do IG = 0,NI_EFF
+            S_GRID_LOC(IG) = REAL(IG) / REAL(MAX(NI_EFF, 1))
+          end do
+        end if
+C
+        if (ALLOCATED(MS_TRIG) .and. ALLOCATED(NS_TRIG) .and.
+     &      MD .ge. 1) then
+          if (LBOUND(MS_TRIG,1) .eq. 1 .and.
+     &        UBOUND(MS_TRIG,1) .eq. MD .and.
+     &        LBOUND(NS_TRIG,1) .eq. 1 .and.
+     &        UBOUND(NS_TRIG,1) .eq. MD) then
+            do LC = 1,MD
+              M_MODE_LOC(LC) = MS_TRIG(LC)
+              N_MODE_LOC(LC) = NS_TRIG(LC)
+            end do
+          else
+            do LC = 1,MD
+              M_MODE_LOC(LC) = LC
+              N_MODE_LOC(LC) = 0
+            end do
+          end if
+        else
+          do LC = 1,MAX(MD,1)
+            M_MODE_LOC(LC) = LC
+            N_MODE_LOC(LC) = 0
+          end do
+        end if
       end if
 C
 C     Stage 1: Check Sylvester inertia at SIGMA_CEIL (< 0) first.
@@ -3387,8 +4087,9 @@ C
       if (NNEG_CEIL .eq. 0) then
         if (SOLVER_MODE .eq. 2) then
           call PAMERA_EMIT_SPECTRUM(0,ENUM_MAX_ROOTS,0,
-     &                               (/0.0/),(/0/),(/0.0/),
-     &                               (/0.0/),(/0.0/))
+     &                               (/0.0/),(/0.0/),(/0/),(/0.0/),
+     &                               (/0.0/),(/0.0/),DUM_TM,DUM_TN,
+     &                               DUM_SH,(/0.0/),(/0.0/),(/0.0/))
         end if
         call INITX0_CORE(X,Y,XOLD,YOLD,MD,ND,ND1,MDY,.true.)
         SEED_PRINTED = .true.
@@ -3406,6 +4107,22 @@ C
             WALL_S = 0.0
             if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
      &        WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+            if (SOLVER_MODE .eq. 2 .and. JSON_OPEN) then
+              call PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_USED,
+     &          CEIL_GROWTH,WALF_SAFE,0,ENUM_MAX_ROOTS,0,NI_EFF,MD,
+     &          TOTAL_FACTS,WALL_S,S_GRID_LOC,ROOT_LAM,ROOT_GRW,
+     &          ROOT_MULT,ROOT_NEGPOL,ROOT_PSHIFT,ROOT_RELRES,ROOT_LO,
+     &          ROOT_HI,ROOT_CSTAT,ROOT_CDELTA,ROOT_NUMIN,ROOT_NUPLUS,
+     &          ROOT_NTOP,ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKI,
+     &          ROOT_PEAKS,ROOT_FWHMC,ROOT_FWHMS,ROOT_N50,ROOT_W10C,
+     &          ROOT_W10S,ROOT_I12D,ROOT_I12A,ROOT_XIDOM,JSON_OK)
+              JSON_SAVED = .true.
+              JSON_OPEN = .false.
+              if (.not. JSON_OK) then
+                call tpr_input_error(
+     &            'failed writing certified_enum JSON summary')
+              end if
+            end if
             call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
      &                            SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
      &                            WALL_S)
@@ -3433,6 +4150,22 @@ C
           WALL_S = 0.0
           if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
      &      WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+          if (SOLVER_MODE .eq. 2 .and. JSON_OPEN) then
+            call PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_USED,
+     &        CEIL_GROWTH,WALF_SAFE,0,ENUM_MAX_ROOTS,0,NI_EFF,MD,
+     &        TOTAL_FACTS,WALL_S,S_GRID_LOC,ROOT_LAM,ROOT_GRW,
+     &        ROOT_MULT,ROOT_NEGPOL,ROOT_PSHIFT,ROOT_RELRES,ROOT_LO,
+     &        ROOT_HI,ROOT_CSTAT,ROOT_CDELTA,ROOT_NUMIN,ROOT_NUPLUS,
+     &        ROOT_NTOP,ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKI,
+     &        ROOT_PEAKS,ROOT_FWHMC,ROOT_FWHMS,ROOT_N50,ROOT_W10C,
+     &        ROOT_W10S,ROOT_I12D,ROOT_I12A,ROOT_XIDOM,JSON_OK)
+            JSON_SAVED = .true.
+            JSON_OPEN = .false.
+            if (.not. JSON_OK) then
+              call tpr_input_error(
+     &          'failed writing certified_enum JSON summary')
+            end if
+          end if
           call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
      &                          SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
      &                          WALL_S)
@@ -3464,6 +4197,22 @@ C
           WALL_S = 0.0
           if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
      &      WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+          if (SOLVER_MODE .eq. 2 .and. JSON_OPEN) then
+            call PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_USED,
+     &        CEIL_GROWTH,WALF_SAFE,0,ENUM_MAX_ROOTS,0,NI_EFF,MD,
+     &        TOTAL_FACTS,WALL_S,S_GRID_LOC,ROOT_LAM,ROOT_GRW,
+     &        ROOT_MULT,ROOT_NEGPOL,ROOT_PSHIFT,ROOT_RELRES,ROOT_LO,
+     &        ROOT_HI,ROOT_CSTAT,ROOT_CDELTA,ROOT_NUMIN,ROOT_NUPLUS,
+     &        ROOT_NTOP,ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKI,
+     &        ROOT_PEAKS,ROOT_FWHMC,ROOT_FWHMS,ROOT_N50,ROOT_W10C,
+     &        ROOT_W10S,ROOT_I12D,ROOT_I12A,ROOT_XIDOM,JSON_OK)
+            JSON_SAVED = .true.
+            JSON_OPEN = .false.
+            if (.not. JSON_OK) then
+              call tpr_input_error(
+     &          'failed writing certified_enum JSON summary')
+            end if
+          end if
           call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',
      &                          SIG_CEIL_USED,0.0,0,0,0,TOTAL_FACTS,
      &                          WALL_S)
@@ -3516,6 +4265,23 @@ C
         WALL_S = 0.0
         if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
      &    WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+        if (SOLVER_MODE .eq. 2 .and. JSON_OPEN) then
+          call PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_USED,CEIL_GROWTH,
+     &      WALF_SAFE,0,ENUM_MAX_ROOTS,0,NI_EFF,MD,TOTAL_FACTS,WALL_S,
+     &      S_GRID_LOC,ROOT_LAM,ROOT_GRW,ROOT_MULT,ROOT_NEGPOL,
+     &      ROOT_PSHIFT,ROOT_RELRES,ROOT_LO,ROOT_HI,ROOT_CSTAT,
+     &      ROOT_CDELTA,ROOT_NUMIN,ROOT_NUPLUS,ROOT_NTOP,ROOT_TOPM,
+     &      ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKI,ROOT_PEAKS,ROOT_FWHMC,
+     &      ROOT_FWHMS,ROOT_N50,ROOT_W10C,ROOT_W10S,ROOT_I12D,
+     &      ROOT_I12A,ROOT_XIDOM,JSON_OK)
+          JSON_SAVED = .true.
+          JSON_OPEN = .false.
+          if (.not. JSON_OK) then
+            call tpr_input_error(
+     &        'failed writing certified_enum JSON summary')
+            goto 999
+          end if
+        end if
         call PAMERA_EMIT_CERT('CERTIFIED_STABLE_ABOVE_CEILING',ALAM,
      &                        DELTA_CERT,NNEG_CERT_LO,NNEG_CERT_HI,0,
      &                        TOTAL_FACTS,WALL_S)
@@ -3848,12 +4614,28 @@ C
       if (SOLVER_MODE .eq. 2) then
         N_ROOTS = 1
         ROOT_LAM(1) = ALAM
+        ROOT_GRW(1) = PAMERA_SAFE_GROWTH(ALAM,WALF_SAFE)
         ROOT_MULT(1) = NNEG_HI_1
+        ROOT_NEGPOL(1) = 0
+        ROOT_PSHIFT(1) = SIG_LO_1
         ROOT_RELRES(1) = RELRESID
         ROOT_LO(1) = SIG_LO_1
         ROOT_HI(1) = SIG_HI_1
+        ROOT_CSTAT(1) = 'CERTIFIED_GLOBAL_MIN'
+        ROOT_CDELTA(1) = DELTA_CERT
+        ROOT_NUMIN(1) = NNEG_CERT_LO
+        ROOT_NUPLUS(1) = NNEG_CERT_HI
         X_ROOT1 = X
         Y_ROOT1 = Y
+        call PAMERA_ANALYZE_MODE(X_ROOT1,MD,ND1,NI_EFF,S_GRID_LOC,
+     &                           M_MODE_LOC,N_MODE_LOC,ROOT_NTOP(1),
+     &                           ROOT_TOPM(1,1),ROOT_TOPN(1,1),
+     &                           ROOT_TOPSH(1,1),ROOT_PEAKI(1),
+     &                           ROOT_PEAKS(1),ROOT_FWHMC(1),
+     &                           ROOT_FWHMS(1),ROOT_N50(1),
+     &                           ROOT_W10C(1),ROOT_W10S(1),
+     &                           ROOT_I12D(1),ROOT_I12A(1),
+     &                           ROOT_XIDOM(0,1))
         ALAM_1 = ALAM
         XNORM_1 = XNORM
         RNORM_1 = RNORM
@@ -4011,15 +4793,47 @@ C
             ROOT_RELRES(N_ROOTS) = 0.5 * ABS(B_CUR - A_CUR) /
      &        MAX(ABS(ROOT_LAM(N_ROOTS)), TINY(1.0))
           end if
+          ROOT_GRW(N_ROOTS) = PAMERA_SAFE_GROWTH(ROOT_LAM(N_ROOTS),
+     &                                           WALF_SAFE)
           ROOT_MULT(N_ROOTS) = MULT_CUR
+          ROOT_NEGPOL(N_ROOTS) = NNEG_TMP
+          ROOT_PSHIFT(N_ROOTS) = A_USED
           ROOT_LO(N_ROOTS) = A_CUR
           ROOT_HI(N_ROOTS) = B_CUR
+          if (GOT_CLEAN .and. MULT_CUR .eq. 1) then
+            ROOT_CSTAT(N_ROOTS) = 'CERTIFIED_ISOLATED_BRACKET'
+          else
+            ROOT_CSTAT(N_ROOTS) = 'CERTIFIED_CLUSTER_BRACKET'
+          end if
+          ROOT_CDELTA(N_ROOTS) = MAX(ABS(ROOT_LAM(N_ROOTS) - A_CUR),
+     &                               ABS(B_CUR - ROOT_LAM(N_ROOTS)))
+          ROOT_NUMIN(N_ROOTS) = NU_A
+          ROOT_NUPLUS(N_ROOTS) = NU_B
+          if (.not. NORM_OK) X = 0.0
+          call PAMERA_ANALYZE_MODE(X,MD,ND1,NI_EFF,S_GRID_LOC,
+     &                             M_MODE_LOC,N_MODE_LOC,
+     &                             ROOT_NTOP(N_ROOTS),
+     &                             ROOT_TOPM(1,N_ROOTS),
+     &                             ROOT_TOPN(1,N_ROOTS),
+     &                             ROOT_TOPSH(1,N_ROOTS),
+     &                             ROOT_PEAKI(N_ROOTS),
+     &                             ROOT_PEAKS(N_ROOTS),
+     &                             ROOT_FWHMC(N_ROOTS),
+     &                             ROOT_FWHMS(N_ROOTS),
+     &                             ROOT_N50(N_ROOTS),
+     &                             ROOT_W10C(N_ROOTS),
+     &                             ROOT_W10S(N_ROOTS),
+     &                             ROOT_I12D(N_ROOTS),
+     &                             ROOT_I12A(N_ROOTS),
+     &                             ROOT_XIDOM(0,N_ROOTS))
           PREV_HI = B_CUR
         end do
 C
         call PAMERA_EMIT_SPECTRUM(N_ROOTS,ENUM_MAX_ROOTS,NNEG_CEIL,
-     &                            ROOT_LAM,ROOT_MULT,ROOT_RELRES,
-     &                            ROOT_LO,ROOT_HI)
+     &                            ROOT_LAM,ROOT_GRW,ROOT_MULT,
+     &                            ROOT_RELRES,ROOT_LO,ROOT_HI,
+     &                            ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,
+     &                            ROOT_PEAKS,ROOT_FWHMC,ROOT_FWHMS)
         X = X_ROOT1
         Y = Y_ROOT1
         ALAM = ALAM_1
@@ -4041,21 +4855,65 @@ C
       WALL_S = 0.0
       if (CLK_RATE .gt. 0_int64 .and. CLK_END .ge. CLK_START)
      &  WALL_S = REAL(CLK_END - CLK_START) / REAL(CLK_RATE)
+      if (SOLVER_MODE .eq. 2 .and. JSON_OPEN) then
+        call PAMERA_WRITE_ENUM_JSON(U_JSON,SIG_CEIL_USED,CEIL_GROWTH,
+     &    WALF_SAFE,NNEG_CEIL,ENUM_MAX_ROOTS,N_ROOTS,NI_EFF,MD,
+     &    TOTAL_FACTS,WALL_S,S_GRID_LOC,ROOT_LAM,ROOT_GRW,ROOT_MULT,
+     &    ROOT_NEGPOL,ROOT_PSHIFT,ROOT_RELRES,ROOT_LO,ROOT_HI,
+     &    ROOT_CSTAT,ROOT_CDELTA,ROOT_NUMIN,ROOT_NUPLUS,ROOT_NTOP,
+     &    ROOT_TOPM,ROOT_TOPN,ROOT_TOPSH,ROOT_PEAKI,ROOT_PEAKS,
+     &    ROOT_FWHMC,ROOT_FWHMS,ROOT_N50,ROOT_W10C,ROOT_W10S,
+     &    ROOT_I12D,ROOT_I12A,ROOT_XIDOM,JSON_OK)
+        JSON_SAVED = .true.
+        JSON_OPEN = .false.
+        if (.not. JSON_OK) then
+          call tpr_input_error(
+     &      'failed writing certified_enum JSON summary')
+          goto 999
+        end if
+      end if
       call PAMERA_EMIT_CERT('CERTIFIED_GLOBAL_MIN',ALAM,DELTA_CERT,
      &                      NNEG_CERT_LO,NNEG_CERT_HI,NNEG_CEIL,
      &                      TOTAL_FACTS,WALL_S)
       call OUTPUT(ALAM,ALNORM,RNORM,XNORM,RELRESID,RELGATE)
 C
   999 continue
+      if (JSON_OPEN .and. .not. JSON_SAVED) then
+        close (U_JSON,status='delete',iostat=IOS_JSON)
+      end if
       if (allocated(STK_A)) deallocate (STK_A)
       if (allocated(STK_B)) deallocate (STK_B)
       if (allocated(STK_NUA)) deallocate (STK_NUA)
       if (allocated(STK_NUB)) deallocate (STK_NUB)
       if (allocated(ROOT_LAM)) deallocate (ROOT_LAM)
+      if (allocated(ROOT_GRW)) deallocate (ROOT_GRW)
       if (allocated(ROOT_MULT)) deallocate (ROOT_MULT)
+      if (allocated(ROOT_NEGPOL)) deallocate (ROOT_NEGPOL)
+      if (allocated(ROOT_PSHIFT)) deallocate (ROOT_PSHIFT)
       if (allocated(ROOT_RELRES)) deallocate (ROOT_RELRES)
       if (allocated(ROOT_LO)) deallocate (ROOT_LO)
       if (allocated(ROOT_HI)) deallocate (ROOT_HI)
+      if (allocated(ROOT_CSTAT)) deallocate (ROOT_CSTAT)
+      if (allocated(ROOT_CDELTA)) deallocate (ROOT_CDELTA)
+      if (allocated(ROOT_NUMIN)) deallocate (ROOT_NUMIN)
+      if (allocated(ROOT_NUPLUS)) deallocate (ROOT_NUPLUS)
+      if (allocated(ROOT_NTOP)) deallocate (ROOT_NTOP)
+      if (allocated(ROOT_TOPM)) deallocate (ROOT_TOPM)
+      if (allocated(ROOT_TOPN)) deallocate (ROOT_TOPN)
+      if (allocated(ROOT_TOPSH)) deallocate (ROOT_TOPSH)
+      if (allocated(ROOT_PEAKI)) deallocate (ROOT_PEAKI)
+      if (allocated(ROOT_PEAKS)) deallocate (ROOT_PEAKS)
+      if (allocated(ROOT_FWHMC)) deallocate (ROOT_FWHMC)
+      if (allocated(ROOT_FWHMS)) deallocate (ROOT_FWHMS)
+      if (allocated(ROOT_N50)) deallocate (ROOT_N50)
+      if (allocated(ROOT_W10C)) deallocate (ROOT_W10C)
+      if (allocated(ROOT_W10S)) deallocate (ROOT_W10S)
+      if (allocated(ROOT_I12D)) deallocate (ROOT_I12D)
+      if (allocated(ROOT_I12A)) deallocate (ROOT_I12A)
+      if (allocated(ROOT_XIDOM)) deallocate (ROOT_XIDOM)
+      if (allocated(S_GRID_LOC)) deallocate (S_GRID_LOC)
+      if (allocated(M_MODE_LOC)) deallocate (M_MODE_LOC)
+      if (allocated(N_MODE_LOC)) deallocate (N_MODE_LOC)
       if (allocated(X_ROOT1)) deallocate (X_ROOT1)
       if (allocated(Y_ROOT1)) deallocate (Y_ROOT1)
       end subroutine pamera_certified

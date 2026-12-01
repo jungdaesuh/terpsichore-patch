@@ -99,6 +99,7 @@ contains
     call unset_env('TERPS_SIGMA_CEIL')
     call unset_env('TERPS_SIGMA_CEIL_GROWTH')
     call unset_env('TERPS_ENUM_MAX_ROOTS')
+    call unset_env('TERPS_ENUM_SUMMARY_PATH')
     call unset_env('TERPS_RELGATE')
   end subroutine clear_solver_env
 
@@ -372,10 +373,16 @@ contains
 
     ! (b) certified_enum across all 7 unstable eigenvalues (5 clusters:
     !     1 + 1 + 2 + 2 + 1 = 7) with TERPS_SIGMA_CEIL = -1.0e-5:
+    block
+      logical :: leaked_json
+      inquire (file=dir // '/certified_enum_roots.json', exist=leaked_json)
+      if (leaked_json) error stop 'certified_min created certified_enum_roots.json'
+    end block
     call clear_solver_env()
     call set_env('TERPS_SOLVER_MODE', 'certified_enum')
     call set_env('TERPS_SIGMA_CEIL', '-1.0e-5')
     call set_env('TERPS_ENUM_MAX_ROOTS', '10')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/unit_enum_all.json')
     B = BI; C = CI; D = DI; E = EI; G = GI
     ipiv_d = 0; ipiv_b = 0
     AL0 = -1.0e-6
@@ -392,11 +399,14 @@ contains
     call require_substr(txt, 'PAMERA SPECTRUM TABLE: ROOTS_REPORTED=5 MAX_ROOTS=10 NU(SIGMA_CEIL)=7', &
                         'cert_enum_hdr_5_of_7')
     call require_substr(txt, 'mult=2', 'cert_enum_mult2')
+    call require_substr(txt, 'top=(', 'cert_enum_top_field')
+    call require_substr(txt, 'fwhm_c=', 'cert_enum_fwhm_field')
     call require_substr(txt, 'PAMERA CERTIFICATE: STATUS=CERTIFIED_GLOBAL_MIN', &
                         'cert_enum_cert')
 
     ! (c) certified_enum capped at TERPS_ENUM_MAX_ROOTS=2:
     call set_env('TERPS_ENUM_MAX_ROOTS', '2')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/unit_enum_cap2.json')
     B = BI; C = CI; D = DI; E = EI; G = GI
     ipiv_d = 0; ipiv_b = 0
     AL0 = -8.5e-3
@@ -529,6 +539,26 @@ contains
       if (.not. lrun_error) error stop 'accepted invalid TERPS_ENUM_MAX_ROOTS'
     end do
 
+    ! Bad TERPS_ENUM_SUMMARY_PATH rejections (empty, whitespace, missing dir, directory):
+    block
+      character(len=256) :: bad_paths(4)
+      bad_paths(1) = ''
+      bad_paths(2) = '   '
+      bad_paths(3) = dir // '/no_such_subdir_xyz/roots.json'
+      bad_paths(4) = dir
+      do i = 1, 4
+        call clear_solver_env()
+        call set_env('TERPS_SOLVER_MODE', 'certified_enum')
+        call set_env('TERPS_SIGMA_CEIL', '-1.0e-4')
+        call set_env('TERPS_ENUM_SUMMARY_PATH', trim(bad_paths(i)))
+        WALF = 1.0; lrun_error = .false.
+        call PAMERA(B,C,D,E,G,BB,BC,BD,BE,BG,BI,CI,DI,EI,GI, &
+                    ipiv_d,ipiv_b,DX,DY,DIX,DIY,R,RY,alam,alnorm, &
+                    rnorm,xnorm,X,Y,XOLD,YOLD,md_l,nd_l,nd1_l,mdy_l,ni_l,ncase)
+        if (.not. lrun_error) error stop 'accepted invalid TERPS_ENUM_SUMMARY_PATH'
+      end do
+    end block
+
     close (iunit_16)
     call clear_solver_env()
     write (*, '(a)') '  PASS: test_fpe_safe_env_and_walf_rejections'
@@ -647,6 +677,7 @@ contains
     call set_env('TERPS_SOLVER_MODE', 'certified_enum')
     call set_env('TERPS_SIGMA_CEIL_GROWTH', '1.0e-203')
     call set_env('TERPS_ENUM_MAX_ROOTS', '10')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/unit_fpe_micro_enum.json')
     lrun_error = .false.
     fpath = dir // '/unit_fpe_micro_enum_fort.16'
     open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
@@ -673,6 +704,7 @@ contains
     call clear_solver_env()
     call set_env('TERPS_SOLVER_MODE', 'certified_enum')
     call set_env('TERPS_SIGMA_CEIL', '-1.0e155')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/unit_fpe_macro_enum.json')
     lrun_error = .false.
     fpath = dir // '/unit_fpe_macro_enum_fort.16'
     open (unit=iunit_16, file=trim(fpath), status='replace', form='formatted')
@@ -784,10 +816,13 @@ contains
                         'embed_c4_cert')
 
     ! Case 5: certified_enum on QAS3
+    inquire (file=dir // '/certified_enum_roots.json', exist=leaked_fort)
+    if (leaked_fort) error stop 'embedded cases 1..4 created certified_enum_roots.json'
     call clear_solver_env()
     call set_env('TERPS_SOLVER_MODE', 'certified_enum')
     call set_env('TERPS_SIGMA_CEIL', '-1.0e-6')
     call set_env('TERPS_ENUM_MAX_ROOTS', '5')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/embed_case5_roots.json')
     call run_embedded_case(dir, 5, 'qas3_shift_above.data', .false., rejected, f16_path)
     if (rejected) error stop 'embedded case 5 certified_enum failed'
     call require_close_val('embed_c5_omega', omega_global, ref_omega, 2.0e-7, 2.0e-10)
@@ -795,12 +830,18 @@ contains
     call require_substr(txt, 'PAMERA SPECTRUM TABLE:', 'embed_c5_spec')
     call require_substr(txt, 'PAMERA CERTIFICATE: STATUS=CERTIFIED_GLOBAL_MIN', &
                         'embed_c5_cert')
+    inquire (file=dir // '/embed_case5_roots.json', exist=leaked_fort)
+    if (.not. leaked_fort) error stop 'embedded case 5 missing embed_case5_roots.json'
 
-    ! Case 6: Unset TERPS_SOLVER_MODE (leave stale TERPS_SIGMA_CEIL set!) ->
-    !         must return bit-for-bit to fixed_shift Case 1 with zero state leak!
+    ! Case 6: Unset TERPS_SOLVER_MODE (leave stale TERPS_SIGMA_CEIL &
+    !         TERPS_ENUM_SUMMARY_PATH set!) -> must return bit-for-bit to
+    !         fixed_shift Case 1 without creating Case 6 JSON!
     call unset_env('TERPS_SOLVER_MODE')
+    call set_env('TERPS_ENUM_SUMMARY_PATH', dir // '/embed_case6_should_not_exist.json')
     call run_embedded_case(dir, 6, 'qas3_good.data', .false., rejected, f16_path)
     if (rejected) error stop 'embedded case 6 recovery failed'
+    inquire (file=dir // '/embed_case6_should_not_exist.json', exist=leaked_fort)
+    if (leaked_fort) error stop 'embedded case 6 created JSON in default mode'
     if (omega_global /= omega_case1 .or. growth_global /= growth_case1) then
       error stop 'embedded case 6 was not bit-identical to case 1'
     end if
