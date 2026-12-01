@@ -28,7 +28,8 @@ C
      &                  fgperp)
 
 C     Map the uniform VMEC grid to Boozer angles and project the fields.
-      use tpr_param, only: iunit_16,lscreen_trp,tpr_input_error
+      use tpr_param, only: iunit_16,lscreen_trp,tpr_input_error,
+     &                     tpr_allocation_failure
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       implicit none
       integer njk,lmnb,lmnb0,ni,nj,lmnl,nper,lvmtpr,mb(lmnb),nb(lmnb),
@@ -44,8 +45,11 @@ C     Map the uniform VMEC grid to Boozer angles and project the fields.
      &     tauv(njk,0:ni)
       real fsigmb(lmnb,ni),fgparp(lmnb,ni),fgperp(lmnb,ni),
      &     ftaub(lmnb,ni)
-      integer i,l,nk,nbpfp
-      real theta(njk),phi(njk),mapping_norm(ni)
+      integer i,l,nk,nbpfp,ierr_v
+      real theta(njk),phi(njk),mapping_norm(ni),unused(1)
+      real, allocatable :: field(:,:),bv(:,:),qmode(:),q(:)
+      real, allocatable :: angles_t(:),angles_p(:),deriv(:,:),jac(:)
+      real, allocatable :: weighted(:,:),weighted_z(:),proj(:,:)
       external tpr_fourier_anl_batch,tpr_fourier_syn,
      &         tpr_fourier_syn_batch,tpr_vmtobo_project
 
@@ -73,14 +77,18 @@ C     Map the uniform VMEC grid to Boozer angles and project the fields.
         phi(i) = dph * ((i-1)/nj) * tpi / nper
       end do
 
-!$omp parallel do schedule(static)
+      unused(1) = 0.
+!$omp parallel private(i,field,bv,qmode,q,angles_t,angles_p,deriv,
+!$omp& jac,weighted,weighted_z,proj,ierr_v)
+      allocate(field(njk,2),bv(lmnb,2),qmode(lmnb),q(njk),
+     &         angles_t(njk),angles_p(njk),deriv(njk,2),jac(njk),
+     &         weighted(njk,9),weighted_z(njk),proj(lmnb,9),stat=ierr_v)
+      if (ierr_v /= 0) call tpr_allocation_failure('VMTOBO WORK',ierr_v)
+!$omp do schedule(static)
       do i = 1,ni
         block
           integer l,ll,lb
           real norm,fppi,ftpi,two
-          real field(njk,2),bv(lmnb,2),qmode(lmnb),q(njk),unused(1)
-          real angles_t(njk),angles_p(njk),deriv(njk,2),jac(njk)
-          real weighted(njk,9),weighted_z(njk),proj(lmnb,9)
 
           field(:,1) = vbp(:,i)
           field(:,2) = vbt(:,i)
@@ -148,7 +156,10 @@ C     Map the uniform VMEC grid to Boozer angles and project the fields.
           end do
         end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(field,bv,qmode,q,angles_t,angles_p,deriv,jac,
+     &           weighted,weighted_z,proj)
+!$omp end parallel
 
       if (lvmtpr == 1) then
         do i = 1,ni
@@ -176,7 +187,9 @@ C      INTERPOLATION TO INTEGER GRID FOR FRI, FZI AND FPHVI
 C
 C
 C.. Implicits ..
-      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, nj
+      USE tpr_param, ONLY: LFRZ_EQ_MMAX, iunit_16, nj,
+     &                     lradial_v1_sqrt_s, lradial_parity_half,
+     &                     leq_check_only, tpr_allocation_failure
       use physeq, only: tpi
       implicit none
 C
@@ -188,8 +201,9 @@ C.. Formal Arguments ..
      &     fri(lmnb,0:*),fzi(lmnb,0:*),fphvi(lmnb,0:*)
 C
 C.. Local Scalars ..
-      integer i,l,m,n,nk
-      real FIM,FIP,frzpmx
+      integer i,l,m,n,nk,ierr_ex
+      real FIM,FIP,frzpmx,unused(1)
+      real, allocatable :: fs(:,:),values(:,:)
 C
 C.. Intrinsic Functions ..
       intrinsic MAX, abs
@@ -198,6 +212,8 @@ C
 C ... Executable Statements ...
 C
 C
+      if (leq_check_only .and.
+     &    (lradial_v1_sqrt_s .or. lradial_parity_half)) return
       do l = 1,lmnb
         do m = 0,mm
           do n = nmin,nmax
@@ -286,10 +302,13 @@ C
       end do
 
       nk = njk/nj
-!$omp parallel do schedule(static)
+      unused(1) = 0.
+!$omp parallel private(i,fs,values,ierr_ex)
+      allocate(fs(lmnb,2),values(njk,3),stat=ierr_ex)
+      if (ierr_ex /= 0) call tpr_allocation_failure('EXTINT WORK',
+     &     ierr_ex)
+!$omp do schedule(static)
       do i = 0,ni
-        block
-          real fs(lmnb,2),values(njk,3),unused(1)
           fs(:,1) = fzi(:,i)
           fs(:,2) = fphvi(:,i)
           call tpr_fourier_syn(nj,nk,nper,tpi,lmnb,mb,nb,fri(1,i),
@@ -299,9 +318,10 @@ C
           ri(:,i) = ri(:,i) + values(:,1)
           zi(:,i) = zi(:,i) + values(:,2)
           phvi(:,i) = phvi(:,i) + values(:,3)
-        end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fs,values)
+!$omp end parallel
       end subroutine extint
 C-----------------------------------------------------------------------
 C  23.09.88        LAST MODIFICATION 15.02.12     UHS: METRICT DATA D
@@ -318,7 +338,8 @@ C              WITH BJAC, ETC. (PRELIMINARY VERSION)
 C
 C
 C.. Implicits ..
-      use tpr_param, only: nj, lradial_v1_sqrt_s
+      use tpr_param, only: nj, lradial_v1_sqrt_s, lradial_parity_half,
+     &                     tpr_allocation_failure
       use physeq, only: nper,tpi
       implicit none
 C
@@ -336,7 +357,11 @@ C.. Formal Arguments ..
       real, dimension(njk,ni)   ::  gparp , gperp ,sigmab
 C
 C.. Local Scalars ..
-      integer i,jk,nk
+      integer i,jk,nk,ierr_m
+      logical lhalf_deriv
+      real unused(1)
+      real, allocatable :: fc(:,:),fs(:,:),values(:,:)
+      real, allocatable :: phvt_loc(:),phvp_loc(:)
       external tpr_fourier_syn_batch
 C
 C ... Executable Statements ...
@@ -368,13 +393,18 @@ C     THE ALLOCATOR HANDED BACK.
       end do
 C
       nk = njk/nj
-!$omp parallel do schedule(static) private(jk)
+      lhalf_deriv = lradial_v1_sqrt_s .or. lradial_parity_half
+      unused(1) = 0.
+!$omp parallel private(i,jk,fc,fs,values,phvt_loc,phvp_loc,ierr_m)
+      allocate(fc(lmnb,10),fs(lmnb,6),values(njk,16),
+     &         phvt_loc(njk),phvp_loc(njk),stat=ierr_m)
+      if (ierr_m /= 0) call tpr_allocation_failure('METRIC WORK',ierr_m)
+!$omp do schedule(static)
       do i = 1,ni
         block
           integer l,i1,i2,i3
           real sh,x1,x2,x3,w1,w2,w3,power,a1,a2,a3
-          real fc(lmnb,10),fs(lmnb,6),values(njk,16),unused(1)
-          real phvt_loc(njk),phvp_loc(njk),phvsjk,rsjk,zsjk,tsi
+          real phvsjk,rsjk,zsjk,tsi
 
           fc(:,1) = fr(:,i)
           fc(:,2) = fbsq(:,i)
@@ -389,7 +419,7 @@ C
           fs(:,2) = -mb*fr(:,i)
           fs(:,3) = nb*fr(:,i)
           fs(:,4) = fphv(:,i)
-          if (lradial_v1_sqrt_s) then
+          if (lhalf_deriv) then
             sh = 0.5 * (s(i)+s(i-1))
             i1 = max(1,min(i-1,ni-2))
             i2 = i1+1
@@ -401,7 +431,7 @@ C
             w2 = (2.*sh-x1-x3) / ((x2-x1)*(x2-x3))
             w3 = (2.*sh-x1-x2) / ((x3-x1)*(x3-x2))
             do l = 1,lmnb
-              power = 0.5 * mod(mb(l),2)
+              power = 0.5 * mod(abs(mb(l)),2)
               a1 = w1 * (sh/x1)**power
               a2 = w2 * (sh/x2)**power
               a3 = w3 * (sh/x3)**power
@@ -445,7 +475,7 @@ C
 C
 C     S - DIFFERENCING (DEFAULT) OR HALF-GRID SQRT(S) DERIVATIVES
 C
-          if (lradial_v1_sqrt_s) then
+          if (lhalf_deriv) then
             RSJK = values(JK,10)
             ZSJK = values(JK,15)
             PHVSJK = values(JK,16)
@@ -519,7 +549,9 @@ C
           end if
         end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fc,fs,values,phvt_loc,phvp_loc)
+!$omp end parallel
       end subroutine metric
 C--------0---------0---------0---------0---------0---------0---------0-c
 C  23.09.88          LAST MODIFICATION 29.04.24  UHS: BOPHYST DATA D
@@ -541,8 +573,15 @@ C-----------------------------------------------------------------------
 C
 C
 C.. Implicits ..
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
       USE tpr_param, ONLY: LFRZ_EQ_MMAX, lradial_v1_sqrt_s,
-     &                     iunit_16, lscreen_trp, nj
+     &                     lradial_parity_half, leq_gate_strict,
+     &                     leq_check_only, insol_eq, eq_check_status,
+     &                     eq_check_min_vp, eq_check_max_vp,
+     &                     eq_check_pp1, eq_check_pvpi1, eq_check_equi1,
+     &                     tpr_format_sci, tpr_input_error,
+     &                     tpr_allocation_failure, iunit_16,
+     &                     lscreen_trp, nj
       use physeq, only: nper,tpi
       implicit none
 C
@@ -570,8 +609,14 @@ C.. Formal Arguments ..
       integer, dimension(lmnb)   :: mb    ,nb
 C
 C.. Local Scalars ..
-      integer I,JK,L,m,mboo,n,nk
-      real difjac,dvol,equin,fppi,ftpi,tds,tsi,djpboo
+      integer I,JK,L,m,mboo,n,nk,ierr_vp,ierr_bo
+      real difjac,dvol,equin,fppi,ftpi,tds,tsi,djpboo,unused_bo(1)
+      real vp_ratio,min_vp_ratio,max_vp_ratio,max_vp_dev
+      real pp1,pvpi1,equi1
+      logical vp_finite,pp1_flip,equi_warn,equi_strict
+      character(len=16) :: eq_status
+      character(len=24) :: s_minvp,s_maxvp,s_pp1,s_pvpi1,s_equi1
+      character(len=200) :: eq_line
 C
 C.. Local Arrays ..
 C     VPH(I) IS THE HALF MESH VP ON THE CELL [S(I),S(I+1)].  IT IS KEPT
@@ -579,13 +624,15 @@ C     PER ROW BECAUSE THE LISTING BELOW DIVIDES PARPVI(I) BY IT AFTER
 C     THE FILL LOOP HAS ENDED; A SCALAR WOULD HOLD ONLY THE LAST CELL'S
 C     VALUE FOR EVERY PRINTED ROW.
       real, dimension(ni)        :: VPH
+      real, allocatable          :: vp_geom(:)
+      real, allocatable          :: fc_bo(:,:),fs_bo(:,:),fields_bo(:,:)
 C
 C.. External Calls ..
       external mercie_sep,tpr_fourier_anl_batch,
      &         tpr_fourier_syn_batch
 C
 C.. Intrinsic Functions ..
-      intrinsic ABS, MAX
+      intrinsic ABS, MAX, MIN
 C
 !
 C ... Executable Statements ...
@@ -609,13 +656,15 @@ C     OF BEING WRITTEN OUT AS WHATEVER THE ALLOCATOR HANDED BACK.
       FPPP(NI+1) = 0.
 C
 C
-      if (LCURRf .ne. 2) then
- 2000   format (/'************** CI/J FROM BP/T *******************')
-        write (iunit_16,2000)
-      end if
-      if (LCURRf .eq. 2) then
- 2001   format (/'************** CI/J FROM VMEC *******************')
-        write (iunit_16,2001)
+      if (.not. leq_check_only) then
+        if (LCURRf .ne. 2) then
+ 2000     format (/'************** CI/J FROM BP/T *******************')
+          write (iunit_16,2000)
+        end if
+        if (LCURRf .eq. 2) then
+ 2001     format (/'************** CI/J FROM VMEC *******************')
+          write (iunit_16,2001)
+        end if
       end if
 !$omp parallel do schedule(static) private(jk,dvol)
       do I = 1,NI
@@ -671,35 +720,43 @@ C
      &'ACOBIANS'
      &)
 C
-C      write (6,1033)
-      write (iunit_16,1033)
-      do i = 1,ni
- 1034   format (23x,1p1e13.6,5x,1p1e13.6)
-C      write (6,1034) pvpi(i),vp(i)
-        write (iunit_16,1034) pvpi(i), vp(i)
-      end do
-C
-      mboo = 0
-      do m = 0,mm
-        do n = nmin,nmax
-          mboo = mboo + lfrz(m,n)
+      if (.not. leq_check_only) then
+        write (iunit_16,1033)
+        do i = 1,ni
+ 1034     format (23x,1p1e13.6,5x,1p1e13.6)
+          write (iunit_16,1034) pvpi(i), vp(i)
         end do
-      end do
- 1036 format (
+      end if
+      if (insol_eq .eq. 0) then
+        allocate (vp_geom(ni), stat=ierr_vp)
+        if (ierr_vp .ne. 0) call tpr_allocation_failure(
+     &       'BOPHYS VP_GEOM', ierr_vp)
+        vp_geom(1:ni) = pvpi(1:ni)
+      end if
+C
+      if (.not. leq_check_only) then
+        mboo = 0
+        do m = 0,mm
+          do n = nmin,nmax
+            mboo = mboo + lfrz(m,n)
+          end do
+        end do
+ 1036   format (
      &/
      &'Modes in the Boozer Table in which R,Z,Phi Fourier Amplit',
      &'ude exceeds:'
      &,/25x,1p1e13.5,3x,i4,/)
-      write (iunit_16,1036) rplmin, mboo
-      do n = nmin,nmax
- 1037   format (5x,37i2,i6)
- 1038   format (5x,101i2,i6)
-        if (mm .le. 36) then
-          write (iunit_16,1037) (lfrz(m,n), m = 0,36), n
-        else
-          write (iunit_16,1038) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
-        end if
-      end do
+        write (iunit_16,1036) rplmin, mboo
+        do n = nmin,nmax
+ 1037     format (5x,37i2,i6)
+ 1038     format (5x,101i2,i6)
+          if (mm .le. 36) then
+            write (iunit_16,1037) (lfrz(m,n), m = 0,36), n
+          else
+            write (iunit_16,1038) (lfrz(m,n), m = 0,LFRZ_EQ_MMAX), n
+          end if
+        end do
+      end if
 C
 !$omp parallel do schedule(static) private(tsi,ftpi,fppi,equin)
       do I = 1,NI-1
@@ -731,16 +788,15 @@ C     EVERY COLUMN BUT VP IS A HALF MESH DIFFERENCE ACROSS
 C     [S(I),S(I+1)], SO THE LOOP ABOVE DEFINES I = 1 ... NI-1 ONLY.
 C     THERE IS NO CELL ABOVE S(NI): PRINTING I = NI HERE SERIALISED
 C     WHATEVER THE ALLOCATOR LEFT IN PPI/PARPVI/CJPI/CIPI/EQUI.
-            if (lscreen_trp) write (6,1002)
-C     WRITE(16,1002)
-      do I = 1,NI-1
-C-----------------------------------------------------------------------
- 1003   format (1x,i3,1p7e13.4)
-            if (lscreen_trp) write (6,1003)
-     &        I, VP(I), PPI(I), PVPI(I),-PARPVI(I)/VPH(I),
-     &        CJPI(I),CIPI(I), EQUI(I)
-C        WRITE(16,1003)I,VP(I),PPI(I),PVPI(I),CJPI(I),CIPI(I),EQUI(I)
-      end do
+      if (.not. leq_check_only) then
+        if (lscreen_trp) write (6,1002)
+        do I = 1,NI-1
+ 1003     format (1x,i3,1p7e13.4)
+          if (lscreen_trp) write (6,1003)
+     &      I, VP(I), PPI(I), PVPI(I),-PARPVI(I)/VPH(I),
+     &      CJPI(I),CIPI(I), EQUI(I)
+        end do
+      end if
 C
 C     INTER/EXTRAPOLATION TO HALF GRID
 C
@@ -761,9 +817,11 @@ C
         CJP(I) = 0.5 * (CJPI(I)+CJPI(I-1))
 C
 !...NOTE ARRAY BJACS CONTAINS delta(ln(JACOBIAN))/delta(s)
-        do JK = 1,NJK
-          BJACS(JK,I) = TDS * (BJAC(JK,I+1)-BJAC(JK,I-1)) / BJAC(JK,I)
-        end do
+        if (.not. leq_check_only) then
+          do JK = 1,NJK
+            BJACS(JK,I) = TDS*(BJAC(JK,I+1)-BJAC(JK,I-1))/BJAC(JK,I)
+          end do
+        end if
 C
       end do
 C
@@ -778,6 +836,118 @@ C
       PP(1) = 1.5*PPI(1) - PPI(2)*0.5
       CIP(1) = 1.5*CIPI(1) - CIPI(2)*0.5
       CJP(1) = 1.5*CJPI(1) - CJPI(2)*0.5
+C
+      if (insol_eq .eq. 0) then
+        vp_finite = .true.
+        min_vp_ratio = 0.0
+        max_vp_ratio = 0.0
+        max_vp_dev = 0.0
+        do i = 1,ni
+          if (.not. ieee_is_finite(vp_geom(i)) .or.
+     &        .not. ieee_is_finite(vp(i)) .or. vp(i) .eq. 0.0) then
+            vp_finite = .false.
+          else if (abs(vp(i)) .lt. 1.0) then
+            if (abs(vp_geom(i)) .gt. 0.25 * huge(1.0) * abs(vp(i))) then
+              vp_finite = .false.
+            end if
+          end if
+        end do
+        if (vp_finite) then
+          do i = 1,ni
+            vp_ratio = vp_geom(i) / vp(i)
+            if (.not. ieee_is_finite(vp_ratio) .or.
+     &          abs(vp_ratio) .gt. 0.25 * huge(1.0)) then
+              vp_finite = .false.
+              exit
+            end if
+            if (i .eq. 1) then
+              min_vp_ratio = vp_ratio
+              max_vp_ratio = vp_ratio
+              max_vp_dev = abs(vp_ratio - 1.0)
+            else
+              min_vp_ratio = min(min_vp_ratio, vp_ratio)
+              max_vp_ratio = max(max_vp_ratio, vp_ratio)
+              max_vp_dev = max(max_vp_dev, abs(vp_ratio - 1.0))
+            end if
+          end do
+        end if
+        deallocate (vp_geom)
+        pp1 = pp(1)
+        pvpi1 = pvpi(1)
+        equi1 = equi(1)
+        pp1_flip = .false.
+        equi_warn = .false.
+        equi_strict = .false.
+        if (ieee_is_finite(pvpi1) .and. abs(pvpi1) .gt. 1.0e-12) then
+          if (lpress .eq. 0) then
+            if (.not. ieee_is_finite(pp1) .or.
+     &          (pp1 .gt. 0.0 .and. pvpi1 .lt. 0.0) .or.
+     &          (pp1 .lt. 0.0 .and. pvpi1 .gt. 0.0)) then
+              pp1_flip = .true.
+            end if
+          end if
+          if (.not. ieee_is_finite(equi1) .or.
+     &        abs(equi1) .gt. 0.15) then
+            equi_warn = .true.
+          end if
+          if (.not. ieee_is_finite(equi1) .or.
+     &        abs(equi1) .gt. 0.25) then
+            equi_strict = .true.
+          end if
+        end if
+        if (.not. vp_finite .or. min_vp_ratio .le. 0.0) then
+          eq_status = 'FOLDED_SURFACE'
+        else if (pp1_flip) then
+          eq_status = 'PP1_SIGN_FLIP'
+        else if (max_vp_dev .gt. 0.05 .or. equi_warn) then
+          eq_status = 'WARN'
+        else
+          eq_status = 'OK'
+        end if
+        if (.not. vp_finite) then
+          min_vp_ratio = -1.0
+          max_vp_ratio = -1.0
+        end if
+        eq_check_status = eq_status
+        eq_check_min_vp = min_vp_ratio
+        eq_check_max_vp = max_vp_ratio
+        eq_check_pp1 = pp1
+        eq_check_pvpi1 = pvpi1
+        eq_check_equi1 = equi1
+        call tpr_format_sci(min_vp_ratio, s_minvp)
+        call tpr_format_sci(max_vp_ratio, s_maxvp)
+        call tpr_format_sci(pp1, s_pp1)
+        call tpr_format_sci(pvpi1, s_pvpi1)
+        call tpr_format_sci(equi1, s_equi1)
+        eq_line = 'TERPSICHORE EQ CHECK: STATUS=' //
+     &    trim(eq_status) // ' MIN_VP_RATIO=' // trim(s_minvp) //
+     &    ' MAX_VP_RATIO=' // trim(s_maxvp) // ' PP1=' //
+     &    trim(s_pp1) // ' PVPI1=' // trim(s_pvpi1) //
+     &    ' EQUI1=' // trim(s_equi1)
+        write (iunit_16, 1045) trim(eq_line)
+        if (lscreen_trp) write (6, 1045) trim(eq_line)
+ 1045   format (1x,a)
+        if (leq_gate_strict) then
+          if (.not. vp_finite .or. min_vp_ratio .le. 0.0) then
+            call tpr_input_error(
+     &        'TERPS_EQ_GATE=strict rejected FOLDED_SURFACE')
+            return
+          else if (pp1_flip) then
+            call tpr_input_error(
+     &        'TERPS_EQ_GATE=strict rejected PP1_SIGN_FLIP')
+            return
+          else if (max_vp_dev .gt. 0.20) then
+            call tpr_input_error(
+     &        'TERPS_EQ_GATE=strict rejected VP_RATIO deviation > 0.20')
+            return
+          else if (equi_strict) then
+            call tpr_input_error(
+     &        'TERPS_EQ_GATE=strict rejected |EQUI1| > 0.25')
+            return
+          end if
+        end if
+        if (leq_check_only) return
+      end if
 C
       do JK = 1,NJK
 C        GSSL (JK,1) = 3.0 * GSSL (JK,2)
@@ -806,26 +976,31 @@ Cball      write (25,1656) (mb(l),l=1,lmnb), (nb(l),l=1,lmnb)
 C--sh-000831 1655 format (2i5,1p2e15.6)
 C--sh-000831 1656 format (12i6)
 C
-!$omp parallel do schedule(static)
+      unused_bo(1) = 0.
+!$omp parallel private(i,fc_bo,fs_bo,fields_bo,ierr_bo)
+      allocate(fc_bo(lmnb,3),fs_bo(lmnb,2),fields_bo(njk,3),
+     &         stat=ierr_bo)
+      if (ierr_bo /= 0) call tpr_allocation_failure('BOPHYS WORK',
+     &     ierr_bo)
+!$omp do schedule(static)
       do i = 1,ni
         block
           integer l
           real pmn,t7,t8
-          real fc(lmnb,3),fs(lmnb,2),fields(njk,3),unused(1)
 
           vjac(:,i) = (fpp(i)*cj(i)-ftp(i)*ci(i))/bsq(:,i)
           if (lcurrf == 9) then
             sigbs(:,i) = sigmab(:,i)*(fpp(i)*gstl(:,i)+ftp(i)*gspl(:,i))
-            fields(:,1) = vjac(:,i)
-            fields(:,2) = sigbs(:,i)
+            fields_bo(:,1) = vjac(:,i)
+            fields_bo(:,2) = sigbs(:,i)
 C           Only the Jacobian cosine and radial field sine are used.
             call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
-     &           mb,nb,2,fields,.true.,.true.,fc,fs)
-            fphv(:,i) = fc(:,1)
-            fsigbs(:,i) = fs(:,2)
+     &           mb,nb,2,fields_bo,.true.,.true.,fc_bo,fs_bo)
+            fphv(:,i) = fc_bo(:,1)
+            fsigbs(:,i) = fs_bo(:,2)
           else
             call tpr_fourier_anl_batch(nj,nk,nper,tpi,2.*dtdp,lmnb,
-     &           mb,nb,1,vjac(1,i),.true.,.false.,fphv(1,i),unused)
+     &           mb,nb,1,vjac(1,i),.true.,.false.,fphv(1,i),unused_bo)
             fsigbs(:,i) = 0.
           end if
           fphv(lmnb0,i) = 0.5*fphv(lmnb0,i)
@@ -834,7 +1009,7 @@ C           Only the Jacobian cosine and radial field sine are used.
 
           do l = 1,lmnb
             pmn = mb(l)*fpp(i)-nb(l)*ftp(i)
-            fs(l,1) = -pmn*(fgparp(l,i)-fgperp(l,i))
+            fs_bo(l,1) = -pmn*(fgparp(l,i)-fgperp(l,i))
             if (lcurrf /= 9 .and. (mb(l) /= 0 .or. nb(l) /= 0)) then
               pmn = pmn/(pmn*pmn+djpboo*(pmn+fpp(i))*(pmn+fpp(i)))
               fsigbs(l,i) = (pp(i)*fbjac(l,i)+fgparp(l,i))*pmn
@@ -851,28 +1026,31 @@ C           Only the Jacobian cosine and radial field sine are used.
           t7 = (cj(i)*fpp(i)-ci(i)*ftp(i))/(ftp(i)*ftp(i))
           t8 = cj(i)*cj(i)/(ftp(i)*ftp(i))
           gssu(:,i) = t7*sigmab(:,i)*gttl(:,i)-t8
-          fc(:,1) = ftaub(:,i)
-          fc(:,2) = fpark(:,i)
-          fc(:,3) = fparjp(:,i)
+          fc_bo(:,1) = ftaub(:,i)
+          fc_bo(:,2) = fpark(:,i)
+          fc_bo(:,3) = fparjp(:,i)
           call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,
-     &         merge(2,3,lcurrf==9),fc,unused,.true.,.false.,fields)
-          taub(:,i) = fields(:,1)
-          parkur(:,i) = fields(:,2)
+     &         merge(2,3,lcurrf==9),fc_bo,unused_bo,.true.,.false.,
+     &         fields_bo)
+          taub(:,i) = fields_bo(:,1)
+          parkur(:,i) = fields_bo(:,2)
           if (lcurrf == 9) then
             parjp(:,i) = parkur(:,i)/sigmab(:,i)
             call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,1,
-     &           unused,fs,.false.,.true.,pphotj(1,i))
+     &           unused_bo,fs_bo,.false.,.true.,pphotj(1,i))
           else
-            parjp(:,i) = fields(:,3)
-            fs(:,2) = fsigbs(:,i)
+            parjp(:,i) = fields_bo(:,3)
+            fs_bo(:,2) = fsigbs(:,i)
             call tpr_fourier_syn_batch(nj,nk,nper,tpi,lmnb,mb,nb,2,
-     &           unused,fs,.false.,.true.,fields)
-            pphotj(:,i) = fields(:,1)
-            sigbs(:,i) = fields(:,2)
+     &           unused_bo,fs_bo,.false.,.true.,fields_bo)
+            pphotj(:,i) = fields_bo(:,1)
+            sigbs(:,i) = fields_bo(:,2)
           end if
         end block
       end do
-!$omp end parallel do
+!$omp end do
+      deallocate(fc_bo,fs_bo,fields_bo)
+!$omp end parallel
 
 C     Report differences in radial and mode order.
       if (lvmtpr == 1) then
@@ -887,7 +1065,7 @@ C     Report differences in radial and mode order.
         end do
       end if
  1006 format (1x,3i4,1p2e20.8,1p3e10.2)
-      if (.not. lradial_v1_sqrt_s) then
+      if (.not. (lradial_v1_sqrt_s .or. lradial_parity_half)) then
         do JK = 1,NJK
           SIGBS(JK,1) = 2.*SIGBS(JK,2) - SIGBS(JK,3)
         end do

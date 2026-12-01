@@ -282,9 +282,19 @@ C
 C
       call tpr_set_blas_threads(1)
       call tpr_reset_output_records
-      lradial_v1_sqrt_s = .false.
-      relgate_override  = 0.0
-      lrun_error        = .false.
+      lradial_v1_sqrt_s   = .false.
+      lradial_parity_half = .false.
+      leq_gate_strict     = .false.
+      leq_check_only      = .false.
+      insol_eq            = 0
+      eq_check_status     = 'UNSET'
+      eq_check_min_vp     = 0.0
+      eq_check_max_vp     = 0.0
+      eq_check_pp1        = 0.0
+      eq_check_pvpi1      = 0.0
+      eq_check_equi1      = 0.0
+      relgate_override    = 0.0
+      lrun_error          = .false.
       wp_global     = tpr_result_unset
       wk_global     = tpr_result_unset
       omega_global  = tpr_result_unset
@@ -688,12 +698,12 @@ C.. Local Scalars ..
      &        MPOL,MRZ,MSOLOV,mtbl,mxdif,N0,NIT,NPERIODS,NRHO,
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
      &        ierr_lfrz,ierr_fmap,ierr_prof,ierr_mode,ierr_rprof,
-     &        ierr_four,ierr_wallm,ierr_wallf,iosdeck,radlen,radstat,
+     &        ierr_four,ierr_wallm,ierr_wallf,iosdeck,
      &        gatelen,gatestat,iosgate,iosextra
       character zdat1*24,zdat3*24
 C     One deck line, read as text so the optional dimension record can be
 C     told from the comment banner before it is decoded.
-      character deckln*132,lfrzln*256,radopt*32,gateopt*64,gateextra*8
+      character deckln*132,lfrzln*256,gateopt*64,gateextra*8
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
@@ -743,35 +753,10 @@ C ... Executable Statements ...
          VOL(i) = 0.0
          VPMOM(i) = 0.0
       end do
-      lradial_v1_sqrt_s = .false.
-      radopt = ' '
-      radlen = 0
-      radstat = 0
-      call get_environment_variable('TERPS_RADIAL_DERIV', radopt,
-     &                              length=radlen, status=radstat)
-      if (radstat .eq. -1 .or. radstat .gt. 1) then
-        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
-     &       'TERPS_RADIAL_DERIV value'
-        if (lscreen_trp) write (6,*)
-     &       'TERPSICHORE INPUT ERROR: invalid ',
-     &       'TERPS_RADIAL_DERIV value'
-        call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
-        return
-      else if (radstat .eq. 0 .and. radlen .gt. 0) then
-        if (trim(radopt) .eq. 'default') then
-          lradial_v1_sqrt_s = .false.
-        else if (trim(radopt) .eq. 'v1_sqrt_s') then
-          lradial_v1_sqrt_s = .true.
-        else
-          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
-     &         'TERPS_RADIAL_DERIV=',trim(radopt)
-          if (lscreen_trp) write (6,*)
-     &         'TERPSICHORE INPUT ERROR: invalid ',
-     &         'TERPS_RADIAL_DERIV=',trim(radopt)
-          call tpr_input_error('invalid TERPS_RADIAL_DERIV value')
-          return
-        end if
-      end if
+      leq_check_only = .false.
+      insol_eq = 0
+      call tpr_parse_eq_env(.true.)
+      if (lrun_error) return
       relgate_override = 0.0
       gateopt = ' '
       gatelen = 0
@@ -999,21 +984,9 @@ C     Only the documented radial coordinate selectors are implemented.
         call tpr_input_error('INSOL must be 0, 1 or 2')
         return
       end if
-      if (lradial_v1_sqrt_s .and. INSOL .eq. 1) then
-        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
-     &       'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
-        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
-     &       'TERPS_RADIAL_DERIV=v1_sqrt_s incompatible with INSOL=1'
-        call tpr_input_error(
-     &       'incompatible radial derivative mode for INSOL=1')
-        return
-      end if
-      if (lradial_v1_sqrt_s) then
-        write (iunit_16,*) 'TERPSICHORE COMPAT: ',
-     &       'TERPS_RADIAL_DERIV=v1_sqrt_s active'
-        if (lscreen_trp) write (6,*) 'TERPSICHORE COMPAT: ',
-     &       'TERPS_RADIAL_DERIV=v1_sqrt_s active'
-      end if
+      insol_eq = INSOL
+      call tpr_check_emit_eq_compat(INSOL)
+      if (lrun_error) return
       if (relgate_override .gt. 0.0) then
  1032   format (' TERPSICHORE COMPAT: TERPS_RELGATE =',1pe13.5,
      &          ' active')
@@ -2387,6 +2360,7 @@ C
      &            fsigbs,fphv,fbsq,glm,bgradg,gparp,parpav,parpvi,
      &            sigmab,taub,gperp,ftaub,fgperp,pphotj,fparjp,fpark,
      &            parjp,parkur,curfac)
+      if (lrun_error .or. leq_check_only) return
       if (allocated(tcos)) deallocate (tcos)
       if (allocated(tsin)) deallocate (tsin)
       if (allocated(vjac)) deallocate (vjac)

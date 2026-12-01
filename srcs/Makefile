@@ -85,6 +85,8 @@ else
 endif
 
 EXEC = tpr_ap.x
+EQ_CHECK_EXEC = tpr_eq_check.x
+EQ_CHECK_OBJ = tpr_eq_check_main.o
 
 # Everything except the main program, for a host that links the solver in
 # (STELLOPT, and tests/embedding).  Keep it derived from OBJS so it cannot
@@ -123,8 +125,13 @@ OBJS = 	tpr_modules_ap.o \
 	$(LINALG_OBJ) \
 	$(BLAS_THREADS_OBJ)
 
+all : ${EXEC} ${EQ_CHECK_EXEC}
+
 ${EXEC} : ${OBJS}
 	${LD} ${CLEARFLAGS} -o ${EXEC} ${LDFLAGS} ${OBJS} ${LIBRARY}
+
+${EQ_CHECK_EXEC} : ${EQ_CHECK_OBJ} ${LIBOBJS}
+	${LD} ${CLEARFLAGS} -o ${EQ_CHECK_EXEC} ${LDFLAGS} ${EQ_CHECK_OBJ} ${LIBOBJS} ${LIBRARY}
 
 ${LIB} : ${LIBOBJS}
 	@rm -f $@
@@ -141,6 +148,9 @@ tpr_modules_ap.o : tpr_modules_ap.f
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
 materp_ap.o : materp_ap.f tpr_modules_ap.o
+	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
+
+tpr_eq_check_main.o : tpr_eq_check_main.f tpr_modules_ap.o
 	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 #
 tprgl0_block_ap.o: tprgl0_block_ap.f tpr_modules_ap.o
@@ -188,7 +198,11 @@ tpr_blas_threads_stub.o: tpr_blas_threads_stub.f
 #gatvac.o: gatvac.f
 #	${F90} ${CLEARFLAGS} -c ${FHOPT} ${COMPILE_FFLAGS} $<
 
-.PHONY : lib newcase clean production
+.PHONY : all lib newcase clean omp production
+
+omp:
+	$(MAKE) clean
+	$(MAKE) USE_OPENMP=1 FFLAGS="-fdefault-real-8 -O3 -fbacktrace"
 
 production:
 	$(MAKE) clean
@@ -199,7 +213,7 @@ newcase:
 	$(MAKE)
 
 clean :
-	@rm -f ${EXEC} ${LIB} ${OBJS} tpr_linalg_native.o tpr_linalg_blas.o tpr_blas_threads_openblas.o tpr_blas_threads_stub.o *.L *.mod
+	@rm -f ${EXEC} ${EQ_CHECK_EXEC} ${LIB} ${OBJS} ${EQ_CHECK_OBJ} tpr_linalg_native.o tpr_linalg_blas.o tpr_blas_threads_openblas.o tpr_blas_threads_stub.o *.L *.mod
 
 
 # Dependencies of FORTRAN source files
