@@ -83,6 +83,10 @@ C     Opt-in publication residual gate override (TERPS_RELGATE=<val>):
 C     positive finite value replaces SQRT(EPSPAM) in EIGRESID/EIGRESID_SYM
 C     without altering EPSPAM iteration stopping.  0.0 means default.
       real :: relgate_override = 0.0
+C     Opt-in wall-angle map (TERPS_WALL_ANGLE): 'default'/'boozer' keep
+C     the legacy Boozer angle pol(jk); 'pvi_geom' evaluates the wall at
+C     the PVI's own ellipticity-scaled geometric poloidal angle.
+      logical :: lwall_angle_pvi_geom = .false.
 C
 !     Added by S. Lazerson for STELLOPT
 C     Record lengths are retained only to verify standalone delivery;

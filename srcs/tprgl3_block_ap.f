@@ -532,6 +532,143 @@ C
         end do
       end do
       end subroutine conwal
+C-----------------------------------------------------------------------
+C  Wall angle map: u = atan2(Zpvi/EWALL, Rpvi-GWALL).  Only the
+C  poloidal angle is remapped; the (R,Z) wall curve is identical to the
+C  legacy wall at the mapped angle.  Callers supply finite tor and
+C  frwall/fzwall(1:13) (guaranteed by EQINVM); invalid PVI/scalars fail
+C  closed via lrun_error instead of dividing by zero or atan2(0,0).
+C-----------------------------------------------------------------------
+      subroutine CONWAL_GEOM(njk,tor,mwall,nwall,frwall,fzwall,rpvi,
+     &     zpvi,rtpvi,ztpvi,rppvi,zppvi,gwall,ewall,rwall,zwall,
+     &     rtwall,ztwall,rpwall,zpwall)
+C
+      use tpr_param, only: iunit_16, lscreen_trp, lrun_error
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+C
+      implicit none
+C
+C.. Formal Arguments ..
+      integer njk,mwall(*),nwall(*)
+      real tor(*),frwall(*),fzwall(*),rpvi(*),zpvi(*),rtpvi(*),
+     &     ztpvi(*),rppvi(*),zppvi(*),gwall,ewall,rwall(*),zwall(*),
+     &     rtwall(*),ztwall(*),rpwall(*),zpwall(*)
+C
+C.. Local Scalars ..
+      integer jk,l
+      real dx,dy,r2,u,upol,upol1,utor,arg,coswal,sinwal
+C
+C ... Executable Statements ...
+C
+      if (njk .lt. 0 .or. .not. ieee_is_finite(gwall) .or.
+     &    .not. ieee_is_finite(ewall)) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &       'CONWAL_GEOM arguments'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &       'invalid CONWAL_GEOM arguments'
+        lrun_error = .true.
+        return
+      end if
+      if (ewall .le. 0.0) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &       'CONWAL_GEOM EWALL<=0'
+        if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &       'invalid CONWAL_GEOM EWALL<=0'
+        lrun_error = .true.
+        return
+      end if
+      do jk = 1,njk
+        rwall(jk) = 0.
+        zwall(jk) = 0.
+        rtwall(jk) = 0.
+        ztwall(jk) = 0.
+        rpwall(jk) = 0.
+        zpwall(jk) = 0.
+      end do
+      upol1 = 0.0
+      do jk = 1,njk
+        dx = rpvi(jk) - gwall
+        dy = zpvi(jk) / ewall
+        r2 = dx*dx + dy*dy
+        if (.not. ieee_is_finite(dx) .or. .not. ieee_is_finite(dy)) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: non-finite ',
+     &         'PVI offset at jk=',jk
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'non-finite PVI offset at jk=',jk
+          lrun_error = .true.
+          return
+        end if
+        if (.not. ieee_is_finite(r2) .or.
+     &      .not. ieee_is_finite(rtpvi(jk)) .or.
+     &      .not. ieee_is_finite(ztpvi(jk)) .or.
+     &      .not. ieee_is_finite(rppvi(jk)) .or.
+     &      .not. ieee_is_finite(zppvi(jk))) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: non-finite ',
+     &         'PVI geometry at jk=',jk,' r2=',r2
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'non-finite PVI geometry at jk=',jk,' r2=',r2
+          lrun_error = .true.
+          return
+        end if
+        if (r2 .le. 1.0e-20) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: degenerate ',
+     &         'PVI angle at jk=',jk,' r2=',r2
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'degenerate PVI angle at jk=',jk,' r2=',r2
+          lrun_error = .true.
+          return
+        end if
+        u = atan2(dy,dx)
+        upol = (dx*(ztpvi(jk)/ewall) - dy*rtpvi(jk)) / r2
+        utor = (dx*(zppvi(jk)/ewall) - dy*rppvi(jk)) / r2
+        if (.not. ieee_is_finite(u) .or.
+     &      .not. ieee_is_finite(upol) .or.
+     &      .not. ieee_is_finite(utor)) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: non-finite ',
+     &         'wall angle derivative at jk=',jk
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'non-finite wall angle derivative at jk=',jk
+          lrun_error = .true.
+          return
+        end if
+        if (jk .eq. 1) then
+          if (upol .eq. 0.0) then
+            write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &           'non-monotonic PVI wall angle (du/dpol=0) at jk=',jk
+            if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &           'non-monotonic PVI wall angle (du/dpol=0) at jk=',jk
+            lrun_error = .true.
+            return
+          end if
+          upol1 = upol
+        else if ((upol1 .gt. 0.0 .and. upol .le. 0.0) .or.
+     &           (upol1 .lt. 0.0 .and. upol .ge. 0.0)) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'non-monotonic PVI wall angle (PVI not star-shaped ',
+     &         'about GWALL) at jk=',jk,' du/dpol=',upol
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'non-monotonic PVI wall angle (PVI not star-shaped ',
+     &         'about GWALL) at jk=',jk,' du/dpol=',upol
+          lrun_error = .true.
+          return
+        end if
+        do l = 1,13
+          arg = mwall(l)*u - nwall(l)*tor(jk)
+          coswal = cos(arg)
+          sinwal = sin(arg)
+          rwall(jk) = rwall(jk) + frwall(l)*coswal
+          zwall(jk) = zwall(jk) + fzwall(l)*sinwal
+          rtwall(jk) = rtwall(jk) -
+     &                 mwall(l)*upol*frwall(l)*sinwal
+          ztwall(jk) = ztwall(jk) +
+     &                 mwall(l)*upol*fzwall(l)*coswal
+          rpwall(jk) = rpwall(jk) +
+     &                 (nwall(l)-mwall(l)*utor)*frwall(l)*sinwal
+          zpwall(jk) = zpwall(jk) -
+     &                 (nwall(l)-mwall(l)*utor)*fzwall(l)*coswal
+        end do
+      end do
+      end subroutine CONWAL_GEOM
 C--------0---------0---------0---------0---------0---------0---------0-c
 C  23.01.90          LAST MODIFICATION 19.06.97  UHS: VACMET DATA D
 C-----------------------------------------------------------------------

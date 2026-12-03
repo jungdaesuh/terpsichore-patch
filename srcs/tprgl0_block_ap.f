@@ -294,6 +294,7 @@ C
       eq_check_pvpi1      = 0.0
       eq_check_equi1      = 0.0
       relgate_override    = 0.0
+      lwall_angle_pvi_geom = .false.
       lrun_error          = .false.
       wp_global     = tpr_result_unset
       wk_global     = tpr_result_unset
@@ -699,11 +700,12 @@ C.. Local Scalars ..
      &        NRZ,NSI,NSIN,ntbl,NTHSOL,NTOR,NTOR0,nxdif,nzero,m,n,
      &        ierr_lfrz,ierr_fmap,ierr_prof,ierr_mode,ierr_rprof,
      &        ierr_four,ierr_wallm,ierr_wallf,iosdeck,
-     &        gatelen,gatestat,iosgate,iosextra
+     &        gatelen,gatestat,iosgate,iosextra,walllen,wallstat
       character zdat1*24,zdat3*24
 C     One deck line, read as text so the optional dimension record can be
 C     told from the comment banner before it is decoded.
       character deckln*132,lfrzln*256,gateopt*64,gateextra*8
+      character wallopt*32
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
      &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
@@ -797,6 +799,38 @@ C ... Executable Statements ...
             return
           end if
           relgate_override = gateval
+        end if
+      end if
+C     Opt-in wall-angle mapping.  Fail closed on a truncated or unknown
+C     value; an empty value keeps the bit-for-bit legacy Boozer angle.
+      lwall_angle_pvi_geom = .false.
+      wallopt = ' '
+      walllen = 0
+      wallstat = 0
+      call get_environment_variable('TERPS_WALL_ANGLE', wallopt,
+     &                              length=walllen, status=wallstat)
+      if (wallstat .eq. -1 .or. wallstat .gt. 1) then
+        write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_WALL_ANGLE value'
+        if (lscreen_trp) write (6,*)
+     &       'TERPSICHORE INPUT ERROR: invalid ',
+     &       'TERPS_WALL_ANGLE value'
+        call tpr_input_error('invalid TERPS_WALL_ANGLE value')
+        return
+      else if (wallstat .eq. 0 .and. walllen .gt. 0) then
+        if (trim(adjustl(wallopt)) .eq. 'default' .or.
+     &      trim(adjustl(wallopt)) .eq. 'boozer') then
+          lwall_angle_pvi_geom = .false.
+        else if (trim(adjustl(wallopt)) .eq. 'pvi_geom') then
+          lwall_angle_pvi_geom = .true.
+        else
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: invalid ',
+     &         'TERPS_WALL_ANGLE=',trim(wallopt)
+          if (lscreen_trp) write (6,*)
+     &         'TERPSICHORE INPUT ERROR: invalid ',
+     &         'TERPS_WALL_ANGLE=',trim(wallopt)
+          call tpr_input_error('invalid TERPS_WALL_ANGLE value')
+          return
         end if
       end if
 C
@@ -1230,6 +1264,38 @@ C
       IF (lscreen_trp) write(6,1018) npwall, awall, ewall, dwall, gwall,
      &                               drwal, dzwal
       write(iunit_16,1018)npwall, awall, ewall, dwall, gwall,drwal,dzwal
+C     TERPS_WALL_ANGLE=pvi_geom is only defined for the axisymmetric
+C     prescribed wall this map was validated against.  Fail closed.
+      if (lwall_angle_pvi_geom) then
+        if (ivac .eq. 0 .or. nowall .ne. 1 .or.
+     &      npwall .ne. 0 .or. drwal .ne. 0.0 .or.
+     &      dzwal .ne. 0.0 .or. .not. ieee_is_finite(gwall) .or.
+     &      .not. ieee_is_finite(awall) .or.
+     &      .not. ieee_is_finite(ewall) .or.
+     &      .not. ieee_is_finite(dwall)) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_WALL_ANGLE=pvi_geom requires IVAC>0, ',
+     &         'NOWALL=1, NPWALL=0, DRWAL=0, DZWAL=0, finite ',
+     &         'GWALL/AWALL/EWALL/DWALL and EWALL>0'
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_WALL_ANGLE=pvi_geom requires IVAC>0, ',
+     &         'NOWALL=1, NPWALL=0, DRWAL=0, DZWAL=0, finite ',
+     &         'GWALL/AWALL/EWALL/DWALL and EWALL>0'
+          call tpr_input_error('TERPS_WALL_ANGLE=pvi_geom domain')
+          return
+        end if
+        if (awall .le. 0.0 .or. ewall .le. 0.0) then
+          write (iunit_16,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_WALL_ANGLE=pvi_geom requires AWALL>0 and EWALL>0'
+          if (lscreen_trp) write (6,*) 'TERPSICHORE INPUT ERROR: ',
+     &         'TERPS_WALL_ANGLE=pvi_geom requires AWALL>0 and EWALL>0'
+          call tpr_input_error('TERPS_WALL_ANGLE=pvi_geom domain')
+          return
+        end if
+        write (iunit_16,1033)
+        if (lscreen_trp) write (6,1033)
+ 1033   format (' TERPSICHORE COMPAT: TERPS_WALL_ANGLE=pvi_geom active')
+      end if
  1019 format ('rplmin =',1p1e12.4,' xplo =',1p1e12.4,' djp =',1p1e12.4,
      &' wct =',1p1e12.4,' curfac=',1p1e12.4/)
       IF (lscreen_trp) write (6,1019) rplmin, xplo, djp, wct ,curfac
@@ -2138,8 +2204,8 @@ C.. Local Scalars ..
       integer ierr_b
 C
 C.. External Calls ..
-      external BOPHYS, CONWAL, PLAVAC_SEP, VACMET, extint, metric,
-     &         vmtobo
+      external BOPHYS, CONWAL, CONWAL_GEOM, PLAVAC_SEP, VACMET, extint,
+     &         metric, vmtobo
 !     &        ,gatvac
 C
 !      include 'tprcom.inc'
@@ -2264,12 +2330,19 @@ C
 C     PRESCRIBED CONDUCTING WALL
 C
         if (nowall .eq. 1) then
-          call CONWAL(njk,pol,tor,mwall,nwall,frwall,fzwall,rwall,zwall,
-     &                rtwall,ztwall,rpwall,zpwall)
+          if (lwall_angle_pvi_geom) then
+            call CONWAL_GEOM(njk, tor, mwall, nwall, frwall, fzwall,
+     &           rpvi, zpvi, rtpvi, ztpvi, rppvi, zppvi, gwall, ewall,
+     &           rwall, zwall, rtwall, ztwall, rpwall, zpwall)
+          else
+            call CONWAL(njk, pol, tor, mwall, nwall, frwall, fzwall,
+     &                  rwall, zwall, rtwall, ztwall, rpwall, zpwall)
+          end if
           if (allocated(mwall)) deallocate (mwall)
           if (allocated(nwall)) deallocate (nwall)
           if (allocated(frwall)) deallocate (frwall)
           if (allocated(fzwall)) deallocate (fzwall)
+          if (lrun_error) return
        end if
 C
  550    format (
