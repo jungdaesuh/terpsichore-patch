@@ -1,5 +1,5 @@
 ! Copyright 2025 SPC-EPFL
-!
+! Modified 2026 in terpsichore-patch; changes listed in README_tags.
 ! Licensed under the Apache License, Version 2.0 (the "License");
 ! you may not use this file except in compliance with the License.
 ! You may obtain a copy of the License at

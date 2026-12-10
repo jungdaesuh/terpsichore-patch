@@ -1,5 +1,5 @@
 # Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
-
+*Unofficial modified version (terpsichore-patch) of SPC-EPFL TERPSICHORE 1.2, not endorsed by SPC-EPFL; changes are listed in [README_tags](README_tags).*
 # Contributing to TERPSICHORE
 
 First of all thank you for contributing to the TERPSICHORE code!

@@ -18,3 +18,92 @@
           git tag 1.1 -m"tag first Open source TERPSICHORE version, based on T. Cooper's version"; git push origin 1.1
 20250607: Add links in README.md
           git tag 1.2 -m"Corrected links in README.md"; git push origin 1.2
+
+20261210: terpsichore-patch (https://github.com/jungdaesuh/terpsichore-patch)
+          Unofficial modified version of TERPSICHORE 1.2. It is not affiliated
+          with or endorsed by SPC-EPFL. Copyright in the original code remains
+          with SPC-EPFL. Modifications and added files: Copyright 2026
+          terpsichore-patch contributors, under the same Apache License 2.0.
+          Defects found in release 1.2 are documented in BUGS.md; some were
+          reported upstream (gitlab.epfl.ch issues #1-#24).
+          The full detail is in the git history after tag 1.2.
+
+          Changes that can alter computed eigenvalues
+          - FOURIN/MTASKA (tprgl5): the kinetic-energy coefficients A10 and A11
+            are paired with the cosine and sine tables respectively. In 1.2
+            both projections vanish for stellarator-symmetric equilibria, so
+            the eta-eta and xi-eta kinetic-energy blocks were missing for
+            MODELK 2 and 3. ALWAYS ON. MODELK 0 and 1 are unaffected.
+          - METRIC (tprgl2): optional second-order radial derivative of
+            R, Z and phi (three-point, with the sqrt(s) factor of odd-m terms
+            taken out). It is applied together with keeping the computed
+            sigma*B_s value in the first radial cell of BOPHYS (1.2 overwrote
+            it with a linear extrapolation).
+            OFF BY DEFAULT; enable with TERPS_RADIAL_DERIV=v1_sqrt_s.
+            TERPS_RADIAL_DERIV=parity_half selects another opt-in variant.
+          - MODELK = 4 (optional): MODELK 2 with the parallel part of e_s
+            removed from A8.
+          - VACMET (tprgl3): rewritten toroidal-angle interpolation. It is
+            identical to 1.2 when PVAC = QVAC.
+          - PLAVAC (tprgl3): the helical-axis wall term is skipped when no
+            (m=0, |n|=NPER) mode exists (1.2 read an uninitialised index);
+            otherwise the largest-amplitude anchor is used.
+          - EQINVM (tprgl0): the Solov'ev analytic path (INSOL >= 1) is changed,
+            and equilibrium modes are mapped by mode identity.
+          - Branch wall-angle-pvi-geom only: optional geometric wall-angle
+            mapping, enabled with TERPS_WALL_ANGLE=pvi_geom.
+
+          Eigensolver (pamera_block_24.f, tprgl0)
+          - Fixed start-vector seed.
+          - No eigenpair is published without convergence.
+          - NEV = 1 and NITMAX >= 2 are enforced.
+          - A relative eigen-residual gate, with an override through
+            TERPS_RELGATE.
+          - Rewritten factorisation with an inertia count.
+          - Optional certified modes TERPS_SOLVER_MODE=certified_min or
+            certified_enum. Related settings: TERPS_SIGMA_CEIL,
+            TERPS_SIGMA_CEIL_GROWTH, TERPS_ENUM_MAX_ROOTS and
+            TERPS_ENUM_SUMMARY_PATH.
+
+          Robustness, input/output and limits
+          - Mode-table limits raised: equilibrium m up to 100, stability
+            m up to 79/89.
+          - Input validation and controlled failure: checked reads, finite
+            checks, and STAT= on every allocation.
+          - Overflow-safe mode products.
+          - XMINV pivot interface fixed.
+          - Memory lifetimes fixed, including a dead PHIP1 read removed.
+          - Converter fixes (vmec2terps, vmecv92terps).
+          - Output files replaced, flushed and length-checked.
+          - Linkable into other codes with safe in-process reruns
+            (TPRALLOC/TPRDEALLOC).
+          - Large stack arrays moved to the heap.
+
+          Diagnostics
+          - Mercier hdsqni guard (MERCIE).
+          - Padding slots zeroed.
+          - Optional equilibrium check (TERPS_EQ_GATE=strict and the
+            tpr_eq_check.x tool).
+          - Run receipts and per-root JSON output.
+
+          Performance
+          - Separable Fourier engine (tpr_fourier.f).
+          - Native and BLAS linear-algebra back ends with thread pinning.
+          - OpenMP matrix assembly.
+          - Build options.
+
+          Tests
+          - Regression tests under tests/.
+          - tests/QAS3_fx_cur_bench_n1/QAS3_fx_cur_bench_n1.out_reference is
+            a regenerated reference output; it carries no header so that it
+            stays byte-comparable.
+
+          Modified upstream files: .gitignore, CONTRIBUTING.md, NOTICE.md
+          (1.2 text kept, addendum added), README.md, srcs/Makefile,
+          srcs/Makefile_vmecv92terps, srcs/blas3rf90.f, srcs/functions90_it.f,
+          srcs/materp_ap.f, srcs/mtasks_ap.f, srcs/pamera_block_24.f,
+          srcs/tpr_modules_ap.f, srcs/tprgl0_block_ap.f, srcs/tprgl1_block_ap.f,
+          srcs/tprgl2_block_ap.f, srcs/tprgl3_block_ap.f, srcs/tprgl5_block_ap.f,
+          srcs/vmec2terps.f, srcs/vmecv92terps.f, README_tags,
+          tests/QAS3_fx_cur_bench_n1/QAS3_fx_cur_bench_n1.out_reference,
+          tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh.
