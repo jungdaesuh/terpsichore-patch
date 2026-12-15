@@ -1,6 +1,6 @@
 # TERPSICHORE fixes by priority
 
-Deciding whether to rerun a calculation? Start with **1 and 2**. Expand any entry to see the code change.
+Deciding whether to rerun a calculation? Start with **1 and 2**. [Jump to performance and memory](#performance-and-memory).
 
 ## What can change the numbers
 
@@ -183,5 +183,102 @@ Deciding whether to rerun a calculation? Start with **1 and 2**. Expand any entr
 </details>
 
 **Verification for PR #1** — All 15 test scripts passed. The reported QAS3 benchmark results stayed the same. After each of 28 forced failures, the next valid run reproduced all four values from the start of that test sequence.
+
+## Performance and memory
+
+The first three improvements are built in. The last two are optional. Actual speed and memory savings depend on the input, hardware and build.
+
+### A. Smaller tables for plasma geometry
+
+- **Problem** — The solver stored sine and cosine values for every grid point and wave pattern.
+- **Impact** — Finer grids and more patterns multiplied the memory needed for these tables.
+- **Fix** — The solver stores values for each angle separately and combines them as needed. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/a253ae0e9fbd8f71ba2611e87dfba61426f39546#diff-9dcb1e994e427f227f564cf34495ecd13c86bd8e5a7b1f137c195760310d969eR93)
+
+<details>
+<summary>Show diff excerpt</summary>
+
+`a253ae0 · srcs/tpr_fourier.f`
+
+```diff
++      allocate(cm(nj,mu),sm(nj,mu))
++      allocate(cn(nk,nu),sn(nk,nu))
+```
+
+</details>
+
+### B. Lower peak memory use
+
+- **Problem** — The solver reserved large arrays for several stages at once.
+- **Impact** — A run could exhaust memory even if each stage fit on its own.
+- **Fix** — The solver frees large arrays from one stage before reserving space for the next. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/a253ae0e9fbd8f71ba2611e87dfba61426f39546#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR2098)
+
+<details>
+<summary>Show diff excerpt</summary>
+
+`a253ae0 · srcs/tprgl0_block_ap.f`
+
+```diff
++      if (allocated(vbsq)) deallocate (vbsq)
+  …
++      allocate (BSQ(NJK,0:NI),stat=ierr_b)
+```
+
+</details>
+
+### C. Less repeated Fourier work
+
+- **Problem** — The solver calculated each wave pattern separately, even when patterns shared a spatial frequency.
+- **Impact** — It repeated expensive sine and cosine calculations.
+- **Fix** — The solver groups patterns by frequency and reuses the shared values. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/a253ae0e9fbd8f71ba2611e87dfba61426f39546#diff-9dcb1e994e427f227f564cf34495ecd13c86bd8e5a7b1f137c195760310d969eR389)
+
+<details>
+<summary>Show diff excerpt</summary>
+
+`a253ae0 · srcs/tpr_fourier.f`
+
+```diff
++      call tpr_unique_int(lmnb,mb,.true.,muv,mmap,mu)
++      call tpr_unique_int(lmnb,nb,.true.,nuv,nmap,nu)
+```
+
+</details>
+
+### D. Matrix calculations on multiple cores
+
+- **Problem** — The solver built the stability matrix one radial layer at a time.
+- **Impact** — Extra processor cores couldn’t speed up this step.
+- **Fix** — Building with `USE_OPENMP=1` lets multiple cores work on different layers at once. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/a253ae0e9fbd8f71ba2611e87dfba61426f39546#diff-3de14495a972d73e90e4e8fa3a6109fcf3012595eb760a0e5f2b9f9fab3429d6R147)
+
+<details>
+<summary>Show diff excerpt</summary>
+
+`a253ae0 · srcs/tprgl5_block_ap.f`
+
+```diff
++!$omp do schedule(static)
++      do i = 1,niv
+```
+
+</details>
+
+### E. Optimized math libraries
+
+- **Problem** — The solver relied on its own routines for matrix operations.
+- **Impact** — Users couldn’t choose a math library tuned for their processor.
+- **Fix** — Building with `USE_BLAS=1` selects external BLAS and LAPACK math routines, using OpenBLAS by default. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/a253ae0e9fbd8f71ba2611e87dfba61426f39546#diff-9623fd69bd7dfaf1914b60e6dc14ed469f3bea0486ce25f290b54d78f452e996R69)
+
+<details>
+<summary>Show diff excerpt</summary>
+
+`a253ae0 · srcs/Makefile`
+
+```diff
++ifeq ($(USE_BLAS),1)
++  LINALG_SRC = tpr_linalg_blas.f
+  …
++  LIBRARY += $(BLAS_LIBS)
+```
+
+</details>
 
 [PR #1](https://github.com/jungdaesuh/terpsichore-patch/pull/1) · [Full bug catalog](https://github.com/jungdaesuh/terpsichore-patch/blob/c9e993b5ef0b44d3b44a17135d90a7b124b1d7f4/BUGS.md)
