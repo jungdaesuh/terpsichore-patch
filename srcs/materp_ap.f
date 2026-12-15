@@ -161,6 +161,8 @@ C    ALLOCATED AT THE TAIL OF EQINVM, WHERE LMNB AND LMNL EXIST.
 C
 C-----------------------------------------------------------------------
       call veqrec
+      if (lrun_error) error stop
+     &   'TERPSICHORE equilibrium reconstruction failed'
       call second(tim(4))
 C-----------------------------------------------------------------------
 C

@@ -15,7 +15,7 @@ make -C "$scratch/build" lib FFLAGS='-fdefault-real-8 -O1 -g -fcheck=all -fbackt
   -I"$scratch/build" -o "$scratch/test_geometry" "$here/test_geometry_inputs.f90" "$scratch/build/libterpsichore.a")
 python3 "$here/make_decks.py" "$repo/QAS3_fx_benchmark/QAS3_fx_cur_bench_n1.data" "$scratch/run"
 cp "$repo/QAS3_fx_benchmark/fort.18" "$scratch/run/fort.18"
-for case in source_high_m source_high_n solovev_radius solovev_flux solovev_3d_mapping invalid_selector solovev_small_mapping; do
+for case in source_high_m source_high_n wide_mapping solovev_radius solovev_flux solovev_3d_mapping invalid_selector solovev_small_mapping; do
   selector=0
   case "$case" in solovev_radius) selector=1;; solovev_flux|solovev_3d_mapping) selector=2;; invalid_selector|solovev_small_mapping) selector=-1;; esac
   mkdir -p "$scratch/run/$case"

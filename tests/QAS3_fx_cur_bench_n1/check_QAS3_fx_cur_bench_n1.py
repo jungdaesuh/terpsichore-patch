@@ -7,11 +7,10 @@ toolchains, so they are not exact-string regression fields.  This oracle
 requires the seed receipt, a bounded converged run, and both residual receipts
 -- the Frobenius backward error and the gating relative residual
 |AX-LBX|/(|L||BX|) -- to be present, finite and nonnegative.  The backward
-error is checked against the printed EPSPAM tolerance; the relative residual is
-checked against the printed PUBLICATION GATE SQRT(EPSPAM), which is the
-criterion PAMERA actually publishes on (the eigenvalue is a Rayleigh quotient,
-so its error is quadratic in the eigenvector error the relative residual
-measures).  It checks discrete mode data exactly and compares selected physics
+error must meet the stock deck's EPSPAM tolerance.  The relative residual
+must meet sqrt(EPSPAM).  Both printed limits must match these values, and
+runs with a TERPS_RELGATE override are outside this stock regression.
+The oracle checks discrete mode data exactly and compares selected physics
 fields with tolerances tied to their printed precision.
 
 Float comparisons use ``abs(actual - expected) <= max(abs_tol,
@@ -52,8 +51,6 @@ WALL_HEADER = (
     "INTERIOR WALL|INTERIOR PVI|EXTERIOR PVI|EXTERIOR WALL|WALL / PVI"
 )
 # PAMERA's gating receipt, printed by OUTEIG right after the backward error.
-# The line carries both the relative residual and the gate it was compared
-# against, so the oracle never has to recompute the gate from EPSPAM.
 RELATIVE_RESIDUAL_PATTERN = re.compile(
     r"RELATIVE EIGEN-RESIDUAL \|AX-LBX\|/\(\|L\|\|BX\|\) =\s+(" + NUMBER + r")"
     r" PUBLICATION GATE SQRT\(EPSPAM\) =\s+(" + NUMBER + r")"
@@ -71,6 +68,10 @@ HIGH_PRECISION_TOLERANCE = (2e-7, 2e-10)
 WALL_TOLERANCE = (5e-5, 5e-5)
 PARVEC_TOLERANCE = (5e-3, 5e-8)
 EXPECTED_RANDOM_SEED = 104729
+# QAS3_fx_cur_bench_n1.data, NEV/NITMAX/AL0/EPSPAM card.  Both limits
+# are exactly representable at the precision used for the printed receipts.
+EXPECTED_EPSPAM = 1.0e-4
+EXPECTED_PUBLICATION_GATE = math.sqrt(EXPECTED_EPSPAM)
 
 
 @dataclass(frozen=True)
@@ -561,6 +562,9 @@ def check_solver_receipt(source: Path) -> None:
     if seed_size <= 0:
         raise ValueError(f"{source}: random seed vector size must be positive")
 
+    if "TERPS_RELGATE" in text:
+        raise ValueError(f"{source}: stock QAS3 requires the default publication gate")
+
     residual_pattern = re.compile(
         rf"CONVERGED IF ERROR SMALLER THEN\s+({NUMBER})\s+"
         rf"NORMALIZED GENERALIZED EIGEN-RESIDUAL =\s+({NUMBER})"
@@ -581,14 +585,17 @@ def check_solver_receipt(source: Path) -> None:
     residual = parse_number(
         residual_matches[0].group(2), f"{source}: normalized residual"
     )
-    if tolerance <= 0:
-        raise ValueError(f"{source}: residual tolerance must be positive")
+    if tolerance != EXPECTED_EPSPAM:
+        raise ValueError(
+            f"{source}: residual tolerance differs from stock EPSPAM: "
+            f"actual={tolerance}, expected={EXPECTED_EPSPAM}"
+        )
     if residual < 0:
         raise ValueError(
             f"{source}: normalized residual must be nonnegative: "
             f"residual={residual}"
         )
-    if residual > tolerance:
+    if residual > EXPECTED_EPSPAM:
         raise ValueError(
             f"{source}: normalized residual exceeds tolerance: "
             f"residual={residual}, tolerance={tolerance}"
@@ -597,7 +604,7 @@ def check_solver_receipt(source: Path) -> None:
     # The backward error above is a receipt only: on this deck the pencil
     # Frobenius norm dominates its denominator, so it barely moves when the
     # eigenvalue is wrong.  Publication is gated on the relative residual
-    # against the sqrt(EPSPAM) value printed beside it.
+    # against the stock deck's sqrt(EPSPAM).
     relative_matches = [
         match
         for line in text.splitlines()
@@ -620,12 +627,12 @@ def check_solver_receipt(source: Path) -> None:
             f"{source}: relative eigen-residual must be nonnegative: "
             f"residual={relative_residual}"
         )
-    if publication_gate <= 0:
+    if publication_gate != EXPECTED_PUBLICATION_GATE:
         raise ValueError(
-            f"{source}: publication gate must be positive: "
-            f"gate={publication_gate}"
+            f"{source}: publication gate differs from stock sqrt(EPSPAM): "
+            f"actual={publication_gate}, expected={EXPECTED_PUBLICATION_GATE}"
         )
-    if relative_residual > publication_gate:
+    if relative_residual > EXPECTED_PUBLICATION_GATE:
         raise ValueError(
             f"{source}: relative eigen-residual exceeds the publication gate: "
             f"residual={relative_residual}, gate={publication_gate}"

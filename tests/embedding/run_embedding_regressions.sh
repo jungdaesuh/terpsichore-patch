@@ -17,8 +17,8 @@
 # Embedding regressions: prove this tree links into a STELLOPT-shaped
 # host loop and survives repeated in-process runs.  The driver mirrors
 # STELLOPTV2/Sources/General/stellopt_kink.f90 (develop) in one image.
-# It checks the four result globals, regularization reset, and recovery
-# from malformed/truncated deck and equilibrium records.
+# It checks the four result globals, regularization reset, stability
+# mode extents and recovery from bad decks and equilibria.
 #
 # Two failures this guards.  Before TPRDEALLOC existed, the second
 # EQINVM died on "TERPSICHORE ALLOCATE FAILED: EQINVM LFRZ STAT=5014"
@@ -185,11 +185,26 @@ if grep -Fq 'MMAXDF' "$stellopt_deck"; then
 fi
 cp "$source_equilibrium" "$run_dir/fort.18"
 sed '53s/4.0000e-02/2.0000e-01/' "$source_deck" >"$run_dir/high_regularization.data"
+# Trigger the table-size check after STABIN allocates MS, NS and QL.
+sed '7s/1065/   1/' "$source_deck" >"$run_dir/undersized_stability.data"
 head -3 "$source_deck" >"$run_dir/truncated_header.data"
 sed '4s/./X/6' "$source_deck" >"$run_dir/malformed_header.data"
 head -50 "$source_deck" >"$run_dir/truncated_parameters.data"
 head -54 "$source_deck" >"$run_dir/truncated_stability.data"
 sed '93s/./X/7' "$source_deck" >"$run_dir/malformed_eigenvalue.data"
+# Clear all 56 fixed-width flags per row, preserving the toroidal labels.
+assert_fixture_line 62 '0 1 1 1 1 1'
+assert_fixture_line 90 '1 1 1 1 1 1'
+zero_stability_flags=$(printf ' 0%.0s' {1..56})
+sed "62,90s/^\(.\{5\}\).\{112\}/\1$zero_stability_flags/" \
+  "$source_deck" >"$run_dir/empty_stability.data"
+# Zero only the constant sigma coefficient on the first physical surface.
+sed '191s/1\.00000000000000E+00/0.00000000000000E+00/' \
+  "$source_equilibrium" >"$run_dir/zero_sigma.data"
+if cmp -s "$source_equilibrium" "$run_dir/zero_sigma.data"; then
+  printf 'the sigma mutation did not change the fixture\n' >&2
+  exit 1
+fi
 printf ' malformed header\n' >"$run_dir/malformed_equilibrium.data"
 head -2 "$source_equilibrium" >"$run_dir/truncated_geometry.data"
 # Drop the radial-profile block, preserving all Fourier records. The
@@ -230,9 +245,9 @@ if (( driver_status != 0 )); then
 fi
 
 require_marker() {
-  local marker=$1
-  if ! grep -Fq "$marker" "$run_dir/stdout"; then
-    printf 'driver output lacked %q\n' "$marker" >&2
+  local marker=$1 stream=${2:-stdout}
+  if ! grep -Fq "$marker" "$run_dir/$stream"; then
+    printf '%s lacked %q\n' "$stream" "$marker" >&2
     exit 1
   fi
 }
@@ -245,7 +260,11 @@ require_marker 'EMBEDDING CASE 5 REJECTED AS EXPECTED'
 require_marker 'EMBEDDING RETRY CONTRACT PASSED'
 require_marker 'EMBEDDING REGULARIZATION 0.04/0.20/0.04 PASSED'
 require_marker 'EMBEDDING INPUT FAILURE RECOVERY PASSED'
-for case_number in {8..15}; do
+require_marker 'EMBEDDING CASE 22 COMPLETED'
+require_marker 'EMBEDDING PARTIAL STABIN RECOVERY PASSED'
+require_marker 'EMBEDDING PARTIAL STABIN ARRAYS LIVE CASE 21'
+require_marker 'EMBEDDING PARTIAL STABIN ARRAYS RELEASED CASE 21'
+for case_number in {8..15} 17 19 21; do
   require_marker "EMBEDDING CASE $case_number REJECTED AS EXPECTED"
 done
 require_marker 'malformed or truncated equilibrium input deck'
@@ -255,6 +274,11 @@ require_marker 'malformed or truncated equilibrium data'
 # Each rejection has to be the validated one, not an incidental failure.
 require_marker 'TERPSICHORE INPUT ERROR: invalid QONAX'
 require_marker 'TERPSICHORE INPUT ERROR: missing dimension record'
+require_marker 'stability mode table is empty' embed_16.case17
+require_marker 'LAMNEW: singular linear system' embed_16.case19
+require_marker 'TERPSICHORE INPUT ERROR: stability table undersized'
+require_marker 'TERPSICHORE INPUT ERROR: stability table undersized' \
+  embed_16.case21
 
 # Every result assertion the driver makes must have actually run: four
 # reference checks per baseline case, one high-regularization check,
@@ -264,8 +288,8 @@ count_lines() {
 }
 result_ok=$(count_lines 'EMBEDDING RESULT OK')
 sentinel_ok=$(count_lines 'EMBEDDING SENTINEL OK')
-if [[ "$result_ok" != 21 || "$sentinel_ok" != 40 ]]; then
-  printf 'expected 21 result and 40 sentinel assertions, got %s and %s\n' \
+if [[ "$result_ok" != 33 || "$sentinel_ok" != 52 ]]; then
+  printf 'expected 33 result and 52 sentinel assertions, got %s and %s\n' \
     "$result_ok" "$sentinel_ok" >&2
   exit 1
 fi
@@ -289,9 +313,9 @@ for unit in 16 17 19 22 23; do
   fi
 done
 
-# Both completed cases must have written their unit-16 receipt through
-# iunit_16, and the rejected case must have published none.
-for case_number in 1 3 4 7 16; do
+# Each reference case must write its unit-16 receipt through iunit_16,
+# and rejected cases must publish none.
+for case_number in 1 3 4 7 16 18 20 22; do
   if ! grep -Fq "$expected_receipt" "$run_dir/embed_16.case$case_number"
   then
     printf 'case %s unit-16 stream lacked %q\n' \
@@ -299,7 +323,7 @@ for case_number in 1 3 4 7 16; do
     exit 1
   fi
 done
-for case_number in 2 5 {8..15}; do
+for case_number in 2 5 {8..15} 17 19 21; do
   if grep -Fq 'EIGENVALUE FROM WP / WK' \
       "$run_dir/embed_16.case$case_number"; then
     printf 'rejected case %s published an eigenvalue on unit 16\n' \

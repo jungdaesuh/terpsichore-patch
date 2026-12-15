@@ -706,7 +706,7 @@ C     told from the comment banner before it is decoded.
       character deckln*132,lfrzln*256,gateopt*64,gateextra*8
       real AIOTAX,AR,ASP,BTOR0,DVDSJ,ELONG,
      &     ENM1,EP2,FLAMP,GMN,PHIPAM,PRAX,PSIB,qonax,
-     &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,xlc,XM,XN,XRC,XZC
+     &     RHO,rhohaf,RSOL,signz,THETA,TWO,VOLI,XM,XN,XRC,XZC
      &    ,SMNC,TMNC,PBMNC,PPMNC,XNMODE,gateval
 C
 C.. Local Arrays ..
@@ -727,7 +727,7 @@ C
 C ... Executable Statements ...
       real, allocatable :: AIOTAH(:) ,AMASS(:) ,PRES(:) ,PHIP1(:),VOL(:)
      &                    ,VPMOM(:)
-      real, allocatable :: FLI(:,:,:)  ,RF(:,:,:)  ,ZF(:,:,:),VJB(:,:,:)
+      real, allocatable :: RF(:,:,:),ZF(:,:,:),VJB(:,:,:)
      &                    ,SMNF(:,:,:) ,TMNF(:,:,:)
      &                    ,PBMNF(:,:,:),PPMNF(:,:,:)
       allocate ( AIOTAH(IP_997),AMASS(IP_997),PRES(IP_997),PHIP1(IP_997)
@@ -1333,14 +1333,17 @@ C... FORMERLY Variables in Common Block /VMCFOU/ ...
       if (ierr_four .ne. 0) call tpr_allocation_failure(
      &     'EQINVM VMEC FORCE FOURIER',ierr_four)
 !
+C     fort.18 contains no lambda coefficients. Initialize the diagnostic
+C     on the deck basis, which can extend beyond the VMEC source modes.
+C     Analytic inputs add their own coefficients below.
+      FVLI = 0.
       M0 = 0
       N0 = 0
       LCX = 0
       LCL = 0
 C
       if (INSOL .eq. 0) then
-        allocate (       FLI(0:IP_36,-IP_30:IP_30,NRHO)
-     &               ,    RF(0:IP_36,-IP_30:IP_30,NRHO)
+        allocate (        RF(0:IP_36,-IP_30:IP_30,NRHO)
      &               ,    ZF(0:IP_36,-IP_30:IP_30,NRHO)
      &               ,   VJB(0:IP_36,-IP_30:IP_30,NRHO)
      &               ,  SMNF(0:IP_36,-IP_30:IP_30,NRHO)
@@ -1350,7 +1353,6 @@ C
      &               ,stat=ierr_fmap)
         if (ierr_fmap .ne. 0) call tpr_allocation_failure(
      &       'EQINVM VMEC FOURIER MAPS',ierr_fmap)
-        FLI = 0.0
         RF = 0.0
         ZF = 0.0
         VJB = 0.0
@@ -1358,7 +1360,6 @@ C
         TMNF = 0.0
         PBMNF = 0.0
         PPMNF = 0.0
-        xlc = 0. !
         do J = 1,NRHO
 C--sh-000831        LJ=(J-1)*MPNT
           do MN = 1,MPNT
@@ -1372,7 +1373,6 @@ C--sh-000831 51     FORMAT(1X,1P2E10.2,1P2E22.14)
      &     SMNC, TMNC, PBMNC, PPMNC
 C       IF ( J.LE.2.OR.J.GE.NRHO-2)
 C    $  WRITE(16,50)  XM, XN, XRC, XZC, GMN*VFVM, J
-C    $  WRITE( 6,50)  XRC, XZC, XLC, XM, XN, J
 C--sh-000831        NXM = XN/ NPER
             if (.not. (XM .ge. 0.0 .and. XM .le. REAL(IP_36))) then
               write (iunit_16,*) 'TERPSICHORE INPUT: XM=',XM,
@@ -1430,7 +1430,6 @@ C
 C
             RF(MRZ,NRZ,J) = XRC
             ZF(MRZ,NRZ,J) = XZC
-            FLI(MRZ,NRZ,J) = XLC
             VJB(MRZ,NRZ,J) = GMN
             SMNF(MRZ,NRZ,J) = SMNC
             TMNF(MRZ,NRZ,J) = TMNC
@@ -1471,18 +1470,7 @@ C     the later Boozer expansion.  Preserve every input source mode.
           end do
         end do
 C
-        do J = 1,NRHO
-          do M = 0,MM
-            do N = NMIN,NMAX
-              do L = 1,LMNL
-                if (ML(L).eq.M .and. NL(L).eq.N*NPER) then
-                  FVLI(L,J-1) = FLI(M,N,J)
-                end if
-              end do
-            end do
-          end do
-        end do
-        deallocate (FLI,RF,ZF,VJB,SMNF,TMNF,PBMNF,PPMNF)
+        deallocate (RF,ZF,VJB,SMNF,TMNF,PBMNF,PPMNF)
       else
 C
         LCX = 0
@@ -1536,7 +1524,6 @@ C     same sigma=tau=1 and zero anisotropy source convention).
         FSIGMV(1,:) = 1.
         FTAUV(1,:) = 1.
         FVJAC = 0.
-        FVLI = 0.
         FLAMP = -ELONG*AR*AR*BTOR0/nthsol
         if (insol .eq. 1) then
           flamp = 2. * flamp
@@ -1994,6 +1981,7 @@ C-----------------------------------------------------------------------
      &          ,vjac,vl,  gttv,gtpv,gppv,vbp,vbt,vbsq,tsc,lsx,lmnb,vlt
      &          ,vlp,psivt,psivp,sigmav,parpv,parpav,pgppv,pgttv,pgtpv
      &          ,al,gla,dna,dnb)
+      if (lrun_error) return
 C
       if (allocated(al)) deallocate (al)
       if (allocated(gla)) deallocate (gla)
@@ -2613,16 +2601,8 @@ C
         call tpr_input_error('NSTA violates field periodicity')
         return
       end if
-      do N = NSMIN,NSMAX
-        do M = 0,MMS
-C
-C.. COMPUTE NUMBER OF STABILITY MODES FROM INPUT TABLE
-C        WRITE(16,*)M,N,LMNS,LFRZ(M,N)
-          if (LFRZ(M,N) .ne. 0) then
-            LMNS = LMNS + 1
-          end if
-        end do
-      end do
+C     LMNS is module state. Size this case from its own table.
+      LMNS = count(LFRZ(0:MMS,NSMIN:NSMAX) .ne. 0)
       if (LMNS .le. 0) then
         write (iunit_16,*)
      &       'TERPSICHORE INPUT: stability mode table is empty'

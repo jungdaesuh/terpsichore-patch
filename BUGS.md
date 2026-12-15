@@ -31,6 +31,11 @@ within that explicit claim ceiling.
 
 ### Resolution and disposition matrix
 
+The residual limits in this matrix describe the default configuration.
+See the publication gate below for `TERPS_RELGATE`. The historical F-21
+repair changed the bounds of the `FVLI` fill loop. The current reader
+initializes that diagnostic directly, without the intermediate table.
+
 | IDs | Corrected behavior | Verification |
 | --- | --- | --- |
 | F-01, F-03, F-04 | Both converters parse the bundled equal-count VMEC 8.52 wout and emit the same `fort.18`. `vmecv92terps` initializes the fine-grid arrays over `MPNTF` and copies coarse geometry by mode identity; that copy now executes unconditionally rather than only when `MPNT /= MPNTF`. Legacy `vmec2terps` rejects unequal `MPNT`/`MPNTF` before geometry reads. Both reject `NFP < 1`, `NS < 4`, and `MPNT < 1` before division or output; `vmecv92terps` additionally rejects `MPNTF < 1`, `MPOL < 1`, and `NTOR < 0` before allocation. | Bundled-wout conversion through both programs produced byte-identical 12,286-line output with SHA-256 `fb7e5cd2c812615f9cb481f1fb39e187f349f39e31f6e858b056725466caa906`, which verifies the equal-count copy path byte-for-byte as an identity. An unequal-count probe verifies `vmec2terps` exits nonzero without `fort.18`; `NFP=0`, `NS=3`, and `MPNT=0` probes do the same for both converters, and an `MPNTF=0` probe covers `vmecv92terps`. The unequal-count `vmecv92terps` copy path is not exercised by any fixture (no unequal-count wout is bundled), so only its equal-count behavior is evidenced. |
@@ -88,17 +93,19 @@ or `MPNTF` header dimensions.
   field period at the converter's six-significant-digit precision, small
   enough that stored mode indices and their pairwise sums fit the default
   integer model, and integral Fourier indices within the solver's
-  fixed `M=0:36`, `N=-30:30` storage. The VMEC converters enforce the matching
+  fixed `M=0:100`, `N=-30:30` source storage. The deck may request a wider
+  toroidal range for the lambda solve. The file supplies no lambda coefficients,
+  so the input diagnostic starts at zero across the entire deck basis.
+  The VMEC converters enforce the matching
   `NFP >= 1`, `NS >= 4`, and positive mode-count header contract before they
   create `fort.18`.
-- **Observable changes (publication gate):** an otherwise converged eigenpair is
-  published only if `r_rel = norm(Ax - lambda*Bx) / (abs(lambda) * norm(Bx))`
-  satisfies `r_rel <= sqrt(EPSPAM)`; a deck that fails it is rejected nonzero
-  where it previously published. `OUTEIG` prints the gate line
-  (`RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ... PUBLICATION GATE
-  SQRT(EPSPAM) = ...`, format 145 in `srcs/pamera_block_24.f`) next to the older
-  Frobenius backward-error receipt on both unit 6 and `iunit_16`, so stdout and
-  `fort.16` carry two lines they did not carry at tag 1.2.
+- **Observable changes (publication gate):** by default, a converged eigenpair
+  must satisfy `r_rel <= sqrt(EPSPAM)`, where
+  `r_rel = norm(Ax - lambda*Bx) / (abs(lambda) * norm(Bx))`.
+  A numeric `TERPS_RELGATE` overrides the publication threshold. On acceptance
+  and rejection, `OUTRESIDUAL` reports the override and the nominal limit
+  separately on `iunit_16` and, when enabled, unit 6. The stock QAS3 checker
+  rejects overrides and verifies both limits against the benchmark deck.
 - **Observable changes (listings):** the unit-16 `LFRZ` table and the `mboo`
   diagnostics differ from the tag-1.2 captures because `LFRZ` is now sized
   independently of `MMAXDF` (F-22), the two
@@ -119,7 +126,10 @@ or `MPNTF` header dimensions.
   `iunit_17`, `iunit_19`, `iunit_22`, `iunit_23` and `iunit_eq`. The
   `NJ NK IVAC LSSL LSSD MMAXDF NMAXDF` deck record is now optional: when it is
   absent the host's `tpr_param` assignments stand, and a host that supplies
-  neither is rejected rather than run on defaults.
+  neither is rejected rather than run on defaults. `STABIN` counts the current
+  table before allocation on every call. An empty table or a singular
+  `LAMNEW` solve sets `lrun_error` with the results still unset. The host can
+  deallocate and run a new case in the same process.
 - **Callers:** the public `tpr_ap.x` deck/stdout contract, both converter CLIs,
   the QAS3 shell runner, `materp -> mtaskb -> PAMERA`, and the new
   `libterpsichore.a` embedding surface (`TPRALLOC`/`TPRDEALLOC`, the four
