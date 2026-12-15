@@ -179,6 +179,17 @@ make_equilibrium_case xn_nonintegral \
   -e '4s/3.00000000000000E+00/1.00000000000000E+00/'
 require_failure xn_nonintegral 'nonintegral equilibrium Fourier N'
 
+# Zero the constant sigma coefficient on the first physical surface.
+make_equilibrium_case singular_lambda \
+  -e '191s/1.00000000000000E+00/0.00000000000000E+00/'
+require_failure singular_lambda 'LAMNEW: singular linear system'
+grep -Fq 'equilibrium reconstruction failed' "$case_root/singular_lambda/combined"
+if grep -Eq 'BOPHYS, RECONSTRUCTED|EIGENVALUE FROM WP / WK|GROWTH RATE' \
+    "$case_root/singular_lambda/stdout"; then
+  printf 'singular_lambda continued past equilibrium reconstruction\n' >&2
+  exit 1
+fi
+
 make_case qonax_zero -e '47s/0.6500e-00/0.0000e+00/'
 require_failure qonax_zero 'invalid QONAX'
 

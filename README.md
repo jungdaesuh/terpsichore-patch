@@ -32,8 +32,8 @@ occupancy fields exactly, and checks selected physics fields with these
 field-specific tolerances.
 
 Publication of an eigenpair is gated on an eigenvalue-sensitive relative
-residual `r_rel = ||Ax - lambda*Bx|| / (|lambda| * ||Bx||)`, which must satisfy
-`r_rel <= sqrt(EPSPAM)`. The square root follows from the Rayleigh-quotient
+residual `r_rel = ||Ax - lambda*Bx|| / (|lambda| * ||Bx||)`. By default it must
+satisfy `r_rel <= sqrt(EPSPAM)`. The square root follows from the Rayleigh-quotient
 relation for the symmetric definite pencil: the eigenvalue error is quadratic in
 the eigenvector error, so an eigenvalue accurate to `EPSPAM` corresponds to a
 residual of order `sqrt(EPSPAM)`. Decks whose eigenvalue lies close to marginal
@@ -42,6 +42,16 @@ stability have a larger residual for the same `EPSPAM` and may need a tighter
 the relative residual that gates publication, and the older Frobenius-normalized
 backward error, which is retained only as a receipt. The oracle requires both
 lines to be present.
+
+Setting `TERPS_RELGATE` to a positive finite number changes the publication
+limit without changing the iteration tolerance. A larger limit can admit a
+result that fails the default check. For both acceptance and rejection the
+residual line identifies the active `TERPS_RELGATE` and the nominal
+`SQRT(EPSPAM)` on unit 16 and, when enabled, stdout. With an override, the
+solver prints the relative residual and both limits with 17 significant
+digits. Unset the variable or use `default` for the stock QAS3 benchmark.
+Its checker requires the deck's
+`EPSPAM = 0.0001`, a limit of `0.01`, and no numeric override.
 
 Field-specific tolerances:
 
@@ -63,7 +73,8 @@ The QAS3 runner also self-checks its own oracle with seven mutations of the
 captured output: a timing mutation must still pass, while a nonconvergence
 mutation, an eigenvalue perturbation, removal of both residual receipts, a
 negative backward error, a negative relative residual, and a relative residual
-above the printed publication gate must each fail.
+above the stock publication limit must each fail. The runner also tests
+altered limits and explicit overrides.
 
 The focused numerical and failure-contract regressions are separate so they
 can be run directly while changing the relevant code:
@@ -75,6 +86,7 @@ tests/converters/run_converter_regressions.sh
 tests/runner_signals/run_runner_signal_regressions.sh
 tests/runner_outputs/run_output_close_regressions.sh
 tests/embedding/run_embedding_regressions.sh
+tests/embedding/run_lambda_recovery.sh
 tests/determinism/run_determinism_regressions.sh
 tests/coverage/run_coverage_regressions.sh
 tests/axisymmetric_wall/run_axisymmetric_wall_regressions.sh
@@ -108,8 +120,13 @@ it covers — the QAS3 runner and the converter runner only — in a controlled
 build stage and requires status 143 plus scratch cleanup.
 The output suite checks write failures on full devices and truncated regular
 files. The embedding suite runs a host linked to `libterpsichore.a`. It checks
-the result after a change in current regularization, recovery after malformed
-deck and equilibrium files, and rejection of nonfinite results by its oracle.
+the result after a change in current regularization, per-case mode counts,
+recovery after malformed files, an empty or undersized stability table or a singular
+equilibrium solve, and rejection of nonfinite results by its oracle.
+The lambda recovery test uses GCC and GNU linker wrappers on Linux to force
+allocation, factorization and solve failures on one worker. It checks the
+host checkpoint and subsequent recovery with one and two OpenMP threads.
+Set `USE_BLAS=1` to run it with OpenBLAS.
 The geometry suite compares retained input harmonics to the source file and
 both analytic equilibria to their closed-form geometry. The profile suite
 checks the exported parallel displacement at flat pressure and exercises
@@ -164,9 +181,12 @@ end if
 `VEQREC`, `MTASKB`, `MTASKA` and `MTASKS_AP` each return immediately when
 `lrun_error` is set, so no stage between `EQINVM` and the checkpoint needs its
 own test, and no stage terminates the process on a rejected deck. The
-standalone `materp` runs the same sequence and terminates nonzero at four
-points: after `EQINVM`, after `MTASKB` (the checkpoint the host tests),
-after `STABIN` and after `MTASKS_AP`.
+standalone `materp` checks for errors after `EQINVM`, `VEQREC`, `MTASKB`,
+`STABIN` and `MTASKS_AP`. A singular lambda solve or a failed workspace
+allocation in `LAMCAL_TRP` or `LAMNEW` sets `lrun_error` after the workers
+finish. The standalone run exits with a nonzero status. A host can discard
+the failed case at its checkpoint and proceed with the next case. Other
+allocators can still terminate the process.
 
 **Lifecycle.** `TPRALLOC` (no arguments) clears `lrun_error` and arms the
 result globals; it allocates nothing, because the array extents come from the

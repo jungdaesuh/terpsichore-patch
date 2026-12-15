@@ -475,7 +475,8 @@ C.. Local Scalars ..
 C
 C.. External Calls ..
       external CONTROL, EIGEN, EIGRESID_SYM, INITX0, OUTINERTIA,
-     &         OUTPUT, PAMERA_CERTIFIED, PAMERA_PARSE_ENV, REDUCTX,
+     &         OUTPUT, OUTRESIDUAL, PAMERA_CERTIFIED,
+     &         PAMERA_PARSE_ENV, REDUCTX,
      &         REDUCTY, REDX, REDY, SHIFT, SOLVEX, SOLVEY, STPFWD,
      &         UBXRHS
 C
@@ -611,17 +612,7 @@ C     generalized-B blocks BB..BG; reduced A/B work arrays are not used.
      &                  MDY,NI_RHS)
       if (.not. RESIDUAL_OK) then
         call OUTINERTIA
-        if (lscreen_trp) then
-          write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-          write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                RELRESID,RELGATE
-          write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
-        end if
-        write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-        write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                     RELRESID,RELGATE
-        write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
-     &                     RNORM
+        call OUTRESIDUAL(RNORM,RELRESID,RELGATE,.false.)
         lrun_error = .true.
         return
       end if
@@ -1658,6 +1649,57 @@ C     on post-factorization failure returns (before the failure string).
       write (iunit_16,100) AL0
       write (iunit_16,120) NEGEIG, NXPNEG, NYPNEG
       end subroutine outinertia
+C     Emit the same residual decision on both streams.  Keep the stock
+C     receipts intact.  With an override, distinguish the effective
+C     publication gate from the nominal gate set by the input deck.
+      subroutine OUTRESIDUAL(RNORM,RELRESID,RELGATE,PUBLISHED)
+      use COMPAM, only: EPSPAM
+      use tpr_param, only: iunit_16, lscreen_trp, relgate_override
+      implicit none
+      real, intent(in) :: RNORM,RELRESID,RELGATE
+      logical, intent(in) :: PUBLISHED
+      character(len=128) :: GATE_INFO
+C
+      if (relgate_override .gt. 0.0) then
+        write (GATE_INFO,100) RELGATE,SQRT(EPSPAM)
+      end if
+ 100  format (' PUBLICATION GATE TERPS_RELGATE = ',1pe25.16e3,
+     &        ' NOMINAL SQRT(EPSPAM) = ',1pe25.16e3)
+      if (lscreen_trp) call WRITE_RECEIPT(6)
+      call WRITE_RECEIPT(iunit_16)
+      contains
+      subroutine WRITE_RECEIPT(LUN)
+      integer, intent(in) :: LUN
+      if (PUBLISHED) then
+        write (LUN,140) EPSPAM,RNORM
+        if (relgate_override .gt. 0.0) then
+          write (LUN,146) RELRESID,trim(GATE_INFO)
+        else
+          write (LUN,145) RELRESID,
+     &                     ' PUBLICATION GATE SQRT(EPSPAM) = ',RELGATE
+        end if
+      else
+        write (LUN,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
+        if (relgate_override .gt. 0.0) then
+          write (LUN,150) RELRESID,trim(GATE_INFO)
+        else
+          write (LUN,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
+     &                  RELRESID,RELGATE
+        end if
+        write (LUN,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
+      end if
+ 140  format (
+     &//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5,
+     &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
+ 145  format (
+     &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe13.5,
+     &a,1pe13.5)
+ 146  format (
+     &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe25.16e3,
+     &a)
+ 150  format (1x,'RELATIVE RESIDUAL = ',1pe25.16e3,a)
+      end subroutine write_receipt
+      end subroutine outresidual
 CUHS DECK OUTEIG
       subroutine OUTEIG(ALAM,ALNORM,RNORM,RELRESID,RELGATE)
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -1669,7 +1711,7 @@ CUHS DECK OUTEIG
       real CERT_TOL
       logical UNIQUE_BELOW
       character(len=32) INERTIA_STATUS,S_ALAM,S_AL0,S_NEGEIG
-      external PAMERA_FMT_SCI
+      external OUTRESIDUAL, PAMERA_FMT_SCI
       intrinsic ABS, ADJUSTL, HUGE, SIGN, TRIM
  100  format (
      &'1',/1x,'EIGENVALUE SHIFT              =',1pe15.5,//1x,
@@ -1693,16 +1735,7 @@ CUHS DECK OUTEIG
      &'NUMBER OF NON CONVERGED Y COMPONENTS =',i5)
       if (lscreen_trp) write (6,FMT = 130) NXCOMP, NYCOMP
       write (iunit_16,130) NXCOMP, NYCOMP
- 140  format (
-     &//1x,'CONVERGED IF ERROR SMALLER THEN ',1pe13.5,
-     &' NORMALIZED GENERALIZED EIGEN-RESIDUAL = ',1pe13.5)
-      if (lscreen_trp) write (6,FMT = 140) EPSPAM,RNORM
-      write (iunit_16,140) EPSPAM,RNORM
- 145  format (
-     &/1x,'RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|) = ',1pe13.5,
-     &' PUBLICATION GATE SQRT(EPSPAM) = ',1pe13.5)
-      if (lscreen_trp) write (6,FMT = 145) RELRESID,RELGATE
-      write (iunit_16,145) RELRESID,RELGATE
+      call OUTRESIDUAL(RNORM,RELRESID,RELGATE,.true.)
 C
       CERT_TOL = 0.0
       if (ieee_is_finite(ALAM) .and. ieee_is_finite(RELRESID)) then
@@ -1934,8 +1967,8 @@ C     |A*V-ALAM*B*V|/((|A|_F+|ALAM|*|B|_F)*|V|).  It is insensitive to
 C     the eigenvalue whenever |A|_F dominates, so it is a receipt only.
 C     RELRESID is the eigenvalue-sensitive relative residual
 C     |A*V-ALAM*B*V|/(|ALAM|*|B*V|); RESIDUAL_OK gates it against
-C     RELGATE = SQRT(EPSPAM), the Rayleigh-quotient gate returned for
-C     the receipt line.  A zero, NaN or infinite |ALAM|*|B*V| is
+C     RELGATE, normally SQRT(EPSPAM) unless TERPS_RELGATE overrides
+C     it.  A zero, NaN or infinite |ALAM|*|B*V| is
 C     invalid and fails closed.
 C     AI..HI are the FILTER copies saved before SHIFT; BA..BH are the
 C     unshifted generalized-B blocks and are not reduced in PAMERA.
@@ -2108,7 +2141,7 @@ C     Publication gate.  RELRESID restores the ALAM sensitivity the
 C     backward error loses: |A*V-ALAM*B*V| is RSCALE*SQRT(RSSQ) times
 C     PSCALE*XSCALE and |B*V| is BVSCALE*SQRT(BVSSQ) times
 C     BSCALE*XSCALE, so XSCALE cancels and the rest is a log sum.
-C     The gate is SQRT(EPSPAM), not EPSPAM.  For this symmetric
+C     The default gate is SQRT(EPSPAM).  For this symmetric
 C     definite pencil ALAM is a Rayleigh quotient, whose error is
 C     quadratic in the eigenvector error that RELRESID measures, so an
 C     eigenvalue accurate to EPSPAM corresponds to RELRESID at or
@@ -3928,7 +3961,7 @@ C
       real, allocatable :: S_GRID_LOC(:)
       real, allocatable :: X_ROOT1(:,:),Y_ROOT1(:,:)
       external EIGEN, EIGRESID_SYM, EVAL_INERTIA_SAFE, INITX0_CORE,
-     &         OUTINERTIA, OUTPUT, PAMERA_ANALYZE_MODE,
+     &         OUTINERTIA, OUTPUT, OUTRESIDUAL, PAMERA_ANALYZE_MODE,
      &         PAMERA_EMIT_CERT, PAMERA_EMIT_SPECTRUM,
      &         PAMERA_SAFE_ALNORM, PAMERA_SAFE_DELTA,
      &         PAMERA_SAFE_GROWTH, PAMERA_SAFE_MID,
@@ -4221,17 +4254,7 @@ C
           NXPNEG = NXP_CEIL
           NYPNEG = NYP_CEIL
           call OUTINERTIA
-          if (lscreen_trp) then
-            write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-            write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                  RELRESID,RELGATE
-            write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
-          end if
-          write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-          write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                       RELRESID,RELGATE
-          write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
-     &                       RNORM
+          call OUTRESIDUAL(RNORM,RELRESID,RELGATE,.false.)
           lrun_error = .true.
           goto 999
         end if
@@ -4545,17 +4568,7 @@ C
           NXPNEG = NXP_LO_1
           NYPNEG = NYP_LO_1
           call OUTINERTIA
-          if (lscreen_trp) then
-            write (6,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-            write (6,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                  RELRESID,RELGATE
-            write (6,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,RNORM
-          end if
-          write (iunit_16,*) ' PAMERA: RELATIVE EIGEN-RESIDUAL FAILED'
-          write (iunit_16,*) ' RELATIVE RESIDUAL, GATE SQRT(EPSPAM) =',
-     &                       RELRESID,RELGATE
-          write (iunit_16,*) ' EPSPAM, BACKWARD ERROR RECEIPT =',EPSPAM,
-     &                       RNORM
+          call OUTRESIDUAL(RNORM,RELRESID,RELGATE,.false.)
           lrun_error = .true.
           goto 999
         end if

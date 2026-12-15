@@ -33,6 +33,13 @@ program test_geometry_inputs
    end if
    if (lrun_error) error stop 'EQINVM rejected valid geometry'
    if (selector == 0) then
+      if (any(fvli(1:lmnl,:) /= 0.)) error stop 'unexpected VMEC input lambda'
+      if (index(deck,'wide_mapping') /= 0) then
+         do n=-31,31
+            if (abs(n)<30) cycle
+            if (count(ml==1 .and. nl==n*nper)/=1) error stop 'missing wide mapping mode'
+         end do
+      end if
       ! Read the actual serialized source independently of mapping bounds.
       rewind(iunit_eq)
       read(iunit_eq,'(1x,1pe22.12,1x,1p3e12.5,8i4,i1)') &

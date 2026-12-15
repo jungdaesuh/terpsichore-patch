@@ -540,6 +540,8 @@ C... FORMERLY Variables in Common Block /BOORSP/ ...
 C
       module COLAMN
       use tpr_param
+C     MAX across surfaces gives workspace failure precedence.
+      integer, parameter :: LAM_OK=0, LAM_SINGULAR=1, LAM_NO_MEMORY=2
 C
 C... In/Out Status of Common:
 C     For AL to dnb: Maybe Read, Maybe Written

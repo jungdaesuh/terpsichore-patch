@@ -20,6 +20,7 @@ program test_eigresid_scaling
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, &
       ieee_positive_inf, ieee_value
   use COMPAM, only: epspam
+  use tpr_param, only: relgate_override
   implicit none
 
   ! The degenerate cases share one smallest-possible pencil through host
@@ -40,6 +41,7 @@ program test_eigresid_scaling
   call scale_invariance_case()
   call eigenvalue_sensitivity_case()
   call gate_boundary_case()
+  call exact_gate_case()
 
   print '(a)', 'EIGRESID scaling, wiring, invariance and gate checks: PASS'
 
@@ -438,6 +440,60 @@ contains
     call assert_boundary(1.01 * gate_value, .false.)
     epspam = 1.0
   end subroutine gate_boundary_case
+
+  ! A = B = 1, x = 1, lambda = 2 gives a residual of exactly 1/2.
+  ! Exercise the production symmetric storage and its full-block sibling
+  ! at equality and the adjacent representable limits on either side.
+  subroutine exact_gate_case()
+    real, parameter :: limits(3) = [nearest(0.5,-1.0), 0.5, nearest(0.5,1.0)]
+    real :: limit
+    integer :: i, mode
+
+    call zero_small()
+    s_bi(1,1,1) = 1.0
+    s_bb(1,1,1) = 1.0
+    s_x(1,1) = 1.0
+    s_alam = 2.0
+    do i = 1, size(limits)
+      limit = limits(i)
+      do mode = 1, 2
+        epspam = merge(limit**2, 1.0, mode == 1)
+        relgate_override = merge(0.0, limit, mode == 1)
+        call check_both_gates(0.5, limit, limit >= 0.5)
+      end do
+    end do
+
+    ! The exact square root is just below 17/32 but SQRT(EPSPAM)
+    ! rounds back to 17/32. Preserve the default log comparison even
+    ! when the explicit rounded limit admits the same residual.
+    limit = 17.0/32.0
+    s_bi(1,1,1) = 1.0 - limit
+    s_alam = 1.0
+    epspam = nearest(limit**2, -1.0)
+    relgate_override = 0.0
+    call check_both_gates(limit, sqrt(epspam), log(limit) <= 0.5*log(epspam))
+    relgate_override = limit
+    call check_both_gates(limit, limit, .true.)
+    relgate_override = 0.0
+    epspam = 1.0
+  end subroutine exact_gate_case
+
+  subroutine check_both_gates(residual, limit, expect_ok)
+    real, intent(in) :: residual, limit
+    logical, intent(in) :: expect_ok
+    call eigresid_sym(s_bi, s_ci, s_di, s_ei, s_gi, s_bb, s_bc, s_bd, &
+        s_be, s_bg, s_alam, s_x, s_y, s_r, s_ry, s_residual, s_relresid, &
+        s_gate, s_ok, sd, sn, sn1, sdy, sn)
+    if (.not. ieee_is_finite(s_relresid) .or. s_gate /= limit .or. &
+        abs(s_relresid-residual) > spacing(residual) .or. &
+        (s_ok .neqv. expect_ok)) error stop 'symmetric gate boundary'
+    call eigresid(s_ai, s_bi, s_ci, s_di, s_ei, s_fi, s_gi, s_hi, s_ba, &
+        s_bb, s_bc, s_bd, s_be, s_bf, s_bg, s_bh, s_alam, s_x, s_y, &
+        s_r, s_ry, s_residual, s_relresid, s_gate, s_ok, sd, sn, sn1, sdy)
+    if (.not. ieee_is_finite(s_relresid) .or. s_gate /= limit .or. &
+        abs(s_relresid-residual) > spacing(residual) .or. &
+        (s_ok .neqv. expect_ok)) error stop 'full-block gate boundary'
+  end subroutine check_both_gates
 
   subroutine assert_boundary(offset, expect_ok)
     real, intent(in) :: offset

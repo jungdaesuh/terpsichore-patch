@@ -150,3 +150,84 @@ expect_rejected
 mutate relative-residual-above-gate \
     -e 's/\(RELATIVE EIGEN-RESIDUAL |AX-LBX|\/(|L||BX|) =[[:space:]]*\)[-+0-9.EeDd]*/\1 5.00000E-01/'
 expect_rejected
+
+# Each limit must come from the stock deck, even if the residual itself
+# passes or both printed limits have been changed consistently.
+mutate inflated-gate \
+    -e 's/\(PUBLICATION GATE SQRT(EPSPAM) =[[:space:]]*\)[-+0-9.EeDd]*/\11.00000E+00/'
+expect_rejected
+
+mutate inflated-tolerance \
+    -e 's/\(CONVERGED IF ERROR SMALLER THEN[[:space:]]*\)[-+0-9.EeDd]*/\11.00000E+00/'
+expect_rejected
+
+mutate inflated-limits-and-residual \
+    -e 's/\(CONVERGED IF ERROR SMALLER THEN[[:space:]]*\)[-+0-9.EeDd]*/\11.00000E+00/' \
+    -e 's/\(PUBLICATION GATE SQRT(EPSPAM) =[[:space:]]*\)[-+0-9.EeDd]*/\11.00000E+00/' \
+    -e 's/\(RELATIVE EIGEN-RESIDUAL |AX-LBX|\/(|L||BX|) =[[:space:]]*\)[-+0-9.EeDd]*/\15.00000E-01/'
+expect_rejected
+
+# A legacy override could still have the default label and even the same
+# numeric gate.  Its activation banner disqualifies it as a stock run.
+mutate override-banner \
+    -e '1i\
+ TERPSICHORE COMPAT: TERPS_RELGATE =  1.00000E-02 active'
+expect_rejected
+
+# IVAC=0 yields a relative residual above sqrt(EPSPAM) but below 0.1.
+# A tight override rejects the ordinary deck despite its stock pass.
+loose="$qas3_work_dir/loose"
+strict="$qas3_work_dir/strict"
+mkdir "$loose" "$strict"
+cp "$run_dir/fort.18" "$loose/"
+cp "$run_dir/fort.18" "$strict/"
+sed '7s/    16  4920/     0  4920/' "$run_dir/$solver_deck" > "$loose/input"
+if cmp -s "$run_dir/$solver_deck" "$loose/input"; then
+    printf 'QAS3 loose deck sed did not change the solver deck\n' >&2
+    exit 1
+fi
+(
+    cd "$loose"
+    TERPS_RELGATE=0.1 "$build_source_dir/tpr_ap.x" < input > stdout
+)
+if (
+    cd "$strict" || exit 1
+    TERPS_RELGATE=1e-15 "$build_source_dir/tpr_ap.x" \
+        < "$run_dir/$solver_deck" > stdout 2> stderr
+); then
+    printf 'QAS3 unexpectedly passed the tight TERPS_RELGATE\n' >&2
+    exit 1
+fi
+
+python3 - "$loose" "$strict" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+full_precision = re.compile(r"[-+]?[0-9]\.[0-9]{16}[EeDd][-+][0-9]{3}")
+for directory, gate in [(Path(sys.argv[1]), 0.1), (Path(sys.argv[2]), 1e-15)]:
+    published = gate == 0.1
+    label = "RELATIVE EIGEN-RESIDUAL |AX-LBX|/(|L||BX|)" if published else "RELATIVE RESIDUAL"
+    pattern = re.compile(
+        re.escape(label) + r" = (\S+) PUBLICATION GATE TERPS_RELGATE = (\S+)"
+        r" NOMINAL SQRT\(EPSPAM\) = (\S+)"
+    )
+    for name in ("stdout", "fort.16"):
+        source = directory / name
+        text = source.read_text()
+        lines = [" ".join(line.split()) for line in text.splitlines()
+                 if "PUBLICATION GATE" in line or "RELATIVE RESIDUAL," in line]
+        match = pattern.fullmatch(lines[0]) if len(lines) == 1 else None
+        if not match or text.count("PAMERA: RELATIVE EIGEN-RESIDUAL FAILED") != int(not published):
+            raise SystemExit(f"{source}: incorrect override receipt {lines}")
+        for token in match.groups():
+            if not full_precision.fullmatch(token):
+                raise SystemExit(
+                    f"{source}: override receipt lacks full precision: {token!r}"
+                )
+        residual, active, nominal = map(float, match.groups())
+        if active != gate or nominal != 0.01:
+            raise SystemExit(f"{source}: incorrect override limits {lines}")
+        if not (nominal < residual <= active if published else active < residual <= nominal):
+            raise SystemExit(f"{source}: incorrect override decision {lines}")
+PY

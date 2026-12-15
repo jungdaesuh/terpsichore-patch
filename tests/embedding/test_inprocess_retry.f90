@@ -28,8 +28,8 @@
 !                after MTASKB (on failure: TPRDEALLOC and CYCLE), and
 !                otherwise runs STABIN, MTASKA, MTASKS_AP, TPRDEALLOC and
 !                reads wp/wk/omega/growth_global.
-!     This driver also changes regularization and retries malformed or
-!     truncated deck/equilibrium files before solving a valid case again.
+!     This driver also changes regularization and retries malformed,
+!     truncated, empty-mode and singular inputs before solving again.
 !
 !     Two contracts are under test.  The lifecycle: without TPRDEALLOC
 !     the second EQINVM dies on "TERPSICHORE ALLOCATE FAILED: EQINVM
@@ -75,7 +75,7 @@ program test_inprocess_retry
    real, parameter :: high_rel = 2.0E-07, high_abs = 2.0E-10
 
    integer :: icase
-   logical :: rejected
+   logical :: rejected, checkpoint_error
    character(len=32) :: oracle_probe
    character(len=32), parameter :: invalid_decks(*) = [character(len=32) :: &
       'truncated_header.data', 'malformed_header.data', &
@@ -185,8 +185,45 @@ program test_inprocess_retry
    call run_case(16, good_deck, .true., rejected)
    if (rejected) error stop 'valid case after input errors was rejected'
    call require_reference(16)
-   close (iunit_eq)
    write (6,*) 'EMBEDDING INPUT FAILURE RECOVERY PASSED'
+
+!  A previous successful case must not supply modes to an empty table.
+   call run_case(17, 'empty_stability.data', .true., rejected, checkpoint_error)
+   if (checkpoint_error) error stop 'empty table rejected before STABIN'
+   if (.not. rejected) error stop 'empty stability table was accepted'
+   call require_sentinel(17)
+   write (6,*) 'EMBEDDING CASE 17 REJECTED AS EXPECTED'
+   call run_case(18, good_deck, .true., rejected)
+   if (rejected) error stop 'valid case after empty table was rejected'
+   call require_reference(18)
+   close (iunit_eq)
+
+!  A singular surface must be reported at the host's sole checkpoint.
+   open (unit=iunit_eq, file='zero_sigma.data', status='old', action='read')
+   call run_case(19, good_deck, .true., rejected, checkpoint_error)
+   if (.not. checkpoint_error) error stop 'singular solve missed host checkpoint'
+   call require_sentinel(19)
+   write (6,*) 'EMBEDDING CASE 19 REJECTED AS EXPECTED'
+   close (iunit_eq)
+   open (unit=iunit_eq, file='fort.18', status='old', action='read')
+   call run_case(20, good_deck, .true., rejected)
+   if (rejected) error stop 'valid case after singular solve was rejected'
+   call require_reference(20)
+
+!  A failed STABIN that has already allocated MS, NS and QL must leave
+!  them for TPRDEALLOC, publish nothing, and allow the next host retry.
+   call run_case(21, 'undersized_stability.data', .true., rejected, &
+                 checkpoint_error, .true.)
+   if (checkpoint_error) error stop 'undersized table rejected before STABIN'
+   if (.not. rejected) error stop 'undersized stability table was accepted'
+   call require_sentinel(21)
+   write (6,*) 'EMBEDDING CASE 21 REJECTED AS EXPECTED'
+   call run_case(22, good_deck, .true., rejected)
+   if (rejected) error stop 'valid case after undersized table was rejected'
+   call require_reference(22)
+   write (6,*) 'EMBEDDING CASE 22 COMPLETED'
+   write (6,*) 'EMBEDDING PARTIAL STABIN RECOVERY PASSED'
+   close (iunit_eq)
 
    write (6,*) 'EMBEDDING RETRY CONTRACT PASSED'
 
@@ -249,19 +286,33 @@ contains
 
    end subroutine clear_host_dimensions
 
-!  One host case, stellopt_kink.f90:154-205.
-   subroutine run_case(icase, deck, supply_dimensions, case_rejected)
+!  One host case, stellopt_kink.f90:154-205. Optionally record whether
+!  the error was visible immediately after MTASKB, before stability work.
+!  Optionally require a failed STABIN to leave MS/NS/QL allocated until
+!  TPRDEALLOC releases them.
+   subroutine run_case(icase, deck, supply_dimensions, case_rejected, &
+                       error_after_mtaskb, partial_stabin_state)
+
+      use triggs, only: lmns, ms, ns, ql
 
       integer,          intent(in)  :: icase
       character(len=*), intent(in)  :: deck
       logical,          intent(in)  :: supply_dimensions
       logical,          intent(out) :: case_rejected
+      logical, optional, intent(out) :: error_after_mtaskb
+      logical, optional, intent(in)  :: partial_stabin_state
 
       external :: TPRALLOC, EQINVM, VEQREC, MTASKB, STABIN, MTASKA
       external :: MTASKS_AP, TPRDEALLOC
 
+      logical :: expect_partial_stabin
+
       call per_case_dimensions
       if (.not. supply_dimensions) call clear_host_dimensions
+
+      expect_partial_stabin = .false.
+      if (present(partial_stabin_state)) &
+         expect_partial_stabin = partial_stabin_state
 
       rewind (iunit_eq)
       open (unit=iunit_in, file=deck, status='old', action='read')
@@ -276,16 +327,46 @@ contains
       call VEQREC
       call MTASKB
 
+      if (present(error_after_mtaskb)) error_after_mtaskb = lrun_error
       if (lrun_error) then
          case_rejected = .true.
       else
          call STABIN
+         if (expect_partial_stabin) then
+            if (.not. lrun_error) &
+               error stop 'partial STABIN case was accepted'
+            if (.not. allocated(ms) .or. .not. allocated(ns) .or. &
+                .not. allocated(ql)) &
+               error stop 'failed STABIN did not leave MS/NS/QL allocated'
+            if (size(ms) /= mlmns .or. size(ns) /= mlmns .or. &
+                size(ql) /= mlmns) &
+               error stop 'partial STABIN arrays have wrong extent'
+            write (6,'(a,i0)') &
+               'EMBEDDING PARTIAL STABIN ARRAYS LIVE CASE ', icase
+         end if
+!        Even when LMNS is recounted correctly, the storage allocated
+!        before the recount must not include a previous case's modes.
+         if (.not. lrun_error) then
+            if (.not. allocated(ms) .or. .not. allocated(ns)) &
+               error stop 'STABIN did not allocate the mode arrays'
+            if (lmns /= mlmns .or. size(ms) /= mlmns .or. size(ns) /= mlmns) then
+               write (6,*) 'EMBEDDING FAILURE: case, expected, LMNS, MS size, NS size', &
+                            icase, mlmns, lmns, size(ms), size(ns)
+               error stop 'wrong stability mode count or array extent'
+            end if
+         end if
          call MTASKA
          call MTASKS_AP
          case_rejected = lrun_error
       end if
 
       call TPRDEALLOC
+      if (expect_partial_stabin) then
+         if (allocated(ms) .or. allocated(ns) .or. allocated(ql)) &
+            error stop 'TPRDEALLOC did not release partial STABIN arrays'
+         write (6,'(a,i0)') &
+            'EMBEDDING PARTIAL STABIN ARRAYS RELEASED CASE ', icase
+      end if
 
       close (iunit_in)
       close (iunit_16)

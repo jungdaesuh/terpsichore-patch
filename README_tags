@@ -107,3 +107,14 @@
           srcs/vmec2terps.f, srcs/vmecv92terps.f, README_tags,
           tests/QAS3_fx_cur_bench_n1/QAS3_fx_cur_bench_n1.out_reference,
           tests/QAS3_fx_cur_bench_n1/run_QAS3_fx_cur_bench_n1.sh.
+
+20261215: Solver recovery and residual reporting
+          - Count stability modes for each case and reject empty tables.
+          - Initialize the input lambda diagnostic over the requested modes,
+            including toroidal modes beyond the equilibrium file range.
+          - Report singular lambda solves and lambda workspace allocation
+            failures to the host so it can continue with the next case.
+          - Show the active TERPS_RELGATE and the default limit separately.
+            Check the stock QAS3 benchmark against its own tolerance.
+          - Add regression tests for wider mode ranges, threshold decisions,
+            allocation failures and repeated solves in one process.

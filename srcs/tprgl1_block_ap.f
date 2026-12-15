@@ -356,7 +356,8 @@ C
      &                  pgtpv,al,gla,dna,dnb)
 
       use tpr_param, only: nj,iunit_16,lradial_parity_half,
-     &                     tpr_allocation_failure
+     &                     lrun_error,lscreen_trp,tpr_input_error
+      use colamn, only: lam_ok,lam_singular,lam_no_memory
       use physeq, only: tpi
       implicit none
       integer lmnb,njk,lss,lmnl,ni,nper,nprocs,llampr,ml(lmnl),nl(lmnl),
@@ -370,18 +371,23 @@ C
      &     tsc(*),vlt(*),vlp(*),psivt(*),psivp(*),pgppv(*),pgttv(*),
      &     pgtpv(*),al(*),gla(*),dna(*),dnb(*)
       integer i,jk,l,nk,ierr
+      integer surface_status,solve_status
       real dvol,sigovjac,psi_t,psi_p,unused(1)
       real, allocatable :: metric(:,:),lambda(:,:),fc(:,:)
       external lamnew,tpr_fourier_syn_batch
 
       nk = njk/nj
       unused(1) = 0.
+      solve_status = lam_ok
 !$omp parallel private(i,jk,dvol,sigovjac,psi_t,psi_p,
-!$omp& metric,lambda,fc,ierr)
+!$omp& metric,lambda,fc,ierr,surface_status)
+!$omp& reduction(max:solve_status)
       allocate(metric(njk,3),lambda(njk,3),fc(max(1,lmnl),2),stat=ierr)
-      if (ierr /= 0) call tpr_allocation_failure('LAMCAL_TRP WORK',ierr)
+C     All threads must reach the worksharing loop, even on failure.
+      if (ierr /= 0) solve_status = lam_no_memory
 !$omp do schedule(static)
       do i = 1,ni
+        if (solve_status == lam_no_memory) cycle
         if (lradial_parity_half) then
           do jk = 1,njk
             sigovjac = sigmav(jk,i) / vjac(jk,i)
@@ -399,7 +405,11 @@ C
         end if
         call lamnew(i,ni,njk,lmnl,lss,nper,mmaxdf,nmaxdf,0,ftp,
      &       fpp,ml,nl,fvl,fvli,tcos,tsin,tsc,lsx,metric(1,3),
-     &       metric(1,2),metric(1,1),lmnb,al,gla,dna,dnb)
+     &       metric(1,2),metric(1,1),lmnb,al,gla,dna,dnb,surface_status)
+        if (surface_status /= lam_ok) then
+          solve_status = surface_status
+          cycle
+        end if
 
         if (lmnl > 0) then
           fc(1:lmnl,1) = ml*fvl(1:lmnl,i)
@@ -433,8 +443,22 @@ C
         end do
       end do
 !$omp end do
-      deallocate(metric,lambda,fc)
+      if (allocated(metric)) deallocate(metric)
+      if (allocated(lambda)) deallocate(lambda)
+      if (allocated(fc)) deallocate(fc)
 !$omp end parallel
+
+C     Only the caller thread may report a failed case to the host.
+      if (solve_status == lam_no_memory) then
+        lrun_error = .true.
+        write (iunit_16,*) 'Lambda workspace allocation failed'
+        if (lscreen_trp) write (6,*)
+     &     'Lambda workspace allocation failed'
+        return
+      else if (solve_status == lam_singular) then
+        call tpr_input_error('LAMNEW: singular linear system')
+        return
+      end if
 
       if (llampr == 1) then
         do i = 1,ni
@@ -451,11 +475,12 @@ C-----------------------------------------------------------------------
 C
       subroutine LAMNEW(I,ni,njk,lmnl,lss,nper,mmaxdf,nmaxdf,llampr,ftp,
      &                  fpp,ml,nl,fvl,fvli,tcos,tsin,tsc,lsx,pgttv,
-     &                  pgtpv,pgppv,lmnb,al,gla,dna,dnb)
+     &                  pgtpv,pgppv,lmnb,al,gla,dna,dnb,solve_status)
 
 C     Solve the Fourier Galerkin system for lambda on one surface.
-      use tpr_param, only: nj,iunit_16,tpr_mode_product,
-     &                     tpr_allocation_failure
+C     On failure the caller must skip reconstruction for this surface.
+      use tpr_param, only: nj,iunit_16,tpr_mode_product
+      use colamn, only: lam_ok,lam_singular,lam_no_memory
       use physeq, only: tpi
       use triggs, only: msx,nsx
       implicit none
@@ -465,6 +490,7 @@ C     Solve the Fourier Galerkin system for lambda on one surface.
      &     tsin(*),tsc(*),pgttv(njk),pgtpv(njk),pgppv(njk),al(*),
      &     gla(*),dna(*),dnb(*)
       integer l,lc,lr,ld,lp,nk,attempt,info,nneg,nzero,lwork,ierr_ln
+      integer, intent(out) :: solve_status
       integer, allocatable :: ipiv(:)
       real fpp2,ftp2,unused(1)
       real, allocatable :: gla_loc(:,:),metric_modes(:,:)
@@ -473,14 +499,17 @@ C     Solve the Fourier Galerkin system for lambda on one surface.
       external tpr_fourier_anl_batch,tpr_dpotrf,tpr_dpotrs,
      &         tpr_dsytrf_inertia,tpr_dsytrs
 
+      solve_status = lam_ok
       if (lmnl == 0) return
       nk = njk/nj
       unused(1) = 0.
       allocate(fields(njk,3),al_loc(lmnl,lmnl),gla_loc(3,lss),
      &         metric_modes(lss,3),rhs_loc(lmnl),rhs_modes(lmnl,2),
      &         stat=ierr_ln)
-      if (ierr_ln /= 0) call tpr_allocation_failure('LAMNEW WORK',
-     &     ierr_ln)
+      if (ierr_ln /= 0) then
+        solve_status = lam_no_memory
+        return
+      end if
       fields(:,1) = pgppv
       fields(:,2) = pgtpv
       fields(:,3) = pgttv
@@ -521,14 +550,22 @@ C     when the Cholesky solve requires the indefinite fallback.
           end if
         else
           lwork = max(1,64*lmnl)
-          allocate(ipiv(lmnl),work(lwork))
+          allocate(ipiv(lmnl),work(lwork),stat=ierr_ln)
+          if (ierr_ln /= 0) then
+            solve_status = lam_no_memory
+            return
+          end if
           call tpr_dsytrf_inertia('U',lmnl,al_loc,lmnl,ipiv,work,
      &                            lwork,nneg,nzero,info)
           if (info /= 0 .or. nzero > 0) then
-            error stop 'LAMNEW: singular linear system'
+            solve_status = lam_singular
+            return
           end if
           call tpr_dsytrs('U',lmnl,1,al_loc,lmnl,ipiv,rhs_loc,lmnl,info)
-          if (info /= 0) error stop 'LAMNEW: singular linear system'
+          if (info /= 0) then
+            solve_status = lam_singular
+            return
+          end if
         end if
       end do
 
