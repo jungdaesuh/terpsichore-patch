@@ -1,10 +1,14 @@
 # TERPSICHORE fixes by priority
 
-Start with **1–2** if you are deciding whether to rerun an old calculation. The remaining fixes cover failed runs, incomplete files and misleading reports. Expand a diff to see the code or follow its link to GitHub.
+Deciding whether to rerun a calculation? Start with **1 and 2**. Expand any entry to see the code change.
 
-## Can change the numerical answer
+## What can change the numbers
 
-**1. Missing kinetic-energy terms** — For stellarator-symmetric plasmas, two energy terms could disappear. Restoring them can change the stability result for `MODELK` 2 and 3. This fix leaves models 0 and 1 unchanged. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/c73eff110e11e70561008e36dd7dad980b3641fa#diff-3de14495a972d73e90e4e8fa3a6109fcf3012595eb760a0e5f2b9f9fab3429d6R1527)
+### 1. Missing kinetic energy terms
+
+- **Problem** — Version 1.2 swapped sine and cosine in two kinetic energy terms.
+- **Impact** — With stellarator symmetry, both terms could vanish and change the stability result for `MODELK` 2 or 3.
+- **Fix** — The solver uses cosine for `A10` and sine for `A11`. Models 0 and 1 are unaffected. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/c73eff110e11e70561008e36dd7dad980b3641fa#diff-3de14495a972d73e90e4e8fa3a6109fcf3012595eb760a0e5f2b9f9fab3429d6R1527)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -20,7 +24,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**2. Lost details of the plasma shape** — The reader now keeps every shape component in the equilibrium file, even when the calculation requests a narrower range. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/70af70d28955685d46d27749814b0978361b7e46#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR1433)
+### 2. Lost details of the plasma shape
+
+- **Problem** — Version 1.2 used the calculation’s mode limits to filter the plasma shape in the input file.
+- **Impact** — A narrow range could silently change the shape being analyzed and the predicted stability.
+- **Fix** — The solver now reads every shape component, even those outside the requested range. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/70af70d28955685d46d27749814b0978361b7e46#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR1433)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -38,9 +46,13 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-## Can change whether a run succeeds
+## Run failures and incomplete results
 
-**3. Unfinished calculations** — The solver withholds a result if it runs out of iterations or if the answer fails a separate check against the equations. [Iteration limit](https://github.com/jungdaesuh/terpsichore-patch/commit/61ba139768bb4905f2947bff13c1dc08a9efe39e#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR672) · [Equation check](https://github.com/jungdaesuh/terpsichore-patch/commit/a5a6fe4c5e2ddd50a64a785b989e9e8b54fc4dc5#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR3060)
+### 3. Unfinished calculations
+
+- **Problem** — Version 1.2 printed the last estimate even when the solver ran out of iterations.
+- **Impact** — A preliminary estimate could look like a final stability result.
+- **Fix** — The solver withholds the result until it converges and passes a separate check against the equations. [Iteration limit](https://github.com/jungdaesuh/terpsichore-patch/commit/61ba139768bb4905f2947bff13c1dc08a9efe39e#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR672) · [Equation check](https://github.com/jungdaesuh/terpsichore-patch/commit/a5a6fe4c5e2ddd50a64a785b989e9e8b54fc4dc5#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR3060)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -56,7 +68,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**4. Incomplete output files** — A run could report success after writing only part of `fort.23`. The standalone solver now reads back the expected records to catch missing data. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/70af70d28955685d46d27749814b0978361b7e46#diff-669d49062ed840928341839c75d3f8a9d54226a0b124ea85e80fbb77637ac9ecR220)
+### 4. Incomplete restart files
+
+- **Problem** — Version 1.2 could report success even when the disk filled up during the final write.
+- **Impact** — A later run could fail to restart from the incomplete `fort.23` file.
+- **Fix** — The standalone solver reads back the expected records and reports missing data. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/70af70d28955685d46d27749814b0978361b7e46#diff-669d49062ed840928341839c75d3f8a9d54226a0b124ea85e80fbb77637ac9ecR220)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -72,7 +88,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**5. Valid wall shapes rejected** — For an axisymmetric plasma, the wall calculation now skips a helical correction that does not apply. Previously, a missing shape component could stop the run. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/fcd15e254b9984bc9b1c4fa968eb29fe0d3be020#diff-22c86c8342d7cbe79c0a4a234740d63f6df1bef9861cc2bd0e6f43cbff5568a9R211)
+### 5. Valid tokamak walls rejected
+
+- **Problem** — Version 1.2 assumed the magnetic axis had a helical component. An early fix rejected cases without one.
+- **Impact** — That rejection blocked valid axisymmetric tokamak runs using `NOWALL=-1`.
+- **Fix** — The solver skips only the helical correction when that component is absent. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/fcd15e254b9984bc9b1c4fa968eb29fe0d3be020#diff-22c86c8342d7cbe79c0a4a234740d63f6df1bef9861cc2bd0e6f43cbff5568a9R211)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -87,9 +107,13 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-## Batch recovery and reporting in PR #1
+## Batch runs and reporting in PR #1
 
-**6. An empty list passed validation** — The solver counts the wave patterns in each new case from scratch. A previous run can no longer make an empty list look valid. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR2605)
+### 6. Empty mode lists
+
+- **Problem** — Version 1.2 reset the mode count too late. Once batch runs were added, the previous count could carry over.
+- **Impact** — An empty list of wave patterns could pass validation.
+- **Fix** — The solver counts only the current case’s modes and rejects an empty list. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR2605)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -103,7 +127,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**7. One failed case stopping a batch** — If the lambda equations have no unique solution or the solver cannot reserve memory for them, the host can skip that case and continue. The failed case returns no result. [Failed solve](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-56cf4ba4315c03da87ef4ceab9d46a14366f7065ef3f242cbbe5883c48a54d21R561) · [Workspace](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-56cf4ba4315c03da87ef4ceab9d46a14366f7065ef3f242cbbe5883c48a54d21R452)
+### 7. One failure stopped the whole batch
+
+- **Problem** — Version 1.2 missed cases where the lambda equations had no unique solution. A later fix stopped the program.
+- **Impact** — That failure or a memory shortage during this step could cancel the rest of the batch.
+- **Fix** — The solver flags the failed case, returns no result and lets the calling program continue. [Failed solve](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-56cf4ba4315c03da87ef4ceab9d46a14366f7065ef3f242cbbe5883c48a54d21R561) · [Workspace](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-56cf4ba4315c03da87ef4ceab9d46a14366f7065ef3f242cbbe5883c48a54d21R452)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -118,7 +146,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**8. Crash with a wider range of modes** — A diagnostic could read past the input table. The solver now handles requests for toroidal modes −31 and +31 even though the input table ends at ±30. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR1339)
+### 8. Crashes with wider mode ranges
+
+- **Problem** — A diagnostic in version 1.2 read past its table when a toroidal mode fell outside −30 to +30.
+- **Impact** — Requesting mode −31 or +31 could crash an otherwise valid run.
+- **Fix** — The solver initializes the full range to zero because `fort.18` supplies no lambda values. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-85abe11d27e5330d7dcfadc64dda501dca77bea229199ccd574d09e29156808aR1339)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -132,7 +164,11 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**9. Misleading error limits** — When a custom limit is active, the report shows both limits and the error at full precision. The standard benchmark independently checks its default limits. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR1666)
+### 9. Misleading error limits
+
+- **Problem** — A later patch allowed a custom error limit but labeled it as the default.
+- **Impact** — Readers could mistake a result accepted under a looser limit for one that met the standard.
+- **Fix** — The report shows the custom limit, default and error at full precision. The standard benchmark checks the default. [Diff](https://github.com/jungdaesuh/terpsichore-patch/commit/cad77eeeeec2e28d271956edce311fdc7fcdc504#diff-0b6ece3342440e86c7c99d6405ed9cc7fa50dd687a20a842574b809008bf0eafR1666)
 
 <details>
 <summary>Show diff excerpt</summary>
@@ -146,6 +182,6 @@ Start with **1–2** if you are deciding whether to rerun an old calculation. Th
 
 </details>
 
-**Verification for PR #1** — The standard QAS3 benchmark gave the same numerical results before and after the patch. All 15 test scripts passed. After each of 28 forced failures, the next valid run reproduced all four baseline outputs.
+**Verification for PR #1** — All 15 test scripts passed. The reported QAS3 benchmark results stayed the same. After each of 28 forced failures, the next valid run reproduced all four values from the start of that test sequence.
 
 [PR #1](https://github.com/jungdaesuh/terpsichore-patch/pull/1) · [Full bug catalog](https://github.com/jungdaesuh/terpsichore-patch/blob/c9e993b5ef0b44d3b44a17135d90a7b124b1d7f4/BUGS.md)
