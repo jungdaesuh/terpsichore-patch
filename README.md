@@ -1,5 +1,8 @@
 # Copyright 2025 SPC-EPFL, Licensed under the Apache License, Version 2.0 (the ["License"](LICENSE))
 *Unofficial modified version (terpsichore-patch) of SPC-EPFL TERPSICHORE 1.2, not endorsed by SPC-EPFL; changes are listed in [README_tags](README_tags).*
+
+[**Fixes by priority**](FIXES.md) explains which changes can affect numerical results, with short code excerpts and links to the Git diffs.
+
 ## Installation and test
 
 ### Prerequisites
